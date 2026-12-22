@@ -59,8 +59,9 @@ jobs:
         shell: pwsh
         run: |
           $qtDir = (Resolve-Path ".deps\qt6").Path
-          cmake --preset windows-x64 -DCMAKE_PREFIX_PATH="$qtDir" -DIGLESIA_GITHUB_REPO="${{ github.repository }}"
-          cmake --build --preset windows-x64 --config RelWithDebInfo --parallel
+          $sdkDir = (Resolve-Path ".deps\obs-sdk").Path
+          cmake -S . -B build_x64 -A x64 -DBUILD_MODULE_MULTI_RTMP=ON -DOBS_SDK_DIR="$sdkDir" -DCMAKE_PREFIX_PATH="$qtDir" -DIGLESIA_GITHUB_REPO="${{ github.repository }}"
+          cmake --build build_x64 --config RelWithDebInfo --parallel
           cmake --install build_x64 --config RelWithDebInfo --prefix "release/windows-x64"
 
       - name: Crear paquete ZIP portable (con desinstalador limpio incluido)
