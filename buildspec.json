@@ -1,0 +1,34 @@
+{
+  "suite": {
+    "name": "jvera-obs-multisuite",
+    "displayName": "JVERA OBS MultiSuite",
+    "version": "0.1.0",
+    "author": "JVERA Media",
+    "description": "Suite modular de plugins para OBS Studio disenada para iglesias y equipos de voluntarios."
+  },
+  "targetObsVersion": "32.0.2",
+  "recommendedQtVersion": "6.8.3",
+  "modules": [
+    {
+      "id": "iglesia-multi-rtmp",
+      "displayName": "IglesiaStream Multi-RTMP",
+      "path": "modules/multi-rtmp",
+      "enabledByDefault": true,
+      "status": "ready"
+    },
+    {
+      "id": "iglesia-smart-framing",
+      "displayName": "Encuadres y Zooms (PTZ Virtual)",
+      "path": "modules/smart-framing",
+      "enabledByDefault": false,
+      "status": "planned"
+    },
+    {
+      "id": "iglesia-transitions",
+      "displayName": "Pack de Transiciones Limpias",
+      "path": "modules/transitions",
+      "enabledByDefault": false,
+      "status": "planned"
+    }
+  ]
+}

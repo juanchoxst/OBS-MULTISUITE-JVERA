@@ -1,0 +1,42 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      },
+      "binaryDir": "${sourceDir}/build_x64",
+      "installDir": "${sourceDir}/release/windows-x64",
+      "cacheVariables": {
+        "BUILD_MODULE_MULTI_RTMP": "ON",
+        "OBS_SDK_DIR": "${sourceDir}/.deps/obs-sdk"
+      }
+    },
+    {
+      "name": "linux-x86_64",
+      "displayName": "Linux x86_64 (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_linux",
+      "installDir": "${sourceDir}/release/linux-x86_64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_MODULE_MULTI_RTMP": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "linux-x86_64",
+      "configurePreset": "linux-x86_64"
+    }
+  ]
+}

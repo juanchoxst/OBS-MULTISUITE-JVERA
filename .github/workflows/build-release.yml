@@ -1,0 +1,126 @@
+name: Build & Release (JVERA OBS MultiSuite)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OBS_VERSION: "32.2.2"
+  OBS_DEPS_QT6_VERSION: "2026-07-15"
+
+jobs:
+  build-windows-x64:
+    name: Windows x64 (DLL + Instalador + ZIP)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Descargar SDK oficial de Qt6 (obs-deps ${{ env.OBS_DEPS_QT6_VERSION }})
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ".deps\qt6", ".deps\tmp" | Out-Null
+          $qtZip = ".deps\tmp\windows-deps-qt6-${{ env.OBS_DEPS_QT6_VERSION }}-x64.zip"
+          curl.exe -L --fail --retry 3 -sS -o $qtZip "https://github.com/obsproject/obs-deps/releases/download/${{ env.OBS_DEPS_QT6_VERSION }}/windows-deps-qt6-${{ env.OBS_DEPS_QT6_VERSION }}-x64.zip"
+          tar.exe -xf $qtZip -C ".deps\qt6"
+
+      - name: Activar entorno MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Determinar version de la suite
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } else {
+            $spec = Get-Content buildspec.json | ConvertFrom-Json
+            $ver = $spec.suite.version
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Preparar OBS Studio SDK (cabeceras + librerias .lib)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .\scripts\setup-obs-sdk.ps1 -ObsVersion "${{ env.OBS_VERSION }}"
+
+      - name: Configurar y compilar con CMake
+        shell: pwsh
+        run: |
+          $qtDir = (Resolve-Path ".deps\qt6").Path
+          cmake --preset windows-x64 -DCMAKE_PREFIX_PATH="$qtDir" -DIGLESIA_GITHUB_REPO="${{ github.repository }}"
+          cmake --build --preset windows-x64 --config RelWithDebInfo --parallel
+          cmake --install build_x64 --config RelWithDebInfo --prefix "release/windows-x64"
+
+      - name: Crear paquete ZIP portable (con desinstalador limpio incluido)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, portable-stage | Out-Null
+          Copy-Item -Path "release/windows-x64/*" -Destination "portable-stage/" -Recurse -Force
+          Copy-Item -Path "installer/Desinstalar-Portable.bat", "installer/Desinstalar-Portable.ps1", "README.md" -Destination "portable-stage/" -Force
+          $zipPath = "dist/JVERA-OBS-MultiSuite-v${{ steps.meta.outputs.version }}-Windows-x64-Portable.zip"
+          Compress-Archive -Path "portable-stage/*" -DestinationPath $zipPath -Force
+
+      - name: Generar instalador .exe con componentes opcionables (Inno Setup)
+        shell: pwsh
+        run: |
+          $isccCandidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=${{ steps.meta.outputs.version }}" "installer\IglesiaObsSuite.iss"
+          Copy-Item "installer\output\*.exe" -Destination "dist\" -Force
+
+      - name: Calcular checksums SHA-256
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\* | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content -Path "dist\SHA256SUMS.txt" -Encoding UTF8
+
+      - name: Subir artefactos de compilacion
+        uses: actions/upload-artifact@v4
+        with:
+          name: JVERA-OBS-MultiSuite-Windows-x64
+          path: dist/*
+
+      - name: Publicar en GitHub Releases (al crear tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "JVERA OBS MultiSuite v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## JVERA OBS MultiSuite v${{ steps.meta.outputs.version }}
+            Plugins nativos para OBS Studio disenados especialmente para iglesias y equipos de voluntarios.
+
+            ### Modulos incluidos en esta version
+            - **IglesiaStream Multi-RTMP**: Multi-transmision visual (9 plataformas preconfiguradas + RTMP propio), asistente guiado en 3 pasos, graficas en vivo, centro de ayuda con calculadora de internet, notificador de actualizaciones seguro en vivo y Modo Seguro para voluntarios.
+
+            ### Instalacion y Desinstalacion 100% limpia (segura con Revo Uninstaller)
+            1. Cierra OBS Studio.
+            2. Descarga y ejecuta `JVERA-OBS-MultiSuite-v${{ steps.meta.outputs.version }}-Windows-x64-Installer.exe`.
+            3. Elige los modulos en las casillas y finaliza.
+            4. Abre OBS Studio -> **Paneles (Docks) -> IglesiaStream • Multi-RTMP**.
+            5. Para desinstalar sin dejar 0 bytes de basura (y sin tocar jamas OBS Studio ni otros plugins), usa **Aplicaciones instaladas de Windows -> JVERA OBS MultiSuite** o el acceso directo del Menu Inicio.
+          files: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt

@@ -1,0 +1,508 @@
+#include "ui/info-guide-dialog.hpp"
+#include "platform-presets.hpp"
+#include "plugin-macros.hpp"
+#include "ui/theme-styles.hpp"
+
+#include <QDesktopServices>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QScrollArea>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <cmath>
+
+namespace iglesia::ui {
+
+InfoGuideDialog::InfoGuideDialog(StreamManager *manager,
+                                 TabIndex initialTab,
+                                 QWidget *parent)
+    : QDialog(parent), manager_(manager)
+{
+    setWindowTitle(QStringLiteral("IglesiaStream Multi-RTMP • Guia, Plataformas y Actualizaciones"));
+    setMinimumSize(680, 580);
+    resize(720, 630);
+    setStyleSheet(QStringLiteral(R"(
+        QDialog {
+            background-color: #141720;
+            color: #F1F5F9;
+            font-family: "Segoe UI", "Inter", sans-serif;
+            font-size: 12px;
+        }
+        QTabWidget::pane {
+            border: 1px solid #2B3448;
+            border-radius: 10px;
+            background-color: #181C27;
+            padding: 6px;
+        }
+        QTabBar::tab {
+            background-color: #1C212E;
+            color: #94A3B8;
+            border: 1px solid #2B3448;
+            border-bottom: none;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            padding: 9px 16px;
+            margin-right: 4px;
+            font-weight: 600;
+        }
+        QTabBar::tab:selected {
+            background-color: #2563EB;
+            color: #FFFFFF;
+            border-color: #3B82F6;
+        }
+        QFrame#CardBox {
+            background-color: #1E2433;
+            border: 1px solid #2E374B;
+            border-radius: 10px;
+        }
+        QPushButton#PrimaryBtn {
+            background-color: #2563EB;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-weight: 700;
+        }
+        QPushButton#PrimaryBtn:hover { background-color: #1D4ED8; }
+        QPushButton#GreenBtn {
+            background-color: #16A34A;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 9px 16px;
+            font-weight: 700;
+        }
+        QPushButton#GreenBtn:hover { background-color: #15803D; }
+        QPushButton#GhostBtn {
+            background-color: #232938;
+            color: #CBD5E1;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-weight: 600;
+        }
+        QPushButton#GhostBtn:hover { background-color: #2D3548; color: #FFFFFF; }
+        QPlainTextEdit {
+            background-color: #10141D;
+            color: #E2E8F0;
+            border: 1px solid #2B3448;
+            border-radius: 8px;
+            padding: 8px;
+            font-size: 11.5px;
+        }
+    )"));
+
+    buildUi();
+    selectTab(initialTab);
+
+    if (manager_ && manager_->updateChecker()) {
+        auto *uc = manager_->updateChecker();
+        currentUpdateInfo_ = uc->lastResult();
+        refreshUpdateUi();
+
+        connect(uc, &UpdateChecker::checkingStateChanged, this, [this](bool busy) {
+            checkNowBtn_->setEnabled(!busy);
+            checkNowBtn_->setText(busy ? QStringLiteral("Comprobando...")
+                                       : QStringLiteral("🔄 Buscar actualizaciones ahora"));
+        });
+        connect(uc, &UpdateChecker::updateAvailable, this, [this](const UpdateInfo &info, bool) {
+            showUpdateInfo(info);
+        });
+        connect(uc, &UpdateChecker::upToDate, this, [this](const QString &ver, bool) {
+            currentUpdateInfo_.hasUpdate = false;
+            updateStatusBadge_->setText(QStringLiteral("✓ Al dia (v%1)").arg(ver));
+            updateStatusBadge_->setStyleSheet(QStringLiteral(
+                "QLabel { background-color: #143B28; color: #4ADE80; border-radius: 10px; padding: 4px 10px; font-weight: 700; }"));
+            updateStatusMsg_->setText(QStringLiteral("Estas usando la version mas reciente de IglesiaStream Multi-RTMP."));
+            releaseCard_->setVisible(false);
+        });
+        connect(uc, &UpdateChecker::checkFailed, this, [this](const QString &msg, bool) {
+            updateStatusBadge_->setText(QStringLiteral("Aviso"));
+            updateStatusBadge_->setStyleSheet(QStringLiteral(
+                "QLabel { background-color: #422E0D; color: #FCD34D; border-radius: 10px; padding: 4px 10px; font-weight: 700; }"));
+            updateStatusMsg_->setText(msg);
+        });
+    }
+}
+
+void InfoGuideDialog::buildUi()
+{
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(16, 14, 16, 14);
+    root->setSpacing(12);
+
+    // Cabecera
+    auto *hdrRow = new QHBoxLayout();
+    auto *logo = new QLabel(this);
+    logo->setPixmap(createPlatformBadgePixmap(QStringLiteral("church_web"), 40));
+    logo->setFixedSize(40, 40);
+    hdrRow->addWidget(logo);
+
+    auto *titleCol = new QVBoxLayout();
+    titleCol->setSpacing(2);
+    auto *t = new QLabel(QStringLiteral("Iglesia OBS Suite — Multi-RTMP v%1").arg(QString::fromUtf8(IGLESIA_PLUGIN_VERSION)), this);
+    t->setStyleSheet(QStringLiteral("font-size: 16px; font-weight: 700; color: #FFFFFF;"));
+    auto *s = new QLabel(QStringLiteral("Guia de plataformas compatibles, requisitos de internet y gestion de actualizaciones."), this);
+    s->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #94A3B8;"));
+    titleCol->addWidget(t);
+    titleCol->addWidget(s);
+    hdrRow->addLayout(titleCol, 1);
+    root->addLayout(hdrRow);
+
+    // Pestanas
+    tabs_ = new QTabWidget(this);
+    tabs_->addTab(buildPlatformsTab(), QStringLiteral("🌐 Plataformas Soportadas"));
+    tabs_->addTab(buildCompatibilityTab(), QStringLiteral("💻 Compatibilidad e Internet"));
+    tabs_->addTab(buildUpdatesTab(), QStringLiteral("🔄 Actualizaciones"));
+    root->addWidget(tabs_, 1);
+
+    // Pie
+    auto *footer = new QHBoxLayout();
+    footer->addStretch(1);
+    auto *closeBtn = new QPushButton(QStringLiteral("Cerrar"), this);
+    closeBtn->setObjectName(QStringLiteral("GhostBtn"));
+    connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+    footer->addWidget(closeBtn);
+    root->addLayout(footer);
+}
+
+QWidget *InfoGuideDialog::buildPlatformsTab()
+{
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
+
+    auto *container = new QWidget();
+    container->setStyleSheet(QStringLiteral("background: transparent;"));
+    auto *layout = new QVBoxLayout(container);
+    layout->setContentsMargins(6, 6, 8, 6);
+    layout->setSpacing(9);
+
+    auto *intro = new QLabel(
+        QStringLiteral("IglesiaStream Multi-RTMP soporta cualquier plataforma compatible con RTMP o RTMPS cifrado. "
+                       "Estas 9 plataformas ya vienen preconfiguradas con guias en espanol:"),
+        container);
+    intro->setWordWrap(true);
+    intro->setStyleSheet(QStringLiteral("color: #CBD5E1; font-size: 11.5px; margin-bottom: 4px;"));
+    layout->addWidget(intro);
+
+    for (const auto &p : getPlatformPresets()) {
+        auto *card = new QFrame(container);
+        card->setStyleSheet(QStringLiteral(
+            "QFrame { background-color: #1E2433; border: 1px solid #2E374B; border-left: 4px solid %1; border-radius: 9px; }")
+                                .arg(p.colorHex));
+        auto *cl = new QVBoxLayout(card);
+        cl->setContentsMargins(11, 9, 11, 9);
+        cl->setSpacing(6);
+
+        auto *top = new QHBoxLayout();
+        top->setSpacing(9);
+        auto *ico = new QLabel(card);
+        ico->setPixmap(createPlatformBadgePixmap(p.id, 32));
+        ico->setFixedSize(32, 32);
+        top->addWidget(ico);
+
+        auto *nameCol = new QVBoxLayout();
+        nameCol->setSpacing(1);
+        auto *nm = new QLabel(p.name, card);
+        nm->setStyleSheet(QStringLiteral("font-size: 13px; font-weight: 700; color: #FFFFFF; border: none;"));
+        auto *sub = new QLabel(p.subtitle, card);
+        sub->setStyleSheet(QStringLiteral("font-size: 11px; color: #94A3B8; border: none;"));
+        nameCol->addWidget(nm);
+        nameCol->addWidget(sub);
+        top->addLayout(nameCol, 1);
+
+        auto *keyPill = new QLabel(
+            p.keyIsReusable ? QStringLiteral("🔑 ") + p.keyTypeLabel
+                            : QStringLiteral("⚠ ") + p.keyTypeLabel,
+            card);
+        keyPill->setStyleSheet(
+            p.keyIsReusable
+                ? QStringLiteral("background-color: #143B28; color: #6EE7B7; border: none; border-radius: 9px; padding: 3px 8px; font-size: 10.5px; font-weight: 700;")
+                : QStringLiteral("background-color: #422E0D; color: #FCD34D; border: none; border-radius: 9px; padding: 3px 8px; font-size: 10.5px; font-weight: 700;"));
+        top->addWidget(keyPill, 0, Qt::AlignTop);
+        cl->addLayout(top);
+
+        // Ficha tecnica compacta
+        auto *specs = new QLabel(
+            QStringLiteral("<b>Protocolo:</b> %1  •  <b>Ideal:</b> %2  •  <b>Bitrate:</b> %3")
+                .arg(p.protocolLabel, p.recommendedResFps, p.bitrateRangeLabel),
+            card);
+        specs->setWordWrap(true);
+        specs->setStyleSheet(QStringLiteral("font-size: 11px; color: #E2E8F0; border: none;"));
+        cl->addWidget(specs);
+
+        auto *tip = new QLabel(p.tipBanner, card);
+        tip->setWordWrap(true);
+        tip->setStyleSheet(QStringLiteral("font-size: 11px; color: #94A3B8; border: none;"));
+        cl->addWidget(tip);
+
+        layout->addWidget(card);
+    }
+
+    layout->addStretch(1);
+    scroll->setWidget(container);
+    return scroll;
+}
+
+QWidget *InfoGuideDialog::buildCompatibilityTab()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(10);
+
+    // 1. Calculadora de subida segun canales actuales
+    auto *calcCard = new QFrame(page);
+    calcCard->setObjectName(QStringLiteral("CardBox"));
+    auto *calcLayout = new QVBoxLayout(calcCard);
+    calcLayout->setContentsMargins(14, 12, 14, 12);
+    calcLayout->setSpacing(5);
+
+    auto *calcTitle = new QLabel(QStringLiteral("📶 Calculadora de internet para tu iglesia"), calcCard);
+    calcTitle->setStyleSheet(QStringLiteral("font-size: 13px; font-weight: 700; color: #FFFFFF;"));
+    calcLayout->addWidget(calcTitle);
+
+    const int count = manager_ ? manager_->targets().size() : 0;
+    const double sumMbps = manager_ ? manager_->totalEstimatedUploadMbps() : 0.0;
+    const double safeIspMbps = std::ceil(sumMbps * 1.5);
+
+    QString calcText;
+    if (count == 0) {
+        calcText = QStringLiteral(
+            "Cuando agregues tus canales, aqui calcularemos automaticamente cuanta velocidad de subida necesitas.\n"
+            "Regla practica: suma los Mbps de cada plataforma (ej. YouTube 4.5 + Facebook 3.5 = 8 Mbps) "
+            "y asegura al menos un 50% extra de margen en tu proveedor de internet.");
+    } else {
+        calcText = QStringLiteral(
+            "Con tus <b>%1 canal(es)</b> configurados, necesitaras aprox. <b>%2 Mbps</b> de subida simultanea "
+            "(si ademas usas la transmision principal de OBS, sumala tambien).\n"
+            "Velocidad de subida recomendada en tu prueba de velocidad (Speedtest): <b>al menos %3 Mbps estables</b> (preferiblemente por cable Ethernet).")
+                       .arg(count)
+                       .arg(QString::number(sumMbps, 'f', 1))
+                       .arg(QString::number(safeIspMbps, 'f', 0));
+    }
+
+    auto *calcBody = new QLabel(calcText, calcCard);
+    calcBody->setWordWrap(true);
+    calcBody->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #CBD5E1; line-height: 1.4;"));
+    calcLayout->addWidget(calcBody);
+    layout->addWidget(calcCard);
+
+    // 2. Matriz de compatibilidad tecnica
+    auto *compatCard = new QFrame(page);
+    compatCard->setObjectName(QStringLiteral("CardBox"));
+    auto *grid = new QGridLayout(compatCard);
+    grid->setContentsMargins(14, 12, 14, 12);
+    grid->setSpacing(8);
+
+    auto addRow = [&](int row, const QString &k, const QString &v) {
+        auto *kl = new QLabel(k, compatCard);
+        kl->setStyleSheet(QStringLiteral("font-weight: 700; color: #93C5FD;"));
+        auto *vl = new QLabel(v, compatCard);
+        vl->setWordWrap(true);
+        vl->setStyleSheet(QStringLiteral("color: #E2E8F0;"));
+        grid->addWidget(kl, row, 0, Qt::AlignTop);
+        grid->addWidget(vl, row, 1);
+    };
+
+    addRow(0, QStringLiteral("OBS Studio:"), QStringLiteral("Compatible con OBS Studio 30.x, 31.x y 32.x (64-bit)."));
+    addRow(1, QStringLiteral("Sistemas:"), QStringLiteral("Windows 10 / 11 (x64) con instalador .exe oficial. Compilable en Linux/macOS."));
+    addRow(2, QStringLiteral("Protocolos:"), QStringLiteral("RTMP y RTMPS (TLS cifrado), con autenticacion opcional por usuario/contrasena."));
+    addRow(3, QStringLiteral("Codificadores:"), QStringLiteral("Modo 'Igual que OBS' (0% CPU extra) o independiente con NVIDIA NVENC, Intel QSV, AMD AMF, Apple VT y x264."));
+    addRow(4, QStringLiteral("Audio:"), QStringLiteral("AAC (128 / 160 / 192 kbps) con seleccion de pista de audio de OBS."));
+    addRow(5, QStringLiteral("Seguridad:"), QStringLiteral("100% local sin servidores intermedios ni anuncios. Tus claves se guardan solo en tu equipo."));
+    addRow(6, QStringLiteral("Desinstalacion:"), QStringLiteral("Instalacion aislada (C:\\Program Files\\JVERA OBS MultiSuite) y desinstalador propio sin residuos. Seguro incluso con Revo Uninstaller (nunca toca OBS)."));
+
+    layout->addWidget(compatCard);
+    layout->addStretch(1);
+    return page;
+}
+
+QWidget *InfoGuideDialog::buildUpdatesTab()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(10);
+
+    // Estado actual y boton de comprobacion
+    auto *statusCard = new QFrame(page);
+    statusCard->setObjectName(QStringLiteral("CardBox"));
+    auto *stLayout = new QVBoxLayout(statusCard);
+    stLayout->setContentsMargins(14, 12, 14, 12);
+    stLayout->setSpacing(8);
+
+    auto *topRow = new QHBoxLayout();
+    auto *verLbl = new QLabel(
+        QStringLiteral("Version instalada: <b>v%1</b>").arg(QString::fromUtf8(IGLESIA_PLUGIN_VERSION)),
+        statusCard);
+    verLbl->setStyleSheet(QStringLiteral("font-size: 13px; color: #FFFFFF;"));
+    topRow->addWidget(verLbl, 1);
+
+    updateStatusBadge_ = new QLabel(QStringLiteral("Listo para comprobar"), statusCard);
+    updateStatusBadge_->setStyleSheet(QStringLiteral(
+        "QLabel { background-color: #262D3E; color: #CBD5E1; border-radius: 10px; padding: 4px 10px; font-weight: 700; font-size: 11px; }"));
+    topRow->addWidget(updateStatusBadge_);
+    stLayout->addLayout(topRow);
+
+    updateStatusMsg_ = new QLabel(
+        QStringLiteral("Las actualizaciones se consultan de forma segura directamente desde GitHub Releases. "
+                       "Nunca se instala nada sin tu permiso y jamas interrumpe una transmision en vivo."),
+        statusCard);
+    updateStatusMsg_->setWordWrap(true);
+    updateStatusMsg_->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #94A3B8;"));
+    stLayout->addWidget(updateStatusMsg_);
+
+    autoCheckBox_ = new QCheckBox(
+        QStringLiteral("Comprobar automaticamente al iniciar OBS (solo avisa cuando NO estas en vivo)"),
+        statusCard);
+    autoCheckBox_->setStyleSheet(QStringLiteral("color: #E2E8F0; font-weight: 600;"));
+    if (manager_) {
+        autoCheckBox_->setChecked(manager_->autoCheckUpdates());
+        connect(autoCheckBox_, &QCheckBox::toggled, this, [this](bool on) {
+            manager_->setAutoCheckUpdates(on);
+        });
+    }
+    stLayout->addWidget(autoCheckBox_);
+
+    auto *btnRow = new QHBoxLayout();
+    checkNowBtn_ = new QPushButton(QStringLiteral("🔄 Buscar actualizaciones ahora"), statusCard);
+    checkNowBtn_->setObjectName(QStringLiteral("PrimaryBtn"));
+    checkNowBtn_->setCursor(Qt::PointingHandCursor);
+    connect(checkNowBtn_, &QPushButton::clicked, this, [this]() {
+        if (manager_ && manager_->updateChecker()) {
+            manager_->updateChecker()->checkForUpdates(true);
+        }
+    });
+    btnRow->addWidget(checkNowBtn_);
+
+    auto *openRelBtn = new QPushButton(QStringLiteral("Abrir pagina de Releases ↗"), statusCard);
+    openRelBtn->setObjectName(QStringLiteral("GhostBtn"));
+    openRelBtn->setCursor(Qt::PointingHandCursor);
+    connect(openRelBtn, &QPushButton::clicked, this, [this]() {
+        if (manager_ && manager_->updateChecker()) {
+            QDesktopServices::openUrl(QUrl(manager_->updateChecker()->releasesPageUrl()));
+        }
+    });
+    btnRow->addWidget(openRelBtn);
+    btnRow->addStretch(1);
+    stLayout->addLayout(btnRow);
+
+    layout->addWidget(statusCard);
+
+    // Tarjeta de nueva version disponible (oculta hasta detectar una actualizacion)
+    releaseCard_ = new QFrame(page);
+    releaseCard_->setStyleSheet(QStringLiteral(
+        "QFrame { background-color: #162821; border: 1px solid #22C55E; border-radius: 10px; }"));
+    auto *rcLayout = new QVBoxLayout(releaseCard_);
+    rcLayout->setContentsMargins(14, 12, 14, 12);
+    rcLayout->setSpacing(7);
+
+    releaseTitleLabel_ = new QLabel(releaseCard_);
+    releaseTitleLabel_->setStyleSheet(QStringLiteral("font-size: 14px; font-weight: 700; color: #86EFAC; border: none;"));
+    rcLayout->addWidget(releaseTitleLabel_);
+
+    releaseMetaLabel_ = new QLabel(releaseCard_);
+    releaseMetaLabel_->setStyleSheet(QStringLiteral("font-size: 11px; color: #A7F3D0; border: none;"));
+    rcLayout->addWidget(releaseMetaLabel_);
+
+    releaseNotesView_ = new QPlainTextEdit(releaseCard_);
+    releaseNotesView_->setReadOnly(true);
+    releaseNotesView_->setMinimumHeight(140);
+    rcLayout->addWidget(releaseNotesView_, 1);
+
+    auto *dlRow = new QHBoxLayout();
+    downloadBtn_ = new QPushButton(QStringLiteral("⬇ Descargar instalador (.exe)"), releaseCard_);
+    downloadBtn_->setObjectName(QStringLiteral("GreenBtn"));
+    downloadBtn_->setCursor(Qt::PointingHandCursor);
+    connect(downloadBtn_, &QPushButton::clicked, this, [this]() {
+        const QString url = currentUpdateInfo_.installerDownloadUrl.isEmpty()
+                                ? currentUpdateInfo_.releasePageUrl
+                                : currentUpdateInfo_.installerDownloadUrl;
+        QDesktopServices::openUrl(QUrl(url));
+    });
+
+    openWebBtn_ = new QPushButton(QStringLiteral("Ver notas en GitHub"), releaseCard_);
+    openWebBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    openWebBtn_->setCursor(Qt::PointingHandCursor);
+    connect(openWebBtn_, &QPushButton::clicked, this, [this]() {
+        QDesktopServices::openUrl(QUrl(currentUpdateInfo_.releasePageUrl));
+    });
+
+    skipVersionBtn_ = new QPushButton(QStringLiteral("Omitir esta version"), releaseCard_);
+    skipVersionBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    skipVersionBtn_->setCursor(Qt::PointingHandCursor);
+    connect(skipVersionBtn_, &QPushButton::clicked, this, [this]() {
+        if (manager_ && !currentUpdateInfo_.latestVersion.isEmpty()) {
+            manager_->setSkippedUpdateVersion(currentUpdateInfo_.latestVersion);
+            updateStatusMsg_->setText(
+                QStringLiteral("Version v%1 omitida. No volveremos a avisarte hasta que salga una version mas reciente.")
+                    .arg(currentUpdateInfo_.latestVersion));
+            releaseCard_->setVisible(false);
+        }
+    });
+
+    dlRow->addWidget(downloadBtn_);
+    dlRow->addWidget(openWebBtn_);
+    dlRow->addStretch(1);
+    dlRow->addWidget(skipVersionBtn_);
+    rcLayout->addLayout(dlRow);
+
+    releaseCard_->setVisible(false);
+    layout->addWidget(releaseCard_, 1);
+    layout->addStretch(0);
+    return page;
+}
+
+void InfoGuideDialog::selectTab(TabIndex tab)
+{
+    if (tabs_) {
+        tabs_->setCurrentIndex(static_cast<int>(tab));
+    }
+}
+
+void InfoGuideDialog::showUpdateInfo(const UpdateInfo &info)
+{
+    currentUpdateInfo_ = info;
+    refreshUpdateUi();
+}
+
+void InfoGuideDialog::refreshUpdateUi()
+{
+    if (!currentUpdateInfo_.hasUpdate) {
+        releaseCard_->setVisible(false);
+        return;
+    }
+
+    updateStatusBadge_->setText(QStringLiteral("✨ Nueva: v%1").arg(currentUpdateInfo_.latestVersion));
+    updateStatusBadge_->setStyleSheet(QStringLiteral(
+        "QLabel { background-color: #143B28; color: #4ADE80; border-radius: 10px; padding: 4px 10px; font-weight: 700; }"));
+    updateStatusMsg_->setText(QStringLiteral(
+        "Hay una nueva version disponible. Cierra OBS Studio antes de ejecutar el nuevo instalador."));
+
+    releaseTitleLabel_->setText(QStringLiteral("✨ %1").arg(currentUpdateInfo_.releaseTitle));
+    releaseMetaLabel_->setText(
+        QStringLiteral("Version nueva: v%1  •  Tu version: v%2%3")
+            .arg(currentUpdateInfo_.latestVersion,
+                 currentUpdateInfo_.currentVersion,
+                 currentUpdateInfo_.publishedDate.isEmpty()
+                     ? QString()
+                     : QStringLiteral("  •  Publicada: ") + currentUpdateInfo_.publishedDate));
+
+    releaseNotesView_->setPlainText(
+        currentUpdateInfo_.releaseNotes.isEmpty()
+            ? QStringLiteral("Mejoras generales de estabilidad y rendimiento.")
+            : currentUpdateInfo_.releaseNotes);
+
+    if (!currentUpdateInfo_.installerFileName.isEmpty()) {
+        downloadBtn_->setText(QStringLiteral("⬇ Descargar %1").arg(currentUpdateInfo_.installerFileName));
+    } else {
+        downloadBtn_->setText(QStringLiteral("⬇ Descargar nueva version"));
+    }
+
+    releaseCard_->setVisible(true);
+}
+
+} // namespace iglesia::ui
