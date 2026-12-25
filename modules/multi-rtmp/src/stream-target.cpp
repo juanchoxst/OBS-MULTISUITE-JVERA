@@ -202,6 +202,25 @@ bool StreamTarget::start()
             return false;
         }
 
+        // Verificacion de compatibilidad de codec antes de conectar (Facebook/Instagram/TikTok exigen H.264)
+        const char *codecRaw = obs_encoder_get_codec(sharedVideo);
+        const QString codec = codecRaw ? QString::fromUtf8(codecRaw).toLower() : QString();
+        const bool requiresH264 = (config_.platformId == QStringLiteral("facebook") ||
+                                   config_.platformId == QStringLiteral("instagram") ||
+                                   config_.platformId == QStringLiteral("tiktok") ||
+                                   config_.platformId == QStringLiteral("twitch") ||
+                                   config_.platformId == QStringLiteral("kick"));
+        if (requiresH264 && !codec.isEmpty() && codec != QStringLiteral("h264")) {
+            obs_output_release(mainOutput);
+            const auto preset = findPlatformPreset(config_.platformId);
+            setErrorState(
+                QStringLiteral("Codec %1 no aceptado por %2").arg(codec.toUpper(), preset.name),
+                QStringLiteral("Tu transmision principal de OBS esta usando %1, pero %2 solo acepta H.264 por RTMP. "
+                               "Edita este canal y elige 'Independiente — Ahorro 720p' o 'Alta 1080p' para recodificar automaticamente en H.264.")
+                    .arg(codec.toUpper(), preset.name));
+            return false;
+        }
+
         videoEncoder_ = obs_encoder_get_ref(sharedVideo);
         audioEncoder_ = obs_encoder_get_ref(sharedAudio);
         obs_output_release(mainOutput);
@@ -259,6 +278,7 @@ bool StreamTarget::start()
         obs_encoder_set_video(videoEncoder_, obs_get_video());
         if (scaleW > 0 && scaleH > 0) {
             obs_encoder_set_scaled_size(videoEncoder_, scaleW, scaleH);
+            obs_encoder_set_gpu_scale_type(videoEncoder_, OBS_SCALE_BICUBIC);
         }
 
         obs_data_t *aSettings = obs_data_create();

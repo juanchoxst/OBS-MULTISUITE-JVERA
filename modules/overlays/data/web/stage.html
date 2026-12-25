@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, initial-scale=1.0" />
+<title>JVERA Overlays — Stage Broadcast (1920x1080)</title>
+<link rel="stylesheet" href="./fonts.css" />
+<link rel="stylesheet" href="./styles-stage.css" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 1920px; height: 1080px;
+    overflow: hidden; background: transparent !important;
+  }
+</style>
+</head>
+<body>
+<div id="stageRoot" class="jvera-stage-root"></div>
+
+<script src="./templates-catalog.js"></script>
+<script src="./renderer.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const RND = window.JVERA_RENDERER;
+  const root = document.getElementById("stageRoot");
+  const urlPin = new URLSearchParams(window.location.search).get("pin") || "";
+
+  let currentState = null;
+  const domSlots = new Map();
+  let rotateTick = 0;
+
+  function withPin(path) {
+    if (!urlPin) return path;
+    const sep = path.includes("?") ? "&" : "?";
+    return path + sep + "pin=" + encodeURIComponent(urlPin);
+  }
+
+  function renderState(state) {
+    currentState = state;
+    if (state.assets) {
+      RND.injectCustomFonts(state.assets);
+    }
+
+    const items = state.items || [];
+    RND.syncScopedCustomCss(items, "jvera-stage-custom-css");
+
+    const seenIds = new Set();
+
+    for (const item of items) {
+      seenIds.add(item.id);
+      let entry = domSlots.get(item.id);
+      const inAnim = (item.animation && item.animation.in) || "fade";
+      const outAnim = (item.animation && item.animation.out) || inAnim;
+
+      if (!entry) {
+        const slot = document.createElement("div");
+        slot.className = "jv-slot";
+        slot.setAttribute("data-jv-id", item.id);
+
+        const animWrap = document.createElement("div");
+        animWrap.className = "jv-anim-wrap off-" + inAnim;
+        slot.appendChild(animWrap);
+        root.appendChild(slot);
+
+        entry = { slot, animWrap, wasVisible: false, lastRenderKey: "" };
+        domSlots.set(item.id, entry);
+      }
+
+      RND.applySlotTransform(entry.slot, item);
+      entry.animWrap.style.setProperty("--jv-dur", ((item.animation && item.animation.durationMs) || 520) + "ms");
+
+      // Diffing real por item: si su contenido/estilo no cambio, NO reconstruimos el DOM.
+      // Si ya estaba EN AIRE y cambio un versiculo/texto, reproduce micro-transicion suave (240ms).
+      const nextKey = RND.computeItemRenderKey(item, state.brand, state.userTemplates);
+      let didContentChange = false;
+      if (nextKey !== entry.lastRenderKey) {
+        entry.animWrap.innerHTML = RND.renderInnerCardHtml(item, state.brand, rotateTick, state.userTemplates);
+        entry.lastRenderKey = nextKey;
+        didContentChange = true;
+      }
+
+      if (item.visible) {
+        if (!entry.wasVisible) {
+          entry.animWrap.className = "jv-anim-wrap off-" + inAnim;
+          void entry.animWrap.offsetWidth;
+          entry.animWrap.className = "jv-anim-wrap is-on";
+          entry.wasVisible = true;
+        } else if (didContentChange && item.service !== "ticker") {
+          entry.animWrap.className = "jv-anim-wrap is-on";
+          void entry.animWrap.offsetWidth;
+          entry.animWrap.className = "jv-anim-wrap is-on jv-content-swap";
+        } else {
+          entry.animWrap.className = "jv-anim-wrap is-on";
+        }
+      } else {
+        entry.animWrap.className = "jv-anim-wrap off-" + outAnim;
+        entry.wasVisible = false;
+      }
+    }
+
+    // Remover overlays eliminados
+    for (const [id, entry] of domSlots.entries()) {
+      if (!seenIds.has(id)) {
+        entry.slot.remove();
+        domSlots.delete(id);
+      }
+    }
+  }
+
+  function connectSse() {
+    const es = new EventSource(withPin("/events"));
+    es.addEventListener("state", (ev) => {
+      try { renderState(JSON.parse(ev.data)); } catch (_) {}
+    });
+    es.onerror = () => {
+      es.close();
+      setTimeout(connectSse, 2000);
+    };
+  }
+
+  // Carga inicial + SSE tiempo real (los temporizadores autoHide los controla el servidor C++)
+  fetch(withPin("/api/state")).then(r => r.ok ? r.json() : null).then(st => { if (st) renderState(st); }).catch(() => {});
+  connectSse();
+
+  // Tick 1 Hz: actualiza SOLO nodos de texto/SVG en vivo sin destruir DOM ni reiniciar animaciones
+  setInterval(() => {
+    if (!currentState) return;
+    rotateTick = Math.floor(Date.now() / 5000);
+    for (const item of (currentState.items || [])) {
+      if (!item.visible) continue;
+      if (item.service === "countdown" || item.service === "bug" || (item.service === "ticker" && item.content && item.content.tickerMode === "rotate")) {
+        const entry = domSlots.get(item.id);
+        if (entry) {
+          RND.patchLiveNodes(entry.animWrap, item, rotateTick);
+        }
+      }
+    }
+  }, 1000);
+})();
+</script>
+</body>
+</html>

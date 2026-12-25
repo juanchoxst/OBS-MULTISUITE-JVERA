@@ -20,7 +20,8 @@ public:
     enum TabIndex {
         TabPlatforms = 0,
         TabCompatibility = 1,
-        TabUpdates = 2
+        TabUpdates = 2,
+        TabAbout = 3
     };
 
     explicit InfoGuideDialog(StreamManager *manager,
@@ -35,6 +36,7 @@ private:
     QWidget *buildPlatformsTab();
     QWidget *buildCompatibilityTab();
     QWidget *buildUpdatesTab();
+    QWidget *buildAboutTab();
     void refreshUpdateUi();
 
     StreamManager *manager_ = nullptr;

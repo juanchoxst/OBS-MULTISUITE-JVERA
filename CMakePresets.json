@@ -13,6 +13,7 @@
       "installDir": "${sourceDir}/release/windows-x64",
       "cacheVariables": {
         "BUILD_MODULE_MULTI_RTMP": "ON",
+        "BUILD_MODULE_OVERLAYS": "ON",
         "OBS_SDK_DIR": "${sourceDir}/.deps/obs-sdk"
       }
     },
@@ -24,7 +25,8 @@
       "installDir": "${sourceDir}/release/linux-x86_64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "BUILD_MODULE_MULTI_RTMP": "ON"
+        "BUILD_MODULE_MULTI_RTMP": "ON",
+        "BUILD_MODULE_OVERLAYS": "ON"
       }
     }
   ],

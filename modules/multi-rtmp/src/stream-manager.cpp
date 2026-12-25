@@ -1,6 +1,8 @@
 #include "stream-manager.hpp"
 #include "plugin-macros.hpp"
 
+#include <obs-frontend-api.h>
+
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -242,15 +244,35 @@ void StreamManager::onObsStreamingStarted()
     if (!globalSyncWithObs_)
         return;
 
-    logInfo("OBS inicio transmision principal -> iniciando canales sincronizados...");
-    // Breve espera de 400 ms para asegurar que los encoders principales de OBS esten listos
-    QTimer::singleShot(400, this, [this]() {
-        for (auto *t : targets_) {
-            if (t->config().syncWithObs && !t->isRunning()) {
-                t->start();
-            }
+    logInfo("OBS inicio transmision principal -> esperando encoders principales para canales sincronizados...");
+    startSyncedTargetsWithRetry(0);
+}
+
+void StreamManager::startSyncedTargetsWithRetry(int attempt)
+{
+    if (!globalSyncWithObs_ || !obs_frontend_streaming_active())
+        return;
+
+    bool obsEncodersReady = false;
+    if (obs_output_t *mainOut = obs_frontend_get_streaming_output()) {
+        obsEncodersReady = obs_output_active(mainOut) &&
+                           obs_output_get_video_encoder(mainOut) != nullptr &&
+                           obs_output_get_audio_encoder(mainOut, 0) != nullptr;
+        obs_output_release(mainOut);
+    }
+
+    if (!obsEncodersReady && attempt < 12) {
+        QTimer::singleShot(350, this, [this, attempt]() {
+            startSyncedTargetsWithRetry(attempt + 1);
+        });
+        return;
+    }
+
+    for (auto *t : targets_) {
+        if (t->config().syncWithObs && !t->isRunning()) {
+            t->start();
         }
-    });
+    }
 }
 
 void StreamManager::onObsStreamingStopping()

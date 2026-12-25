@@ -2,17 +2,24 @@
   "suite": {
     "name": "jvera-obs-multisuite",
     "displayName": "JVERA OBS MultiSuite",
-    "version": "0.1.0",
+    "version": "0.2.2",
     "author": "JVERA Media",
-    "description": "Suite modular de plugins para OBS Studio disenada para iglesias y equipos de voluntarios."
+    "description": "Suite modular de plugins nativos para OBS Studio disenada para iglesias y equipos de voluntarios."
   },
-  "targetObsVersion": "32.0.2",
-  "recommendedQtVersion": "6.8.3",
+  "targetObsVersion": "32.2.2",
+  "recommendedQtVersion": "6.11.1",
   "modules": [
     {
       "id": "iglesia-multi-rtmp",
       "displayName": "IglesiaStream Multi-RTMP",
       "path": "modules/multi-rtmp",
+      "enabledByDefault": true,
+      "status": "ready"
+    },
+    {
+      "id": "jvera-overlays",
+      "displayName": "JVERA Overlays Studio (180 Plantillas Offline)",
+      "path": "modules/overlays",
       "enabledByDefault": true,
       "status": "ready"
     },

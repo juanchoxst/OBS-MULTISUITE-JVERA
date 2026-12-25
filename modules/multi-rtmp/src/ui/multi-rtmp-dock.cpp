@@ -275,6 +275,14 @@ void MultiRtmpDock::buildUi()
     footerRow->addWidget(infoBtn_);
 
     root->addLayout(footerRow);
+
+    auto *creditLbl = new QLabel(
+        QStringLiteral("Desarrollado por <a href=\"https://judaservices.com\" style=\"color:#60A5FA;text-decoration:none;font-weight:700;\">Juan Vera · JudaServices.com</a>"),
+        this);
+    creditLbl->setOpenExternalLinks(true);
+    creditLbl->setAlignment(Qt::AlignRight);
+    creditLbl->setStyleSheet(QStringLiteral("font-size: 10px; color: #94A3B8; padding-right: 2px;"));
+    root->addWidget(creditLbl);
 }
 
 void MultiRtmpDock::rebuildCards()

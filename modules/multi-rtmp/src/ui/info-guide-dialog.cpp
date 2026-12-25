@@ -154,6 +154,7 @@ void InfoGuideDialog::buildUi()
     tabs_->addTab(buildPlatformsTab(), QStringLiteral("🌐 Plataformas Soportadas"));
     tabs_->addTab(buildCompatibilityTab(), QStringLiteral("💻 Compatibilidad e Internet"));
     tabs_->addTab(buildUpdatesTab(), QStringLiteral("🔄 Actualizaciones"));
+    tabs_->addTab(buildAboutTab(), QStringLiteral("👨‍💻 Juan Vera · Juda Services"));
     root->addWidget(tabs_, 1);
 
     // Pie
@@ -456,6 +457,87 @@ QWidget *InfoGuideDialog::buildUpdatesTab()
     return page;
 }
 
+QWidget *InfoGuideDialog::buildAboutTab()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(11);
+
+    auto *heroCard = new QFrame(page);
+    heroCard->setObjectName(QStringLiteral("CardBox"));
+    auto *hl = new QVBoxLayout(heroCard);
+    hl->setContentsMargins(16, 14, 16, 14);
+    hl->setSpacing(8);
+
+    auto *title = new QLabel(QStringLiteral("👨‍💻 Desarrollado por Juan Vera — Juda Services"), heroCard);
+    title->setStyleSheet(QStringLiteral("font-size: 16px; font-weight: 800; color: #FFFFFF;"));
+    hl->addWidget(title);
+
+    auto *sub = new QLabel(
+        QStringLiteral("JVERA OBS MultiSuite es una suite modular de codigo abierto creada por <b>Juan Vera</b> "
+                       "(fundador de <b>Juda Services</b>) para equipar a iglesias, ministerios y equipos de produccion "
+                       "con herramientas nativas, profesionales, sin publicidad y 100% offline."),
+        heroCard);
+    sub->setWordWrap(true);
+    sub->setStyleSheet(QStringLiteral("font-size: 12px; color: #CBD5E1; line-height: 1.45;"));
+    hl->addWidget(sub);
+
+    auto *services = new QLabel(
+        QStringLiteral("<b>¿Necesitas desarrollo a medida o soporte tecnico para tu iglesia o empresa?</b><br>"
+                       "• Plugins nativos para OBS Studio, software a medida y aplicaciones web<br>"
+                       "• Automatizaciones, agentes de Inteligencia Artificial (IA) y paneles de control<br>"
+                       "• Produccion audiovisual, streaming en directo, SEO tecnico y marketing digital"),
+        heroCard);
+    services->setWordWrap(true);
+    services->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #E2E8F0; line-height: 1.5;"));
+    hl->addWidget(services);
+
+    auto *btnRow = new QHBoxLayout();
+    btnRow->setSpacing(8);
+
+    auto *webBtn = new QPushButton(QStringLiteral("🌐 Visitar judaservices.com ↗"), heroCard);
+    webBtn->setObjectName(QStringLiteral("PrimaryBtn"));
+    webBtn->setCursor(Qt::PointingHandCursor);
+    connect(webBtn, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://judaservices.com")));
+    });
+
+    auto *ghBtn = new QPushButton(QStringLiteral("💻 Proyecto en GitHub ↗"), heroCard);
+    ghBtn->setObjectName(QStringLiteral("GhostBtn"));
+    ghBtn->setCursor(Qt::PointingHandCursor);
+    connect(ghBtn, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/juanchoxst/OBS-MULTISUITE-JVERA")));
+    });
+
+    btnRow->addWidget(webBtn);
+    btnRow->addWidget(ghBtn);
+    btnRow->addStretch(1);
+    hl->addLayout(btnRow);
+    layout->addWidget(heroCard);
+
+    auto *updCard = new QFrame(page);
+    updCard->setObjectName(QStringLiteral("CardBox"));
+    auto *ul = new QVBoxLayout(updCard);
+    ul->setContentsMargins(14, 12, 14, 12);
+    ul->setSpacing(5);
+    auto *ut = new QLabel(QStringLiteral("🧼 Como actualizar a una nueva version sin dejar basura"), updCard);
+    ut->setStyleSheet(QStringLiteral("font-size: 13px; font-weight: 700; color: #86EFAC;"));
+    ul->addWidget(ut);
+    auto *ub = new QLabel(
+        QStringLiteral("1. Cierra OBS Studio.<br>"
+                       "2. Ejecuta el nuevo instalador <code>JVERA-OBS-MultiSuite-vX.Y.Z-Installer.exe</code> encima de tu version actual (<b>no necesitas desinstalar antes</b>).<br>"
+                       "3. El instalador limpia automaticamente los archivos obsoletos de la version anterior y <b>conserva al 100%</b> tus canales RTMP, claves, plantillas propias, logos y Biblias instaladas."),
+        updCard);
+    ub->setWordWrap(true);
+    ub->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #CBD5E1; line-height: 1.45;"));
+    ul->addWidget(ub);
+    layout->addWidget(updCard);
+
+    layout->addStretch(1);
+    return page;
+}
+
 void InfoGuideDialog::selectTab(TabIndex tab)
 {
     if (tabs_) {
@@ -480,7 +562,8 @@ void InfoGuideDialog::refreshUpdateUi()
     updateStatusBadge_->setStyleSheet(QStringLiteral(
         "QLabel { background-color: #143B28; color: #4ADE80; border-radius: 10px; padding: 4px 10px; font-weight: 700; }"));
     updateStatusMsg_->setText(QStringLiteral(
-        "Hay una nueva version disponible. Cierra OBS Studio antes de ejecutar el nuevo instalador."));
+        "Hay una nueva version disponible. Cierra OBS Studio y ejecuta el nuevo instalador: "
+        "actualiza limpiamente sin dejar archivos residuales y conserva todos tus canales, claves, plantillas propias y Biblias."));
 
     releaseTitleLabel_->setText(QStringLiteral("✨ %1").arg(currentUpdateInfo_.releaseTitle));
     releaseMetaLabel_->setText(

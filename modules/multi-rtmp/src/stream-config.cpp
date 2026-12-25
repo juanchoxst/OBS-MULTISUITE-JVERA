@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QUuid>
 
 namespace iglesia {
@@ -168,10 +169,22 @@ SuiteGlobalConfig ConfigStore::load()
     SuiteGlobalConfig config;
     QString err;
     const QString path = defaultConfigFilePath();
-    if (!QFile::exists(path)) {
+    if (QFile::exists(path) && importFromFile(path, config, err)) {
         return config;
     }
-    if (!importFromFile(path, config, err)) {
+
+    // Respaldo automatico .bak si un corte de luz dano el JSON principal
+    const QString bakPath = path + QStringLiteral(".bak");
+    if (QFile::exists(bakPath)) {
+        QString bakErr;
+        if (importFromFile(bakPath, config, bakErr)) {
+            logWarn("Archivo principal danado; configuracion recuperada automaticamente desde .bak.");
+            save(config);
+            return config;
+        }
+    }
+
+    if (!err.isEmpty()) {
         logWarn("No se pudo cargar configuracion guardada: " + err.toStdString());
     }
     return config;
@@ -179,7 +192,13 @@ SuiteGlobalConfig ConfigStore::load()
 
 bool ConfigStore::save(const SuiteGlobalConfig &config)
 {
-    return exportToFile(config, defaultConfigFilePath(), true);
+    const QString path = defaultConfigFilePath();
+    if (QFile::exists(path)) {
+        const QString bakPath = path + QStringLiteral(".bak");
+        QFile::remove(bakPath);
+        QFile::copy(path, bakPath);
+    }
+    return exportToFile(config, path, true);
 }
 
 bool ConfigStore::exportToFile(const SuiteGlobalConfig &config,
@@ -191,7 +210,7 @@ bool ConfigStore::exportToFile(const SuiteGlobalConfig &config,
 
     QJsonObject root;
     root[QStringLiteral("schemaVersion")] = 1;
-    root[QStringLiteral("suite")] = QStringLiteral("iglesia-obs-suite");
+    root[QStringLiteral("suite")] = QStringLiteral("jvera-obs-multisuite");
     root[QStringLiteral("module")] = QStringLiteral("iglesia-multi-rtmp");
     root[QStringLiteral("safeModeEnabled")] = config.safeModeEnabled;
     root[QStringLiteral("globalSyncWithObs")] = config.globalSyncWithObs;
@@ -204,15 +223,19 @@ bool ConfigStore::exportToFile(const SuiteGlobalConfig &config,
     }
     root[QStringLiteral("targets")] = arr;
 
-    QFile file(filePath);
+    // Escritura atomica con QSaveFile (previene corrupcion de 0 bytes ante cortes de energia)
+    QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        logError("No se pudo abrir el archivo para guardar: " + filePath.toStdString());
+        logError("No se pudo abrir el archivo atomico para guardar: " + filePath.toStdString());
         return false;
     }
 
     const QJsonDocument doc(root);
-    file.write(doc.toJson(QJsonDocument::Indented));
-    file.close();
+    const QByteArray payload = doc.toJson(QJsonDocument::Indented);
+    if (file.write(payload) != payload.size() || !file.commit()) {
+        logError("Error al confirmar escritura atomica en: " + filePath.toStdString());
+        return false;
+    }
     return true;
 }
 

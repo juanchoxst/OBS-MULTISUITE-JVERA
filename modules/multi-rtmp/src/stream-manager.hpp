@@ -73,6 +73,7 @@ signals:
 private:
     SuiteGlobalConfig buildSnapshot() const;
     void connectTargetSignals(StreamTarget *target);
+    void startSyncedTargetsWithRetry(int attempt);
 
     QList<StreamTarget *> targets_;
     UpdateChecker *updateChecker_ = nullptr;

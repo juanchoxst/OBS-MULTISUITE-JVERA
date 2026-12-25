@@ -25,7 +25,8 @@ while (Get-Process -Name "obs64", "obs32" -ErrorAction SilentlyContinue) {
 
 # Lista explicita y cerrada de modulos propios (NUNCA usa comodines sobre carpetas de OBS)
 $OwnModules = @(
-    "iglesia-multi-rtmp"
+    "iglesia-multi-rtmp",
+    "jvera-overlays"
 )
 
 $RemovedAny = $false
@@ -75,6 +76,11 @@ if ($ShouldRemoveConfig) {
         }
     }
 }
+
+# 3. Limpiar regla de Firewall opcional si existia
+try {
+    & netsh advfirewall firewall delete rule name="JVERA Overlays Studio (TCP 4480)" 2>$null | Out-Null
+} catch {}
 
 if (-not $RemovedAny) {
     Write-Host "[INFO] No se encontraron archivos instalados de JVERA OBS MultiSuite." -ForegroundColor Cyan

@@ -55,12 +55,17 @@ jobs:
         run: |
           .\scripts\setup-obs-sdk.ps1 -ObsVersion "${{ env.OBS_VERSION }}"
 
+      - name: Ejecutar suite automatizada de verificacion (180 plantillas, anti-XSS, Biblia offline)
+        shell: pwsh
+        run: |
+          node tests/verify-suite.mjs
+
       - name: Configurar y compilar con CMake
         shell: pwsh
         run: |
           $qtDir = (Resolve-Path ".deps\qt6").Path
           $sdkDir = (Resolve-Path ".deps\obs-sdk").Path
-          cmake -S . -B build_x64 -A x64 -DBUILD_MODULE_MULTI_RTMP=ON -DOBS_SDK_DIR="$sdkDir" -DCMAKE_PREFIX_PATH="$qtDir" -DIGLESIA_GITHUB_REPO="${{ github.repository }}"
+          cmake -S . -B build_x64 -A x64 -DBUILD_MODULE_MULTI_RTMP=ON -DBUILD_MODULE_OVERLAYS=ON -DOBS_SDK_DIR="$sdkDir" -DCMAKE_PREFIX_PATH="$qtDir" -DIGLESIA_GITHUB_REPO="${{ github.repository }}"
           cmake --build build_x64 --config RelWithDebInfo --parallel
           cmake --install build_x64 --config RelWithDebInfo --prefix "release/windows-x64"
 
@@ -114,13 +119,16 @@ jobs:
 
             ### Modulos incluidos en esta version
             - **IglesiaStream Multi-RTMP**: Multi-transmision visual (9 plataformas preconfiguradas + RTMP propio), asistente guiado en 3 pasos, graficas en vivo, centro de ayuda con calculadora de internet, notificador de actualizaciones seguro en vivo y Modo Seguro para voluntarios.
+            - **JVERA Overlays Studio (NUEVO)**: Motor de overlays broadcast **100% offline** con **180 plantillas** (30 Lower Thirds, 30 Versiculos, 30 Cuentas Regresivas, 30 Cintillos/Tickers, 30 Moscas EN VIVO + Reloj y 30 Tarjetas de Ofrendas/QR/Redes), **Estudio Visual Externo** con arrastrar y soltar en 16:9, personalizacion completa de colores/fuentes/animaciones, importacion local de fuentes `.ttf/.otf` y logos/QR, Marca Global de la Iglesia, control por Wi-Fi desde tablet y boton de 1 clic para agregar la capa a OBS.
 
-            ### Instalacion y Desinstalacion 100% limpia (segura con Revo Uninstaller)
+            ### Actualizacion limpia (sin basura) y Desinstalacion segura con Revo Uninstaller
             1. Cierra OBS Studio.
-            2. Descarga y ejecuta `JVERA-OBS-MultiSuite-v${{ steps.meta.outputs.version }}-Windows-x64-Installer.exe`.
-            3. Elige los modulos en las casillas y finaliza.
-            4. Abre OBS Studio -> **Paneles (Docks) -> IglesiaStream • Multi-RTMP**.
-            5. Para desinstalar sin dejar 0 bytes de basura (y sin tocar jamas OBS Studio ni otros plugins), usa **Aplicaciones instaladas de Windows -> JVERA OBS MultiSuite** o el acceso directo del Menu Inicio.
+            2. Descarga y ejecuta `JVERA-OBS-MultiSuite-v${{ steps.meta.outputs.version }}-Windows-x64-Installer.exe`. **Si ya tenias una version anterior, NO necesitas desinstalar antes**: limpia automaticamente archivos obsoletos y conserva al 100% tus canales, claves, plantillas propias y Biblias instaladas.
+            3. Abre OBS Studio -> **Paneles (Docks) -> IglesiaStream • Multi-RTMP** y **JVERA Overlays • Studio**.
+            4. Para desinstalar dejando 0 bytes de basura (sin tocar OBS ni otros plugins), usa **Aplicaciones instaladas de Windows -> JVERA OBS MultiSuite**.
+
+            ---
+            Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)** (Software a medida, Plugins OBS, Automatizaciones/IA y Produccion Audiovisual).
           files: |
             dist/*.exe
             dist/*.zip
