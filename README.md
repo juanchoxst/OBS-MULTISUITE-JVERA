@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite — Plugins nativos para OBS Studio" width="100%" />
+  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite v1.0.0 — 3 plugins nativos para OBS Studio" width="100%" />
 </p>
 
 <p align="center">
@@ -17,11 +17,11 @@
   </a>
 </p>
 
-<h1 align="center">JVERA OBS MultiSuite</h1>
+<h1 align="center">JVERA OBS MultiSuite v1.0.0</h1>
 
 <p align="center">
   <strong>Suite modular gratuita y de código abierto (GPL-3.0) de 3 plugins nativos en C++20/Qt6 para OBS Studio</strong><br/>
-  Diseñada para iglesias, ministerios, creadores y equipos de producción audiovisual en vivo.<br/>
+  Diseñada para iglesias, ministerios, creadores y equipos de producción audiovisual en directo.<br/>
   <em>100% local/offline • Cero suscripciones • Cero telemetría • Conexión en 1 clic • Instalación y desinstalación selectiva.</em>
 </p>
 
@@ -29,7 +29,7 @@
   <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest"><strong>⬇️ Descargar v1.0.0 (.exe / .zip)</strong></a> ·
   <a href="MANUAL-USUARIO.md"><strong>📖 Manual del Operador</strong></a> ·
   <a href="CHANGELOG.md"><strong>📝 Novedades</strong></a> ·
-  <a href="https://judaservices.com"><strong>🌐 JudaServices.com</strong></a>
+  <a href="https://judaservices.com"><strong>💬 Comentarios y Soporte en JudaServices.com</strong></a>
 </p>
 
 ---
@@ -38,26 +38,42 @@
 
 1. **Cierra OBS Studio.**
 2. Descarga y ejecuta **`JVERA-OBS-MultiSuite-v1.0.0-Windows-x64-Installer.exe`** desde **[GitHub Releases](https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest)** *(también disponible en versión Portable `.zip` con `SHA256SUMS.txt` verificable)*.
-3. Marca únicamente las utilidades que desees instalar (puedes elegir 1, 2 o las 3).
+3. Marca únicamente los módulos que desees instalar (**1, 2 o los 3 plugins**).
 4. Abre **OBS Studio → Paneles (Docks)** y activa los paneles instalados:
    - **`JVERA Multi-RTMP`**
    - **`JVERA Overlays • Studio`**
    - **`JVERA Letras • Proyección`**
-5. En Overlays o Letras pulsa **`➕ Escena Actual`** (o **`🌐 Todas las Escenas`**): el plugin crea la capa transparente en la parte superior, enciende su visibilidad, ajusta la resolución/FPS exactos de tu lienzo y dispara un **aviso verde de verificación durante 3 segundos** en la vista previa de OBS.
+5. En Overlays o Letras pulsa **`➕ Escena Actual`** (o **`🌐 Todas las Escenas`**): el plugin coloca la capa transparente **arriba de todo**, enciende su visibilidad (*ojito ON*), ajusta la resolución/FPS exactos de tu lienzo y muestra un **pulso verde de confirmación durante 3 segundos** sobre tu vista previa de OBS.
 
-> 🌐 **¿Necesitas ayuda configurando OBS en tu iglesia o soporte personalizado?** Visita **[https://judaservices.com](https://judaservices.com)**.
+> 💬 **¿Lo probaste en tu iglesia o transmisión?** Nos encantará saber qué te pareció, qué funciones te gustaría ver en próximas versiones o si necesitas ayuda: entra en **[https://judaservices.com](https://judaservices.com)** y déjanos tus comentarios o consultas directamente en el formulario de la web sin ningún problema.
 
 ---
 
-## Las 3 Utilidades Independientes
+## Los 3 Plugins Independientes en Detalle
 
-Cada módulo compila en su propio binario `.dll`, tiene su propio Dock nativo en OBS, almacena sus datos de forma aislada en `%APPDATA%\obs-studio\plugin_config\`, incluye control propio de ahorro de RAM (`⏹ Detener / ▶ Iniciar`) y puede instalarse, actualizarse o desinstalarse sin afectar a los demás.
+Cada utilidad compila en su propio `.dll` nativo, dispone de su propio Dock en OBS, guarda su configuración por separado en `%APPDATA%\obs-studio\plugin_config\`, incluye botón propio de ahorro de RAM (`⏹ Detener / ▶ Iniciar`) y puede instalarse, actualizarse o desinstalarse de forma selectiva.
 
-| Módulo | Binario / Puerto | Capacidades principales |
-| :--- | :---: | :--- |
-| **1. JVERA Multi-RTMP** | `iglesia-multi-rtmp.dll` | Multi-transmisión simultánea a **9+ plataformas** (YouTube, Facebook, Instagram, TikTok, Twitch, Vimeo, Kick, Restream y RTMP/RTMPS propio). Modo **0% CPU/GPU extra** compartiendo el codificador principal de OBS, **Vertical 9:16**, selector de **Pista de Audio OBS 1–6**, **`🔑 Clave rápida`** en 1 clic, reordenar `▲/▼`, **Atajos OBS**, Modo Seguro y **Respaldo Total cifrado `.jverabackup` (AES-256-GCM)**. |
-| **2. JVERA Overlays & Biblia Studio** | `jvera-overlays.dll`<br/>`:4480` | **180 plantillas oficiales broadcast SMPTE** (30 × 6 servicios: Lower Third, Versículos, Cuenta Regresiva, Cintillo, Mosca EN VIVO + Reloj y QR/Ofrendas) + **⭐ Mis Plantillas propias**. **Buscador Bíblico 100% offline** pre-indexado (`RV1909`, 66 libros / 31,084 versículos, búsqueda `< 4 ms`, importador de 6 formatos XML/JSON/CSV y 5 Biblias abiertas en 1 clic), **QR SVG offline**, **💬 Mensajes / Oración en Pantalla** y **🎛️ Control Deck Wi-Fi (`/deck`)**. |
-| **3. JVERA Letras & Proyección** | `jvera-lyrics.dll`<br/>`:4490` | **Cancionero 100% offline** con Setlist del culto e importador universal (`.txt`, OpenSong XML, ChordPro `.cho`/`.pro`, JSON con limpieza automática de acordes). **Triple Salida SSE sincronizada**: `/stream` (transparente para OBS con 10 presets), `/stage` (Proyector del Templo con 10 fondos animados 60 fps, videos loop MP4/WebM, Logo, Avisos urgentes y Texto Rápido) y `/confidence` (Monitor de Cantantes con siguiente estrofa y cronómetro). Incluye **proyección nativa multimonitor HDMI** sin abrir navegador. |
+### 1. 📡 JVERA Multi-RTMP (`iglesia-multi-rtmp.dll`)
+Multi-transmisión simultánea y estable sin depender de servicios de pago mensuales:
+- **9+ plataformas preconfiguradas:** YouTube Live, Facebook Live, Instagram Live, TikTok Live, Twitch, Vimeo, Kick, Restream y servidores RTMP/RTMPS personalizados.
+- **Modo 0% CPU/GPU extra:** comparte el codificador principal de OBS para canales con la misma resolución, o usa un codificador independiente por canal cuando necesites distinto bitrate o formato.
+- **Vertical 9:16 + Pistas de Audio 1–6:** ideal para transmitir en simultáneo a YouTube horizontal (`16:9`) y TikTok/Instagram vertical (`9:16`) seleccionando exactamente qué pista de audio de OBS sale por cada destino.
+- **Operación ágil en cabina:** botón **`🔑 Clave rápida`** en 1 clic, reordenación de canales `▲/▼`, **Atajos nativos de OBS**, Modo Seguro, estadísticas en vivo y **Respaldo Total cifrado `.jverabackup` (AES-256-GCM)** de los 3 módulos.
+
+### 2. 🎨 JVERA Overlays & Biblia Studio (`jvera-overlays.dll` — Puerto `:4480`)
+Motor gráfico broadcast y Biblia completa 100% offline para elevar el nivel visual de cualquier culto o evento:
+- **180 plantillas oficiales SMPTE inmutables** (30 diseños profesionales por cada uno de los 6 servicios: *Tercios Inferiores / Lower Third*, *Versículos Bíblicos*, *Cuenta Regresiva sincronizada*, *Cintillo / Ticker*, *Mosca EN VIVO + Reloj 12h/24h* y *Ofrendas / QR*) + **⭐ Mis Plantillas propias** exportables.
+- **Buscador Bíblico 100% Offline (`< 4 ms`):** incluye **Reina-Valera 1909** completa (66 libros, 31,084 versículos) pre-indexada con atajos rápidos (`jn3:16`, `1co13:4-7`, selección múltiple con `Shift`/`Ctrl` + clic), importador universal de **6 formatos** (Zefania XML, OpenSong XML, OSIS, USFX, Beblia, JSON/`.fsb`, CSV) y catálogo de **5 Biblias de licencia abierta instalables en 1 clic**.
+- **Extras de producción:** generador **QR SVG 100% offline**, módulo **💬 Mensajes / Saludos / Peticiones de Oración** en pantalla sin sobrescribir el tercio inferior del predicador, **🎛️ Control Deck Wi-Fi (`/deck`)** táctil para celular/tablet (escenas, audio y overlays) y **6 fuentes broadcast SIL OFL** empaquetadas sin depender de internet.
+
+### 3. 🎵 JVERA Letras & Proyección (`jvera-lyrics.dll` — Puerto `:4490`)
+Sistema profesional de alabanza, proyección en templo y monitor de escenario integrado dentro de OBS:
+- **Cancionero 100% offline + Setlist del culto:** incluye 6 himnos precargados, búsqueda instantánea, editor rápido de estrofas e importador universal (`.txt`, OpenSong XML, ChordPro `.cho`/`.pro` y JSON con limpieza automática de acordes).
+- **Triple Salida SSE sincronizada en tiempo real:**
+  - **`/stream`** — Capa transparente para OBS con **10 presets broadcast** (`0% backdrop-filter`, 60 fps nativos).
+  - **`/stage`** — Proyector del Templo a pantalla completa con **10 fondos animados a 60 fps**, galería local para subir **imágenes y videos loop MP4/WebM** (hasta 60 MB), pantalla de **Logo de Iglesia (`L`)**, **Solo Fondo (`C`)**, **Negro instantáneo (`B`)**, **Avisos Urgentes** sin interrumpir la alabanza y **Texto Rápido**.
+  - **`/confidence`** — Monitor de Cantantes / Músicos con estrofa actual gigante, siguiente estrofa, próxima canción del Setlist, **avisos privados de dirección** y **cronómetro regresivo** sincronizado.
+- **Proyección nativa multimonitor HDMI:** detecta todas tus pantallas físicas, pulsa **`🔎 Identificar`** para ver el número real en cada monitor y lanza el Proyector GPU nativo de OBS a pantalla completa sin abrir navegadores.
 
 ---
 
@@ -65,9 +81,9 @@ Cada módulo compila en su propio binario `.dll`, tiene su propio Dock nativo en
 
 - **Detección inteligente en tiempo real:** los Docks de Overlays y Letras detectan si la capa está **activa y visible** en la escena actual, **oculta (ojito apagado)**, **solo presente en otras escenas** o **faltante** (reconociendo incluso fuentes de navegador creadas manualmente).
 - **Conexión OBS a prueba de errores (Dock y Web):** en 1 clic coloca la capa encima de cámaras/videos (`OBS_ORDER_MOVE_TOP`), fuerza visibilidad ON, bloquea la transformación y dispara el **pulso visual verde de 3 segundos** (`👁 Probar`).
-- **Panel limpio durante el culto:** una vez conectada la capa, el *Paso 1* se auto-colapsa en una barra compacta verde para dejar espacio al control en vivo, manteniendo la URL local directa copiable en la pestaña principal.
-- **Pestaña `🔗 IPs y Enlaces`:** lista cada URL con su propósito exacto, botón de apertura y copia rápida, formato corto **`IP:PUERTO • PIN`** ideal para escribir en Tablet/Smart TV, detección automática **Multi-IP** y recordatorio de Firewall de Windows.
-- **Escalado vectorial nativo:** se adapta automáticamente a **720p, 1080p, 1440p, 4K UHD y Vertical 9:16** con `0% backdrop-filter` para mantener 60 fps fluidos en OBS CEF.
+- **Auto-colapso limpio del Paso 1:** una vez conectada la capa, el asistente se compacta en una sola barra verde para maximizar el control en vivo, manteniendo la URL local directa copiable en la pestaña principal.
+- **Pestaña `🔗 IPs y Enlaces`:** cada dirección explicada con su uso exacto, caja corta **`IP:PUERTO • PIN`** ideal para escribir a mano en Tablet/Smart TV, detección **Multi-IP** (Wi-Fi + Ethernet) y guía rápida de Firewall Windows.
+- **Escalado vectorial nativo:** se adapta automáticamente a **720p, 1080p, 1440p, 4K UHD y Vertical 9:16** con `0% backdrop-filter` para 60 fps fluidos en OBS CEF.
 
 ---
 
@@ -107,7 +123,7 @@ ctest --test-dir build_x64 -C RelWithDebInfo --output-on-failure
 node tests/verify-suite.mjs
 ```
 
-Más detalles de arquitectura en [ROADMAP.md](ROADMAP.md) y guía completa de operación en [MANUAL-USUARIO.md](MANUAL-USUARIO.md).
+Más detalles de arquitectura en [ROADMAP.md](ROADMAP.md) y guía completa paso a paso en [MANUAL-USUARIO.md](MANUAL-USUARIO.md).
 
 ---
 
@@ -119,10 +135,10 @@ Más detalles de arquitectura en [ROADMAP.md](ROADMAP.md) y guía completa de op
 
 ---
 
-## Autor, Soporte y Servicios
+## 💬 Comentarios, Soporte y Contacto — Juan Vera (Juda Services)
 
 Proyecto desarrollado y mantenido por **Juan Vera**, fundador de **[Juda Services](https://judaservices.com)**.
 
-- 🌐 **Web oficial, soporte y servicios para iglesias:** [https://judaservices.com](https://judaservices.com) — *Configuración llave en mano de OBS Studio, producción audiovisual en directo, desarrollo de software a medida, plugins nativos, automatizaciones e IA.*
-- 🐛 **Reportar un fallo o pedir mejoras:** [GitHub Issues](https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/issues)
+- 🌐 **Déjanos tus comentarios, sugerencias o dudas en el formulario de la web:** entra sin problema en **[https://judaservices.com](https://judaservices.com)** y escríbenos desde el formulario — leemos todos los mensajes para seguir mejorando la suite y también ofrecemos configuración profesional de OBS para iglesias, diseño de plantillas a medida y desarrollo de software/IA.
+- 🐛 **Reportar un fallo técnico o proponer una mejora:** [GitHub Issues](https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/issues)
 - 📋 **Historial de versiones:** [CHANGELOG.md](CHANGELOG.md)
