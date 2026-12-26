@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "songs": [
+    {
+      "id": "hymn-sublime-gracia",
+      "title": "Sublime Gracia",
+      "author": "John Newton (Dominio Público)",
+      "key": "G",
+      "slides": [
+        { "id": "sg-1", "tag": "Verso 1", "lines": "Sublime gracia del Señor\nque a un infeliz salvó;\nfui ciego mas hoy miro yo,\nperdido y Él me halló." },
+        { "id": "sg-2", "tag": "Verso 2", "lines": "Su gracia me enseñó a temer,\nmis dudas ahuyentó;\n¡oh, cuán precioso fue a mi ser\ncuando Él me transformó!" },
+        { "id": "sg-3", "tag": "Verso 3", "lines": "En los peligros o aflicción\nque yo he tenido aquí,\nsu gracia siempre me libró\ny me guiará feliz." },
+        { "id": "sg-4", "tag": "Verso 4", "lines": "Y cuando en Sion por siglos mil\nbrillando esté cual sol,\nyo cantaré por siempre allí\nsu amor que me salvó." }
+      ]
+    },
+    {
+      "id": "hymn-cuan-grande-es-el",
+      "title": "Cuán Grande Es Él",
+      "author": "Carl Boberg (Dominio Público)",
+      "key": "Bb",
+      "slides": [
+        { "id": "cg-1", "tag": "Verso 1", "lines": "Señor, mi Dios, al contemplar los cielos,\nel firmamento y las estrellas mil;\nal oír tu voz en los potentes truenos\ny ver brillar el sol en su cenit." },
+        { "id": "cg-2", "tag": "Coro", "lines": "Mi corazón entona la canción:\n¡Cuán grande es Él! ¡Cuán grande es Él!\nMi corazón entona la canción:\n¡Cuán grande es Él! ¡Cuán grande es Él!" },
+        { "id": "cg-3", "tag": "Verso 2", "lines": "Al recorrer los montes y los valles\ny ver las bellas flores al pasar;\nal escuchar el canto de las aves\ny el murmurar del claro manantial." },
+        { "id": "cg-4", "tag": "Coro", "lines": "Mi corazón entona la canción:\n¡Cuán grande es Él! ¡Cuán grande es Él!\nMi corazón entona la canción:\n¡Cuán grande es Él! ¡Cuán grande es Él!" },
+        { "id": "cg-5", "tag": "Verso 3", "lines": "Cuando el Señor me llame a su presencia,\nal dulce hogar, al cielo de esplendor,\nle adoraré cantando la grandeza\nde su poder y su infinito amor." }
+      ]
+    },
+    {
+      "id": "hymn-santo-santo-santo",
+      "title": "Santo, Santo, Santo",
+      "author": "Reginald Heber (Dominio Público)",
+      "key": "D",
+      "slides": [
+        { "id": "ss-1", "tag": "Verso 1", "lines": "¡Santo, Santo, Santo! Señor Omnipotente,\nsiempre el labio mío loores te dará;\n¡Santo, Santo, Santo! Te adoro reverente,\nDios en tres personas, bendita Trinidad." },
+        { "id": "ss-2", "tag": "Verso 2", "lines": "¡Santo, Santo, Santo! En numeroso coro,\nsantos escogidos te adoran sin cesar;\nde alegría llenos, y sus coronas de oro\nrinden ante el trono y el cristalino mar." },
+        { "id": "ss-3", "tag": "Verso 3", "lines": "¡Santo, Santo, Santo! La gloria de tu nombre\nvemos en tus obras, en cielo, tierra y mar;\n¡Santo, Santo, Santo! Te adorará todo hombre,\nDios en tres personas, bendita Trinidad." }
+      ]
+    },
+    {
+      "id": "hymn-castillo-fuerte",
+      "title": "Castillo Fuerte Es Nuestro Dios",
+      "author": "Martín Lutero (Dominio Público)",
+      "key": "C",
+      "slides": [
+        { "id": "cf-1", "tag": "Verso 1", "lines": "Castillo fuerte es nuestro Dios,\ndefensa y buen escudo;\ncon su poder nos librará\nen este trance agudo." },
+        { "id": "cf-2", "tag": "Verso 2", "lines": "Nuestro valor es nada aquí,\ncon Él todo es perdido;\nmas por nosotros pugnará\nde Dios el Escogido." },
+        { "id": "cf-3", "tag": "Verso 3", "lines": "Es nuestro Rey Jesús,\nel que venció en la cruz,\nSeñor y Salvador,\ny siendo Él solo Dios,\nÉl triunfa en la batalla." }
+      ]
+    },
+    {
+      "id": "hymn-a-dios-sea-la-gloria",
+      "title": "A Dios Sea la Gloria",
+      "author": "Fanny Crosby (Dominio Público)",
+      "key": "G",
+      "slides": [
+        { "id": "ag-1", "tag": "Verso 1", "lines": "A Dios sea la gloria, ¡qué cosas Él hizo!\nDe tal modo al mundo su amor demostró,\nque dio a su Hijo único por rescatarnos,\ny abrió ya la puerta de la salvación." },
+        { "id": "ag-2", "tag": "Coro", "lines": "¡Alabad al Señor! Que la tierra oiga su voz;\n¡Alabad al Señor! Regocíjese el pueblo;\nvenid al Padre por Jesús el Hijo,\ny dadle la gloria por su gran amor." },
+        { "id": "ag-3", "tag": "Verso 2", "lines": "Oh, perfecta redención, compra de sangre,\na todo creyente promesa de Dios;\nel más vil pecador que en verdad creyere,\nen ese momento perdón recibió." }
+      ]
+    },
+    {
+      "id": "hymn-en-jesucristo",
+      "title": "En Jesucristo, Fuente de Paz",
+      "author": "Tradicional (Dominio Público)",
+      "key": "F",
+      "slides": [
+        { "id": "ej-1", "tag": "Verso 1", "lines": "En Jesucristo, fuente de paz,\nen horas negras de tempestad,\nhallan las almas dulce solaz,\ngrato consuelo, felicidad." },
+        { "id": "ej-2", "tag": "Coro", "lines": "Gloria cantemos al Redentor\nque por nosotros quiso morir;\ny que la gracia del Salvador\nsiempre dirija nuestro vivir." },
+        { "id": "ej-3", "tag": "Verso 2", "lines": "En los peligros, en el dolor,\na cada paso su protección\ncalma le infunde, santo vigor,\nnuevo aliento al corazón." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JVERA Letras — Salida Stream (720p / 1080p / 1440p / 4K / 9:16)</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="stylesheet" href="./fonts.css" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+    background: transparent !important;
+    font-family: 'Montserrat', 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stream-stage {
+    position: relative;
+    width: 1920px; height: 1080px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--ly-my, 56px) 96px; /* SMPTE ST 2046-1 Title Safe */
+  }
+  .stream-stage.is-vertical {
+    padding: var(--ly-my, 72px) 54px;
+  }
+  .stream-stage.is-vertical .lyric-box {
+    max-width: 960px;
+    min-width: 0;
+    width: 100%;
+  }
+  .pos-bottom { justify-content: flex-end; }
+  .pos-center { justify-content: center; }
+  .pos-top    { justify-content: flex-start; }
+
+  .lyric-box {
+    max-width: 1680px;
+    width: auto;
+    min-width: 540px;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 260ms cubic-bezier(.22,.9,.32,1), transform 260ms cubic-bezier(.22,.9,.32,1);
+  }
+  .lyric-box.tr-fade     { transform: translateY(0); }
+  .lyric-box.tr-slide-up { transform: translateY(22px); }
+  .lyric-box.tr-zoom     { transform: scale(0.95); }
+  .lyric-box.tr-cut      { transition: none !important; transform: none; }
+  .lyric-box.show        { opacity: 1; transform: translateY(0) scale(1); }
+
+  .lyric-tag {
+    display: inline-block;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: var(--ly-accent, #38bdf8);
+    color: #090d16;
+  }
+  .lyric-lines {
+    white-space: pre-line;
+    line-height: var(--ly-lh, 1.3);
+    font-weight: 700;
+    font-size: var(--ly-size, 42px);
+    font-family: var(--ly-font, 'Montserrat'), sans-serif;
+    color: var(--ly-text, #ffffff);
+    text-shadow: 0 3px 16px rgba(0,0,0,0.88), 0 1px 4px rgba(0,0,0,0.96);
+    transition: opacity 150ms ease;
+  }
+  .lyric-lines.swap { opacity: 0; }
+  .lyric-lines.sh-outline {
+    -webkit-text-stroke: 2.2px rgba(0,0,0,0.94);
+    paint-order: stroke fill;
+    text-shadow: 0 4px 14px rgba(0,0,0,0.95);
+  }
+  .lyric-lines.sh-none { text-shadow: none; }
+
+  /* 10 Presets Broadcast (0% backdrop-filter para 60fps nativos en OBS CEF) */
+  .preset-worship-bar {
+    background: var(--ly-bg-rgba, rgba(11,17,32,0.88));
+    border: 1px solid rgba(255,255,255,0.14);
+    border-bottom: 4px solid var(--ly-accent, #38bdf8);
+    border-radius: 16px;
+    padding: 22px 46px;
+    box-shadow: 0 14px 38px rgba(0,0,0,0.58);
+  }
+  .preset-clean-shadow {
+    background: transparent;
+    border: none;
+    padding: 14px 32px;
+  }
+  .preset-clean-shadow .lyric-lines {
+    text-shadow: 0 4px 22px rgba(0,0,0,0.98), 0 2px 6px rgba(0,0,0,1), 0 0 34px rgba(0,0,0,0.82);
+  }
+  .preset-cinema-band {
+    width: 100%;
+    max-width: 1728px;
+    background: linear-gradient(90deg, transparent 0%, var(--ly-bg-rgba, rgba(11,17,32,0.92)) 12%, var(--ly-bg-rgba, rgba(11,17,32,0.92)) 88%, transparent 100%);
+    border-top: 2px solid var(--ly-accent, #38bdf8);
+    border-bottom: 2px solid var(--ly-accent, #38bdf8);
+    padding: 22px 60px;
+  }
+  .preset-pill-modern {
+    background: var(--ly-bg-rgba, rgba(11,17,32,0.92));
+    border: 2px solid var(--ly-accent, #38bdf8);
+    border-radius: 999px;
+    padding: 20px 58px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.58);
+  }
+  .preset-editorial-gold {
+    background: var(--ly-bg-rgba, rgba(10,12,20,0.93));
+    border-top: 3px solid var(--ly-accent, #f59e0b);
+    border-bottom: 3px solid var(--ly-accent, #f59e0b);
+    border-radius: 6px;
+    padding: 22px 50px;
+    box-shadow: 0 16px 42px rgba(0,0,0,0.65);
+  }
+  .preset-top-minimal {
+    background: var(--ly-bg-rgba, rgba(11,17,32,0.84));
+    border-left: 5px solid var(--ly-accent, #38bdf8);
+    border-radius: 10px;
+    padding: 16px 36px;
+  }
+  .preset-lower-gradient {
+    width: 1920px;
+    max-width: 1920px;
+    margin-bottom: calc(-1 * var(--ly-my, 56px));
+    padding: 58px 120px 44px;
+    background: linear-gradient(180deg, rgba(4,7,15,0) 0%, var(--ly-bg-rgba, rgba(4,7,15,0.92)) 58%, rgba(4,7,15,0.97) 100%);
+  }
+  .preset-left-ribbon {
+    align-self: flex-start;
+    text-align: left;
+    min-width: 680px;
+    max-width: 1380px;
+    background: linear-gradient(90deg, var(--ly-bg-rgba, rgba(11,17,32,0.94)) 0%, var(--ly-bg-rgba, rgba(11,17,32,0.78)) 85%, transparent 100%);
+    border-left: 7px solid var(--ly-accent, #38bdf8);
+    border-radius: 4px 14px 14px 4px;
+    padding: 22px 48px 22px 34px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.52);
+  }
+  .preset-luminous-frame {
+    background: var(--ly-bg-rgba, rgba(9,13,26,0.92));
+    border: 2px solid var(--ly-accent, #38bdf8);
+    border-radius: 18px;
+    padding: 24px 52px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset, 0 16px 44px rgba(0,0,0,0.68);
+  }
+  .preset-bold-outline {
+    background: transparent;
+    border: none;
+    padding: 12px 24px;
+  }
+  .preset-bold-outline .lyric-lines {
+    font-weight: 800;
+    -webkit-text-stroke: 3px rgba(0,0,0,0.96);
+    paint-order: stroke fill;
+    text-shadow: 0 6px 22px rgba(0,0,0,0.96);
+  }
+  /* Pulso visual de verificación de señal (3s, sin desenfoque GPU) */
+  #jvTestPulse {
+    position: fixed;
+    top: 40px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-18px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 28px;
+    border-radius: 14px;
+    background: rgba(6, 28, 19, 0.96);
+    border: 2px solid #22c55e;
+    color: #dcfce7;
+    font-family: 'Montserrat', 'Segoe UI', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease, transform 240ms ease;
+  }
+  #jvTestPulse.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #jvTestPulse .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #22c55e;
+    box-shadow: 0 0 12px #22c55e;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  <div id="jvTestPulse" role="status"><span class="dot"></span><span id="jvTestPulseText">JVERA LETRAS CONECTADO EN OBS</span></div>
+  <div id="stage" class="stream-stage pos-bottom">
+    <div id="box" class="lyric-box preset-worship-bar tr-fade">
+      <div id="tag" class="lyric-tag" style="display:none;"></div>
+      <div id="lines" class="lyric-lines"></div>
+    </div>
+  </div>
+<script>
+(function () {
+  const qs = new URLSearchParams(location.search);
+  const pin = qs.get("pin") || "";
+  const pinQ = pin ? ("?pin=" + encodeURIComponent(pin)) : "";
+  const stageEl = document.getElementById("stage");
+  const boxEl = document.getElementById("box");
+  const tagEl = document.getElementById("tag");
+  const linesEl = document.getElementById("lines");
+  let lastText = "";
+  let isVerticalCanvas = false;
+
+  // Escalado vectorial nativo (720p, 1080p, 1440p, 4K UHD y Vertical 9:16)
+  function syncResolutionScale() {
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    isVerticalCanvas = vh > vw;
+    if (isVerticalCanvas) {
+      const z = vw / 1080;
+      stageEl.style.zoom = z.toFixed(5);
+      stageEl.style.width = "1080px";
+      stageEl.style.height = Math.round(vh / z) + "px";
+    } else {
+      const z = Math.min(vw / 1920, vh / 1080);
+      stageEl.style.zoom = z.toFixed(5);
+      stageEl.style.width = Math.round(vw / z) + "px";
+      stageEl.style.height = Math.round(vh / z) + "px";
+    }
+    stageEl.classList.toggle("is-vertical", isVerticalCanvas);
+  }
+  syncResolutionScale();
+  window.addEventListener("resize", syncResolutionScale);
+
+  const ALL_PRESETS = [
+    "preset-worship-bar", "preset-clean-shadow", "preset-cinema-band", "preset-pill-modern",
+    "preset-editorial-gold", "preset-top-minimal", "preset-lower-gradient", "preset-left-ribbon",
+    "preset-luminous-frame", "preset-bold-outline"
+  ];
+
+  function hexToRgba(hex, opacityPct) {
+    const h = String(hex || "#0b1120").replace("#", "").trim();
+    const full = h.length === 3 ? h.split("").map(c => c + c).join("") : h;
+    const n = parseInt(full, 16);
+    if (Number.isNaN(n)) return `rgba(11,17,32,${(opacityPct || 88) / 100})`;
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(100, opacityPct)) / 100})`;
+  }
+
+  let streamSwapTimer = 0;
+
+  function applyLyrics(data) {
+    if (!data) return;
+    const st = data.streamStyle || {};
+    const rawPreset = "preset-" + String(st.preset || "worship-bar");
+    const presetClass = ALL_PRESETS.includes(rawPreset) ? rawPreset : "preset-worship-bar";
+    const preset = presetClass.replace(/^preset-/, "");
+    const allowedPos = ["top", "center", "bottom"];
+    const rawPos = allowedPos.includes(st.position) ? st.position : "bottom";
+    const pos = preset === "top-minimal" ? "top" : (preset === "lower-gradient" ? "bottom" : rawPos);
+    const tr = ["fade", "slide-up", "zoom", "cut"].includes(st.transition) ? st.transition : "fade";
+    stageEl.className = "stream-stage pos-" + pos + (isVerticalCanvas ? " is-vertical" : "");
+    stageEl.style.setProperty("--ly-my", `${Math.max(16, Math.min(180, Number(st.marginY ?? 56)))}px`);
+
+    boxEl.classList.remove(...ALL_PRESETS, "tr-fade", "tr-slide-up", "tr-zoom", "tr-cut");
+    boxEl.classList.add(presetClass, "tr-" + tr);
+
+    boxEl.style.setProperty("--ly-font", `'${String(st.fontFamily || "Montserrat").replace(/[^a-zA-Z0-9 -]/g, "")}'`);
+    boxEl.style.setProperty("--ly-size", `${Math.max(24, Math.min(76, Number(st.fontSize) || 42))}px`);
+    boxEl.style.setProperty("--ly-lh", String(st.lineHeight || 1.3));
+    boxEl.style.setProperty("--ly-text", /^#[0-9a-fA-F]{3,8}$/.test(String(st.textColor || "").trim()) ? st.textColor.trim() : "#ffffff");
+    boxEl.style.setProperty("--ly-accent", /^#[0-9a-fA-F]{3,8}$/.test(String(st.accentColor || "").trim()) ? st.accentColor.trim() : "#38bdf8");
+    boxEl.style.setProperty("--ly-bg-rgba", hexToRgba(st.bgColor || "#0b1120", st.bgOpacity ?? 88));
+    linesEl.style.textTransform = st.uppercase ? "uppercase" : "none";
+    linesEl.classList.remove("sh-broadcast", "sh-outline", "sh-none");
+    if (st.shadowMode === "outline") linesEl.classList.add("sh-outline");
+    else if (st.shadowMode === "none") linesEl.classList.add("sh-none");
+
+    const qsObj = data.quickSlide || {};
+    const usingQuick = Boolean(qsObj.active) && Boolean(String(qsObj.text || "").trim());
+    const nextText = usingQuick ? String(qsObj.text || "").trim() : String(data.currentText || "");
+    const show = !data.blackout && !data.clearText && !data.showLogo &&
+                 (usingQuick || Boolean(data.live)) && Boolean(nextText.trim());
+
+    if (usingQuick && (qsObj.title || "").trim()) {
+      tagEl.style.display = "inline-block";
+      tagEl.textContent = String(qsObj.title).trim();
+    } else if (!usingQuick && st.showSongTag && (data.songTitle || data.currentTag)) {
+      tagEl.style.display = "inline-block";
+      tagEl.textContent = data.songTitle ? `${data.songTitle}${data.currentTag ? " • " + data.currentTag : ""}` : data.currentTag;
+    } else {
+      tagEl.style.display = "none";
+    }
+
+    // Cancelar siempre cualquier temporizador de transición anterior para evitar estrofas obsoletas en cambios rápidos
+    clearTimeout(streamSwapTimer);
+    if (nextText !== lastText) {
+      if (boxEl.classList.contains("show") && show && tr !== "cut") {
+        linesEl.classList.add("swap");
+        streamSwapTimer = setTimeout(() => {
+          linesEl.textContent = nextText;
+          linesEl.classList.remove("swap");
+        }, 125);
+      } else {
+        linesEl.classList.remove("swap");
+        linesEl.textContent = nextText;
+      }
+      lastText = nextText;
+    }
+    boxEl.classList.toggle("show", show);
+  }
+
+  let pulseTimer = null;
+  function showTestPulse(msg) {
+    const el = document.getElementById("jvTestPulse");
+    const txt = document.getElementById("jvTestPulseText");
+    if (!el || !txt) return;
+    txt.textContent = String(msg || "JVERA LETRAS CONECTADO EN OBS");
+    el.classList.add("show");
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  function connect() {
+    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
+    const es = new EventSource("/events" + pinQ);
+    es.addEventListener("lyrics", ev => {
+      try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}
+    });
+    es.addEventListener("test_pulse", ev => {
+      try {
+        const d = JSON.parse(ev.data);
+        showTestPulse(d && d.message);
+      } catch (_) {
+        showTestPulse();
+      }
+    });
+    es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

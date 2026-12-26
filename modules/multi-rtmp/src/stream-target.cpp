@@ -6,14 +6,91 @@
 
 #include <QMetaObject>
 #include <QPointer>
+#include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <unordered_map>
 
 namespace iglesia {
 
 namespace {
 
 constexpr int kMaxHistoryPoints = 60;
+constexpr int kStoppingWatchdogMs = 10000;
+
+struct CallbackRegistryEntry {
+    QPointer<StreamTarget> target;
+    uint64_t sessionId = 0;
+};
+
+std::mutex &callbackRegistryMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
+std::unordered_map<uintptr_t, CallbackRegistryEntry> &callbackRegistry()
+{
+    static std::unordered_map<uintptr_t, CallbackRegistryEntry> reg;
+    return reg;
+}
+
+uintptr_t registerCallbackEntry(StreamTarget *target, uint64_t sid)
+{
+    static std::atomic<uintptr_t> sNextKey{1};
+    const uintptr_t key = sNextKey.fetch_add(1, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(callbackRegistryMutex());
+    callbackRegistry()[key] = CallbackRegistryEntry{QPointer<StreamTarget>(target), sid};
+    return key;
+}
+
+void unregisterCallbackEntry(uintptr_t key)
+{
+    if (key == 0) return;
+    std::lock_guard<std::mutex> lock(callbackRegistryMutex());
+    callbackRegistry().erase(key);
+}
+
+bool lookupCallbackEntry(void *data, QPointer<StreamTarget> &outTarget, uint64_t &outSid)
+{
+    const uintptr_t key = reinterpret_cast<uintptr_t>(data);
+    if (key == 0) return false;
+    std::lock_guard<std::mutex> lock(callbackRegistryMutex());
+    const auto it = callbackRegistry().find(key);
+    if (it == callbackRegistry().end() || !it->second.target) {
+        return false;
+    }
+    outTarget = it->second.target;
+    outSid = it->second.sessionId;
+    return true;
+}
+
+QString sanitizeServerUrlForLog(const QString &raw)
+{
+    QUrl u(raw.trimmed());
+    if (!u.isValid() || u.host().isEmpty()) {
+        return QStringLiteral("<url-invalida>");
+    }
+    u.setUserInfo(QString());
+    u.setQuery(QString());
+    u.setFragment(QString());
+    return u.toString();
+}
+
+bool isValidRtmpUrl(const QString &raw)
+{
+    const QString s = raw.trimmed();
+    if (s.contains(QLatin1Char(' ')) || s.contains(QLatin1Char('\n')) || s.contains(QLatin1Char('\r'))) {
+        return false;
+    }
+    const QUrl u(s, QUrl::StrictMode);
+    if (!u.isValid() || u.host().trimmed().isEmpty()) {
+        return false;
+    }
+    const QString scheme = u.scheme().toLower();
+    return scheme == QStringLiteral("rtmp") || scheme == QStringLiteral("rtmps");
+}
 
 bool encoderExistsAndValid(const char *candidateId, enum obs_encoder_type expectedType)
 {
@@ -35,15 +112,15 @@ bool encoderExistsAndValid(const char *candidateId, enum obs_encoder_type expect
 QString friendlyEncoderName(const QString &id)
 {
     if (id.contains(QStringLiteral("nvenc"), Qt::CaseInsensitive))
-        return QStringLiteral("NVIDIA NVENC H.264 (Tarjeta grafica - Recomendado)");
+        return QStringLiteral("NVIDIA NVENC H.264 (Tarjeta gráfica — Recomendado)");
     if (id.contains(QStringLiteral("qsv"), Qt::CaseInsensitive))
-        return QStringLiteral("Intel QuickSync H.264 (Graficos Intel)");
+        return QStringLiteral("Intel QuickSync H.264 (Gráficos Intel)");
     if (id.contains(QStringLiteral("amf"), Qt::CaseInsensitive))
-        return QStringLiteral("AMD AMF H.264 (Tarjeta grafica AMD)");
+        return QStringLiteral("AMD AMF H.264 (Tarjeta gráfica AMD)");
     if (id.contains(QStringLiteral("videotoolbox"), Qt::CaseInsensitive))
         return QStringLiteral("Apple VideoToolbox H.264 (Hardware Mac)");
     if (id == QStringLiteral("obs_x264"))
-        return QStringLiteral("x264 (Procesador CPU - Compatible con todo)");
+        return QStringLiteral("x264 (Procesador CPU — Compatible con todo)");
     const char *display = obs_encoder_get_display_name(id.toUtf8().constData());
     return display ? QString::fromUtf8(display) : id;
 }
@@ -56,16 +133,25 @@ StreamTarget::StreamTarget(const StreamTargetConfig &config, QObject *parent)
     telemetry_.bitrateHistory.reserve(kMaxHistoryPoints);
     pollTimer_.setInterval(1000);
     connect(&pollTimer_, &QTimer::timeout, this, &StreamTarget::pollTelemetry);
+
+    stoppingWatchdogTimer_.setSingleShot(true);
+    stoppingWatchdogTimer_.setInterval(kStoppingWatchdogMs);
+    connect(&stoppingWatchdogTimer_, &QTimer::timeout, this, &StreamTarget::onStoppingWatchdogTimeout);
 }
 
 StreamTarget::~StreamTarget()
 {
+    // Bloquear señales durante destrucción para impedir UAF en listeners (ej. qDeleteAll)
+    blockSignals(true);
     stop(true);
     cleanupObsObjects();
 }
 
 void StreamTarget::updateConfig(const StreamTargetConfig &newConfig)
 {
+    if (isRunning()) {
+        return;
+    }
     config_ = newConfig;
     emit configChanged();
 }
@@ -82,7 +168,7 @@ QList<QPair<QString, QString>> StreamTarget::availableVideoEncoders()
 {
     QList<QPair<QString, QString>> list;
     list.append({QStringLiteral("auto"),
-                 QStringLiteral("Automatico (elige la mejor GPU o CPU disponible)")});
+                 QStringLiteral("Automático (elige la mejor GPU o CPU disponible)")});
 
     const QStringList preferredOrder = {
         QStringLiteral("obs_nvenc_h264_tex"),
@@ -155,36 +241,38 @@ bool StreamTarget::start()
         return true;
     }
 
+    stoppingWatchdogTimer_.stop();
     cleanupObsObjects();
+    ++sessionId_;
+    activeUsesSharedEncoders_ = (config_.qualityMode == QualityMode::SameAsObs);
 
     const QString server = config_.serverUrl.trimmed();
-    if (server.isEmpty() ||
-        (!server.startsWith(QStringLiteral("rtmp://"), Qt::CaseInsensitive) &&
-         !server.startsWith(QStringLiteral("rtmps://"), Qt::CaseInsensitive))) {
+    if (!isValidRtmpUrl(server)) {
         setErrorState(
-            QStringLiteral("Direccion de servidor incompleta"),
-            QStringLiteral("La URL debe empezar con rtmp:// o rtmps://. Pulsa 'Editar' para revisarla."));
+            QStringLiteral("Dirección de servidor incompleta o inválida"),
+            QStringLiteral("La URL debe empezar con rtmp:// o rtmps:// e incluir un servidor válido sin espacios. Pulsa 'Editar' para revisarla."));
         return false;
     }
 
-    if (config_.streamKey.trimmed().isEmpty() && config_.platformId != QStringLiteral("church_web")) {
+    const QString keyTrimmed = config_.streamKey.trimmed();
+    if (keyTrimmed.isEmpty() && config_.platformId != QStringLiteral("church_web")) {
         setErrorState(
-            QStringLiteral("Falta la clave de transmision"),
-            QStringLiteral("Aun no has pegado la clave de transmision para este canal. Pulsa 'Editar' para agregarla."));
+            QStringLiteral("Falta la clave de transmisión"),
+            QStringLiteral("Aún no has pegado la clave de transmisión para este canal. Pulsa '🔑 Clave' o 'Editar' para agregarla."));
         return false;
     }
 
     // 1. Preparar codificadores de video y audio
-    if (config_.qualityMode == QualityMode::SameAsObs) {
+    if (activeUsesSharedEncoders_) {
         obs_output_t *mainOutput = obs_frontend_get_streaming_output();
         if (!mainOutput || !obs_output_active(mainOutput)) {
             if (mainOutput) {
                 obs_output_release(mainOutput);
             }
             setErrorState(
-                QStringLiteral("Esperando el boton principal de OBS"),
-                QStringLiteral("Este canal reutiliza la senal principal de OBS (0% CPU extra). "
-                               "Pulsa primero 'Iniciar transmision' en OBS, o edita este canal y elige "
+                QStringLiteral("Esperando el botón principal de OBS"),
+                QStringLiteral("Este canal reutiliza la señal principal de OBS (0% CPU extra). "
+                               "Pulsa primero 'Iniciar transmisión' en OBS, o edita este canal y elige "
                                "'Calidad independiente' para transmitir por separado."),
                 true);
             return false;
@@ -196,13 +284,13 @@ bool StreamTarget::start()
         if (!sharedVideo || !sharedAudio) {
             obs_output_release(mainOutput);
             setErrorState(
-                QStringLiteral("Senal principal de OBS aun iniciando"),
-                QStringLiteral("Espera 2 segundos a que OBS termine de conectar e intentalo de nuevo."),
+                QStringLiteral("Señal principal de OBS aún iniciando"),
+                QStringLiteral("Espera 2 segundos a que OBS termine de conectar e inténtalo de nuevo."),
                 true);
             return false;
         }
 
-        // Verificacion de compatibilidad de codec antes de conectar (Facebook/Instagram/TikTok exigen H.264)
+        // Verificación de compatibilidad de códec antes de conectar (Facebook/Instagram/TikTok exigen H.264)
         const char *codecRaw = obs_encoder_get_codec(sharedVideo);
         const QString codec = codecRaw ? QString::fromUtf8(codecRaw).toLower() : QString();
         const bool requiresH264 = (config_.platformId == QStringLiteral("facebook") ||
@@ -214,9 +302,9 @@ bool StreamTarget::start()
             obs_output_release(mainOutput);
             const auto preset = findPlatformPreset(config_.platformId);
             setErrorState(
-                QStringLiteral("Codec %1 no aceptado por %2").arg(codec.toUpper(), preset.name),
-                QStringLiteral("Tu transmision principal de OBS esta usando %1, pero %2 solo acepta H.264 por RTMP. "
-                               "Edita este canal y elige 'Independiente — Ahorro 720p' o 'Alta 1080p' para recodificar automaticamente en H.264.")
+                QStringLiteral("Códec %1 no aceptado por %2").arg(codec.toUpper(), preset.name),
+                QStringLiteral("Tu transmisión principal de OBS está usando %1, pero %2 solo acepta H.264 por RTMP. "
+                               "Edita este canal y elige 'Independiente — Ahorro 720p' o 'Alta 1080p' para recodificar automáticamente en H.264.")
                     .arg(codec.toUpper(), preset.name));
             return false;
         }
@@ -228,26 +316,41 @@ bool StreamTarget::start()
         if (!videoEncoder_ || !audioEncoder_) {
             cleanupObsObjects();
             setErrorState(
-                QStringLiteral("No se pudo enlazar la senal de OBS"),
-                QStringLiteral("Intenta reiniciar la transmision principal o usa 'Calidad independiente'."));
+                QStringLiteral("No se pudo enlazar la señal de OBS"),
+                QStringLiteral("Intenta reiniciar la transmisión principal o usa 'Calidad independiente'."));
             return false;
         }
     } else {
+        video_t *obsVideo = obs_get_video();
+        audio_t *obsAudio = obs_get_audio();
+        if (!obsVideo || !obsAudio) {
+            setErrorState(
+                QStringLiteral("Motor de video/audio de OBS no disponible"),
+                QStringLiteral("OBS aún no ha terminado de inicializar sus salidas de video y audio."));
+            return false;
+        }
+
         int bitrateKbps = config_.videoBitrateKbps;
         int audioBitrate = config_.audioBitrateKbps;
-        uint32_t scaleW = static_cast<uint32_t>(std::max(0, config_.scaleWidth));
-        uint32_t scaleH = static_cast<uint32_t>(std::max(0, config_.scaleHeight));
+        uint32_t scaleW = static_cast<uint32_t>(std::clamp(config_.scaleWidth, 0, 7680)) & ~1U;
+        uint32_t scaleH = static_cast<uint32_t>(std::clamp(config_.scaleHeight, 0, 7680)) & ~1U;
+        int trackIndex = std::clamp(config_.audioTrackIndex, 0, 5);
+        int keyintSec = std::clamp(config_.keyframeIntervalSec, 1, 10);
 
         if (config_.qualityMode == QualityMode::IndependentBalanced) {
             bitrateKbps = 3000;
             audioBitrate = 128;
             scaleW = 1280;
             scaleH = 720;
+            trackIndex = 0;
+            keyintSec = 2;
         } else if (config_.qualityMode == QualityMode::IndependentHigh) {
             bitrateKbps = 4500;
             audioBitrate = 160;
             scaleW = 1920;
             scaleH = 1080;
+            trackIndex = 0;
+            keyintSec = 2;
         }
 
         const QString vEncId = resolveVideoEncoderId(config_.videoEncoderId);
@@ -256,7 +359,7 @@ bool StreamTarget::start()
         obs_data_t *vSettings = obs_data_create();
         obs_data_set_string(vSettings, "rate_control", "CBR");
         obs_data_set_int(vSettings, "bitrate", bitrateKbps);
-        obs_data_set_int(vSettings, "keyint_sec", config_.keyframeIntervalSec);
+        obs_data_set_int(vSettings, "keyint_sec", keyintSec);
         if (vEncId == QStringLiteral("obs_x264")) {
             obs_data_set_string(vSettings, "preset", "veryfast");
             obs_data_set_string(vSettings, "profile", "main");
@@ -271,14 +374,20 @@ bool StreamTarget::start()
             cleanupObsObjects();
             setErrorState(
                 QStringLiteral("No se pudo iniciar el codificador de video"),
-                QStringLiteral("El codificador '%1' no respondio. Edita el canal y prueba con 'Automatico' o 'Igual que OBS'.").arg(vEncId));
+                QStringLiteral("El codificador '%1' no respondió. Edita el canal y prueba con 'Automático' o 'Igual que OBS'.").arg(vEncId));
             return false;
         }
 
-        obs_encoder_set_video(videoEncoder_, obs_get_video());
+        obs_encoder_set_video(videoEncoder_, obsVideo);
         if (scaleW > 0 && scaleH > 0) {
-            obs_encoder_set_scaled_size(videoEncoder_, scaleW, scaleH);
-            obs_encoder_set_gpu_scale_type(videoEncoder_, OBS_SCALE_BICUBIC);
+            obs_video_info ovi{};
+            const bool sameAsObsOut = obs_get_video_info(&ovi) &&
+                                      ovi.output_width == scaleW &&
+                                      ovi.output_height == scaleH;
+            if (!sameAsObsOut) {
+                obs_encoder_set_scaled_size(videoEncoder_, scaleW, scaleH);
+                obs_encoder_set_gpu_scale_type(videoEncoder_, OBS_SCALE_BICUBIC);
+            }
         }
 
         obs_data_t *aSettings = obs_data_create();
@@ -289,7 +398,7 @@ bool StreamTarget::start()
             aEncId.toUtf8().constData(),
             aEncName.c_str(),
             aSettings,
-            static_cast<size_t>(std::clamp(config_.audioTrackIndex, 0, 5)),
+            static_cast<size_t>(trackIndex),
             nullptr);
         obs_data_release(aSettings);
 
@@ -297,16 +406,16 @@ bool StreamTarget::start()
             cleanupObsObjects();
             setErrorState(
                 QStringLiteral("No se pudo iniciar el codificador de audio"),
-                QStringLiteral("Verifica la configuracion de audio de OBS e intenta de nuevo."));
+                QStringLiteral("Verifica la configuración de audio de OBS e intenta de nuevo."));
             return false;
         }
-        obs_encoder_set_audio(audioEncoder_, obs_get_audio());
+        obs_encoder_set_audio(audioEncoder_, obsAudio);
     }
 
     // 2. Crear servicio RTMP personalizado
     obs_data_t *svcSettings = obs_data_create();
     obs_data_set_string(svcSettings, "server", server.toUtf8().constData());
-    obs_data_set_string(svcSettings, "key", config_.streamKey.trimmed().toUtf8().constData());
+    obs_data_set_string(svcSettings, "key", keyTrimmed.toUtf8().constData());
     obs_data_set_bool(svcSettings, "use_auth", config_.useAuth);
     if (config_.useAuth) {
         obs_data_set_string(svcSettings, "username", config_.username.toUtf8().constData());
@@ -332,7 +441,7 @@ bool StreamTarget::start()
         cleanupObsObjects();
         setErrorState(
             QStringLiteral("No se pudo crear la salida RTMP"),
-            QStringLiteral("Verifica que el modulo RTMP de OBS este disponible."));
+            QStringLiteral("Verifica que el módulo RTMP de OBS esté disponible."));
         return false;
     }
 
@@ -342,17 +451,22 @@ bool StreamTarget::start()
 
     if (config_.autoReconnect) {
         obs_output_set_reconnect_settings(
-            output_, config_.maxReconnectRetries, config_.reconnectDelaySec);
+            output_, std::max(1, config_.maxReconnectRetries), config_.reconnectDelaySec);
     } else {
         obs_output_set_reconnect_settings(output_, 0, 0);
     }
 
     signal_handler_t *sh = obs_output_get_signal_handler(output_);
     if (sh) {
-        signal_handler_connect(sh, "start", &StreamTarget::onObsOutputStart, this);
-        signal_handler_connect(sh, "stop", &StreamTarget::onObsOutputStop, this);
-        signal_handler_connect(sh, "reconnect", &StreamTarget::onObsOutputReconnect, this);
-        signal_handler_connect(sh, "reconnect_success", &StreamTarget::onObsOutputReconnectSuccess, this);
+        callbackToken_ = std::make_shared<SignalToken>();
+        callbackToken_->target = this;
+        callbackToken_->sessionId = sessionId_;
+        callbackToken_->registryKey = registerCallbackEntry(this, sessionId_);
+        void *opaqueKey = reinterpret_cast<void *>(callbackToken_->registryKey);
+        signal_handler_connect(sh, "start", &StreamTarget::onObsOutputStart, opaqueKey);
+        signal_handler_connect(sh, "stop", &StreamTarget::onObsOutputStop, opaqueKey);
+        signal_handler_connect(sh, "reconnect", &StreamTarget::onObsOutputReconnect, opaqueKey);
+        signal_handler_connect(sh, "reconnect_success", &StreamTarget::onObsOutputReconnectSuccess, opaqueKey);
         signalsConnected_ = true;
     }
 
@@ -367,14 +481,16 @@ bool StreamTarget::start()
     emit stateChanged(telemetry_.state);
     emit telemetryUpdated();
 
-    logInfo("Iniciando transmision hacia '" + config_.name.toStdString() + "' (" + server.toStdString() + ")");
+    logInfo("Iniciando transmision hacia '" + config_.name.toStdString() +
+            "' (" + sanitizeServerUrlForLog(server).toStdString() + ")");
 
     if (!obs_output_start(output_)) {
         const char *rawErr = obs_output_get_last_error(output_);
+        const QString rawQ = rawErr ? QString::fromUtf8(rawErr) : QString();
         QString title, detail;
         translateObsError(
-            OBS_OUTPUT_CONNECT_FAILED,
-            rawErr ? QString::fromUtf8(rawErr) : QString(),
+            activeUsesSharedEncoders_ ? OBS_OUTPUT_CONNECT_FAILED : OBS_OUTPUT_ENCODE_ERROR,
+            rawQ,
             title,
             detail);
         cleanupObsObjects();
@@ -388,12 +504,15 @@ bool StreamTarget::start()
 void StreamTarget::stop(bool force)
 {
     pollTimer_.stop();
+    stoppingWatchdogTimer_.stop();
 
     if (!output_) {
         if (telemetry_.state != StreamState::Stopped) {
+            ++sessionId_;
             telemetry_.state = StreamState::Stopped;
             telemetry_.bitrateKbps = 0.0;
             telemetry_.fps = 0.0;
+            telemetry_.congestion = 0.0;
             telemetry_.healthLabel = QStringLiteral("Listo");
             emit stateChanged(telemetry_.state);
             emit telemetryUpdated();
@@ -401,22 +520,41 @@ void StreamTarget::stop(bool force)
         return;
     }
 
+    const bool forceImmediate = force ||
+                                (telemetry_.state == StreamState::Reconnecting) ||
+                                (telemetry_.state == StreamState::Connecting) ||
+                                (telemetry_.state == StreamState::Stopping);
+
     telemetry_.state = StreamState::Stopping;
     telemetry_.healthLabel = QStringLiteral("Deteniendo...");
     emit stateChanged(telemetry_.state);
     emit telemetryUpdated();
 
-    if (force) {
+    if (forceImmediate) {
+        ++sessionId_;
+        disconnectSignals();
         obs_output_force_stop(output_);
         cleanupObsObjects();
         telemetry_.state = StreamState::Stopped;
         telemetry_.bitrateKbps = 0.0;
         telemetry_.fps = 0.0;
+        telemetry_.congestion = 0.0;
         telemetry_.healthLabel = QStringLiteral("Listo");
         emit stateChanged(telemetry_.state);
         emit telemetryUpdated();
     } else {
         obs_output_stop(output_);
+        // Watchdog anti-bloqueo: si el flush RTMP se queda colgado >10s, forzar cierre limpio
+        stoppingWatchdogTimer_.start();
+    }
+}
+
+void StreamTarget::onStoppingWatchdogTimeout()
+{
+    if (telemetry_.state == StreamState::Stopping && output_) {
+        logWarn("Watchdog: el canal '" + config_.name.toStdString() +
+                "' tardó >10s en detenerse -> forzando desconexión.");
+        stop(true);
     }
 }
 
@@ -435,23 +573,23 @@ void StreamTarget::clearError()
 
 void StreamTarget::onObsOutputStart(void *data, calldata_t *)
 {
-    QPointer<StreamTarget> self(static_cast<StreamTarget *>(data));
-    if (!self)
-        return;
+    QPointer<StreamTarget> self;
+    uint64_t sid = 0;
+    if (!lookupCallbackEntry(data, self, sid)) return;
     QMetaObject::invokeMethod(
-        self,
-        [self]() {
+        self.data(),
+        [self, sid]() {
             if (self)
-                self->handleStartedOnUiThread();
+                self->handleStartedOnUiThread(sid);
         },
         Qt::QueuedConnection);
 }
 
 void StreamTarget::onObsOutputStop(void *data, calldata_t *cd)
 {
-    QPointer<StreamTarget> self(static_cast<StreamTarget *>(data));
-    if (!self)
-        return;
+    QPointer<StreamTarget> self;
+    uint64_t sid = 0;
+    if (!lookupCallbackEntry(data, self, sid)) return;
 
     const int code = static_cast<int>(calldata_int(cd, "code"));
     obs_output_t *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
@@ -459,44 +597,46 @@ void StreamTarget::onObsOutputStop(void *data, calldata_t *cd)
     const QString rawErr = raw ? QString::fromUtf8(raw) : QString();
 
     QMetaObject::invokeMethod(
-        self,
-        [self, code, rawErr]() {
+        self.data(),
+        [self, sid, code, rawErr]() {
             if (self)
-                self->handleStoppedOnUiThread(code, rawErr);
+                self->handleStoppedOnUiThread(sid, code, rawErr);
         },
         Qt::QueuedConnection);
 }
 
 void StreamTarget::onObsOutputReconnect(void *data, calldata_t *)
 {
-    QPointer<StreamTarget> self(static_cast<StreamTarget *>(data));
-    if (!self)
-        return;
+    QPointer<StreamTarget> self;
+    uint64_t sid = 0;
+    if (!lookupCallbackEntry(data, self, sid)) return;
     QMetaObject::invokeMethod(
-        self,
-        [self]() {
+        self.data(),
+        [self, sid]() {
             if (self)
-                self->handleReconnectingOnUiThread();
+                self->handleReconnectingOnUiThread(sid);
         },
         Qt::QueuedConnection);
 }
 
 void StreamTarget::onObsOutputReconnectSuccess(void *data, calldata_t *)
 {
-    QPointer<StreamTarget> self(static_cast<StreamTarget *>(data));
-    if (!self)
-        return;
+    QPointer<StreamTarget> self;
+    uint64_t sid = 0;
+    if (!lookupCallbackEntry(data, self, sid)) return;
     QMetaObject::invokeMethod(
-        self,
-        [self]() {
+        self.data(),
+        [self, sid]() {
             if (self)
-                self->handleReconnectedOnUiThread();
+                self->handleReconnectedOnUiThread(sid);
         },
         Qt::QueuedConnection);
 }
 
-void StreamTarget::handleStartedOnUiThread()
+void StreamTarget::handleStartedOnUiThread(uint64_t sid)
 {
+    if (sid != sessionId_ || !output_) return;
+
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
     telemetry_.lastErrorTitle.clear();
@@ -507,8 +647,8 @@ void StreamTarget::handleStartedOnUiThread()
 
     liveClock_.start();
     sampleClock_.start();
-    prevBytes_ = output_ ? obs_output_get_total_bytes(output_) : 0;
-    prevFrames_ = output_ ? static_cast<int>(obs_output_get_total_frames(output_)) : 0;
+    prevBytes_ = obs_output_get_total_bytes(output_);
+    prevFrames_ = static_cast<int>(obs_output_get_total_frames(output_));
 
     pollTimer_.start();
     logInfo("EN VIVO conectado: " + config_.name.toStdString());
@@ -516,9 +656,12 @@ void StreamTarget::handleStartedOnUiThread()
     emit telemetryUpdated();
 }
 
-void StreamTarget::handleStoppedOnUiThread(int code, const QString &rawError)
+void StreamTarget::handleStoppedOnUiThread(uint64_t sid, int code, const QString &rawError)
 {
+    if (sid != sessionId_ || !output_) return;
+
     pollTimer_.stop();
+    stoppingWatchdogTimer_.stop();
     const bool userRequestedStop = (telemetry_.state == StreamState::Stopping);
     cleanupObsObjects();
 
@@ -543,10 +686,16 @@ void StreamTarget::handleStoppedOnUiThread(int code, const QString &rawError)
     setErrorState(title, detail);
 }
 
-void StreamTarget::handleReconnectingOnUiThread()
+void StreamTarget::handleReconnectingOnUiThread(uint64_t sid)
 {
+    if (sid != sessionId_ || !output_) return;
+
+    pollTimer_.stop();
     telemetry_.state = StreamState::Reconnecting;
     telemetry_.reconnectAttempt += 1;
+    telemetry_.bitrateKbps = 0.0;
+    telemetry_.fps = 0.0;
+    telemetry_.congestion = 0.0;
     telemetry_.healthScore = 1;
     telemetry_.healthLabel = QStringLiteral("Reconectando...");
     logWarn("Reconectando canal: " + config_.name.toStdString());
@@ -554,16 +703,22 @@ void StreamTarget::handleReconnectingOnUiThread()
     emit telemetryUpdated();
 }
 
-void StreamTarget::handleReconnectedOnUiThread()
+void StreamTarget::handleReconnectedOnUiThread(uint64_t sid)
 {
+    if (sid != sessionId_ || !output_) return;
+
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
     telemetry_.healthScore = 3;
     telemetry_.healthLabel = QStringLiteral("Reconectado");
+    if (!liveClock_.isValid()) {
+        liveClock_.start();
+    }
     sampleClock_.restart();
-    if (output_) {
-        prevBytes_ = obs_output_get_total_bytes(output_);
-        prevFrames_ = static_cast<int>(obs_output_get_total_frames(output_));
+    prevBytes_ = obs_output_get_total_bytes(output_);
+    prevFrames_ = static_cast<int>(obs_output_get_total_frames(output_));
+    if (!pollTimer_.isActive()) {
+        pollTimer_.start();
     }
     logInfo("Reconexion exitosa: " + config_.name.toStdString());
     emit stateChanged(telemetry_.state);
@@ -601,7 +756,7 @@ void StreamTarget::pollTelemetry()
 
     if (telemetry_.droppedPercent >= 10.0 || telemetry_.congestion >= 0.75) {
         telemetry_.healthScore = 0;
-        telemetry_.healthLabel = QStringLiteral("Senal critica");
+        telemetry_.healthLabel = QStringLiteral("Señal crítica");
     } else if (telemetry_.droppedPercent >= 3.0 || telemetry_.congestion >= 0.35) {
         telemetry_.healthScore = 1;
         telemetry_.healthLabel = QStringLiteral("Internet inestable");
@@ -623,14 +778,22 @@ void StreamTarget::pollTelemetry()
 
 void StreamTarget::disconnectSignals()
 {
-    if (output_ && signalsConnected_) {
-        signal_handler_t *sh = obs_output_get_signal_handler(output_);
-        if (sh) {
-            signal_handler_disconnect(sh, "start", &StreamTarget::onObsOutputStart, this);
-            signal_handler_disconnect(sh, "stop", &StreamTarget::onObsOutputStop, this);
-            signal_handler_disconnect(sh, "reconnect", &StreamTarget::onObsOutputReconnect, this);
-            signal_handler_disconnect(sh, "reconnect_success", &StreamTarget::onObsOutputReconnectSuccess, this);
+    if (callbackToken_) {
+        const uintptr_t key = callbackToken_->registryKey;
+        void *opaqueKey = reinterpret_cast<void *>(key);
+        if (output_ && signalsConnected_ && key != 0) {
+            signal_handler_t *sh = obs_output_get_signal_handler(output_);
+            if (sh) {
+                signal_handler_disconnect(sh, "start", &StreamTarget::onObsOutputStart, opaqueKey);
+                signal_handler_disconnect(sh, "stop", &StreamTarget::onObsOutputStop, opaqueKey);
+                signal_handler_disconnect(sh, "reconnect", &StreamTarget::onObsOutputReconnect, opaqueKey);
+                signal_handler_disconnect(sh, "reconnect_success", &StreamTarget::onObsOutputReconnectSuccess, opaqueKey);
+            }
         }
+        unregisterCallbackEntry(key);
+        std::lock_guard<std::mutex> lock(callbackToken_->mtx);
+        callbackToken_->target = nullptr;
+        callbackToken_->registryKey = 0;
     }
     signalsConnected_ = false;
 }
@@ -679,35 +842,39 @@ void StreamTarget::translateObsError(int code,
 
     switch (code) {
     case OBS_OUTPUT_BAD_PATH:
-        outTitle = QStringLiteral("Direccion del servidor no valida");
-        outDetail = QStringLiteral("Revisa que la URL RTMP/RTMPS de %1 este escrita correctamente.").arg(preset.name);
+        outTitle = QStringLiteral("Dirección del servidor no válida");
+        outDetail = QStringLiteral("Revisa que la URL RTMP/RTMPS de %1 esté escrita correctamente.").arg(preset.name);
         break;
     case OBS_OUTPUT_CONNECT_FAILED:
         outTitle = QStringLiteral("No se pudo conectar con %1").arg(preset.name);
-        outDetail = QStringLiteral("Comprueba tu conexion a internet o que el firewall no bloquee el puerto RTMP.");
+        outDetail = QStringLiteral("Comprueba tu conexión a internet o que el firewall no bloquee el puerto RTMP.");
         break;
     case OBS_OUTPUT_INVALID_STREAM:
-        outTitle = QStringLiteral("Clave de transmision rechazada");
-        outDetail = QStringLiteral("Verifica que pegaste la clave correcta de %1 y que el evento en vivo este habilitado.").arg(preset.name);
+        outTitle = QStringLiteral("Clave de transmisión rechazada");
+        outDetail = QStringLiteral("Verifica que pegaste la clave correcta de %1 y que el evento en vivo esté habilitado.").arg(preset.name);
         break;
     case OBS_OUTPUT_DISCONNECTED:
-        outTitle = QStringLiteral("Se perdio la conexion con %1").arg(preset.name);
-        outDetail = QStringLiteral("Hubo un corte de internet o el servidor cerro la sesion. Puedes pulsar 'Reintentar'.");
+        outTitle = QStringLiteral("Se perdió la conexión con %1").arg(preset.name);
+        outDetail = QStringLiteral("Hubo un corte de internet o el servidor cerró la sesión. Puedes pulsar 'Reintentar'.");
         break;
     case OBS_OUTPUT_UNSUPPORTED:
         outTitle = QStringLiteral("Formato no compatible");
-        outDetail = QStringLiteral("%1 rechazo el formato de video/audio. Prueba usar calidad 'Ahorro 720p' o 'Alta 1080p'.").arg(preset.name);
+        outDetail = QStringLiteral("%1 rechazó el formato de video/audio. Prueba usar calidad 'Ahorro 720p' o 'Alta 1080p'.").arg(preset.name);
         break;
     case OBS_OUTPUT_ENCODE_ERROR:
-        outTitle = QStringLiteral("Sobrecarga en el codificador");
-        outDetail = QStringLiteral("El equipo no pudo procesar otro video independiente. Cambia este canal a 'Igual que OBS (0% CPU extra)'.");
+        outTitle = QStringLiteral("Error o sobrecarga en el codificador");
+        outDetail = QStringLiteral("El codificador no pudo iniciar otro video independiente (límite NVENC o carga GPU). Cambia a 'Igual que OBS (0% CPU extra)'.");
         break;
     default:
-        outTitle = QStringLiteral("La transmision se detuvo inesperadamente");
-        outDetail = rawError.isEmpty()
-                        ? QStringLiteral("Ocurrio un problema de conexion con %1. Intenta nuevamente.").arg(preset.name)
-                        : QStringLiteral("Detalle de %1: %2").arg(preset.name, rawError);
+        outTitle = QStringLiteral("La transmisión se detuvo inesperadamente");
+        outDetail = QStringLiteral("Ocurrió un problema de conexión con %1. Intenta nuevamente.").arg(preset.name);
         break;
+    }
+
+    const QString cleanRaw = rawError.trimmed();
+    if (!cleanRaw.isEmpty()) {
+        logWarn("Detalle OBS (" + config_.name.toStdString() + "): " + cleanRaw.toStdString());
+        outDetail += QStringLiteral("\nDetalle técnico: %1").arg(cleanRaw.left(220));
     }
 }
 

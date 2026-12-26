@@ -82,6 +82,8 @@ private:
     QSlider *bitrateSlider_ = nullptr;
     QLabel *bitrateValueLabel_ = nullptr;
     QComboBox *audioBitrateCombo_ = nullptr;
+    QComboBox *audioTrackCombo_ = nullptr;
+    QComboBox *keyframeCombo_ = nullptr;
     QComboBox *encoderCombo_ = nullptr;
 
     QLabel *summaryIcon_ = nullptr;

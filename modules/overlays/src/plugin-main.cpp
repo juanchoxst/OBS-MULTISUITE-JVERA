@@ -9,6 +9,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <array>
+#include <mutex>
 #include <string>
 
 OBS_DECLARE_MODULE()
@@ -17,8 +18,15 @@ OBS_MODULE_USE_DEFAULT_LOCALE(JVERA_OVERLAYS_NAME, "es-ES")
 namespace {
 
 constexpr const char *kOverlaysDockId = "jvera_overlays_studio_dock";
+std::mutex g_serverMtx;
 QPointer<jvera::overlays::OverlayServer> g_server;
 QPointer<jvera::overlays::ui::OverlaysDock> g_dock;
+
+QPointer<jvera::overlays::OverlayServer> getServerSafe()
+{
+    std::lock_guard<std::mutex> lk(g_serverMtx);
+    return g_server;
+}
 
 obs_hotkey_id g_clearHotkey = OBS_INVALID_HOTKEY_ID;
 std::array<obs_hotkey_id, 9> g_slotHotkeys = {
@@ -29,9 +37,10 @@ std::array<obs_hotkey_id, 9> g_slotHotkeys = {
 
 void onClearHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 {
-    if (!pressed || !g_server)
+    if (!pressed)
         return;
-    QPointer<jvera::overlays::OverlayServer> srv = g_server;
+    QPointer<jvera::overlays::OverlayServer> srv = getServerSafe();
+    if (!srv) return;
     QMetaObject::invokeMethod(srv, [srv]() {
         if (srv) srv->hideAllItems();
     }, Qt::QueuedConnection);
@@ -39,10 +48,11 @@ void onClearHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 
 void onSlotHotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 {
-    if (!pressed || !g_server)
+    if (!pressed)
         return;
+    QPointer<jvera::overlays::OverlayServer> srv = getServerSafe();
+    if (!srv) return;
     const int idx = static_cast<int>(reinterpret_cast<intptr_t>(data));
-    QPointer<jvera::overlays::OverlayServer> srv = g_server;
     QMetaObject::invokeMethod(srv, [srv, idx]() {
         if (srv) srv->toggleSlotIndex(idx);
     }, Qt::QueuedConnection);
@@ -50,43 +60,55 @@ void onSlotHotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
 
 void onSaveCallback(obs_data_t *save_data, bool saving, void *)
 {
-    if (saving) {
-        if (g_clearHotkey != OBS_INVALID_HOTKEY_ID) {
-            obs_data_array_t *arr = obs_hotkey_save(g_clearHotkey);
-            obs_data_set_array(save_data, "jvera_overlays_clear_all", arr);
+    auto saveOrLoad = [&](obs_hotkey_id hk, const char *key) {
+        if (hk == OBS_INVALID_HOTKEY_ID) return;
+        if (saving) {
+            obs_data_array_t *arr = obs_hotkey_save(hk);
+            obs_data_set_array(save_data, key, arr);
+            obs_data_array_release(arr);
+        } else {
+            obs_data_array_t *arr = obs_data_get_array(save_data, key);
+            obs_hotkey_load(hk, arr);
             obs_data_array_release(arr);
         }
-        for (int i = 0; i < 9; ++i) {
-            if (g_slotHotkeys[i] != OBS_INVALID_HOTKEY_ID) {
-                const std::string key = "jvera_overlays_slot_" + std::to_string(i + 1);
-                obs_data_array_t *arr = obs_hotkey_save(g_slotHotkeys[i]);
-                obs_data_set_array(save_data, key.c_str(), arr);
-                obs_data_array_release(arr);
-            }
-        }
-    } else {
-        if (g_clearHotkey != OBS_INVALID_HOTKEY_ID) {
-            obs_data_array_t *arr = obs_data_get_array(save_data, "jvera_overlays_clear_all");
-            obs_hotkey_load(g_clearHotkey, arr);
-            obs_data_array_release(arr);
-        }
-        for (int i = 0; i < 9; ++i) {
-            if (g_slotHotkeys[i] != OBS_INVALID_HOTKEY_ID) {
-                const std::string key = "jvera_overlays_slot_" + std::to_string(i + 1);
-                obs_data_array_t *arr = obs_data_get_array(save_data, key.c_str());
-                obs_hotkey_load(g_slotHotkeys[i], arr);
-                obs_data_array_release(arr);
-            }
-        }
+    };
+
+    saveOrLoad(g_clearHotkey, "jvera_overlays_clear_all");
+    for (int i = 0; i < 9; ++i) {
+        const std::string key = "jvera_overlays_slot_" + std::to_string(i + 1);
+        saveOrLoad(g_slotHotkeys[i], key.c_str());
     }
 }
 
 void onFrontendEvent(enum obs_frontend_event event, void *)
 {
+    QPointer<jvera::overlays::OverlayServer> srv = getServerSafe();
+    if (!srv) return;
     if (event == OBS_FRONTEND_EVENT_EXIT || event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN) {
-        if (g_server) {
-            g_server->stop();
-        }
+        srv->stop();
+        return;
+    }
+    if (event == OBS_FRONTEND_EVENT_STREAMING_STARTED || event == OBS_FRONTEND_EVENT_STREAMING_STOPPED) {
+        const bool isLive = (event == OBS_FRONTEND_EVENT_STREAMING_STARTED);
+        QMetaObject::invokeMethod(srv, [srv, isLive]() {
+            if (srv) {
+                srv->onObsStreamingStateChanged(isLive);
+                srv->onObsFrontendStateChanged();
+            }
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING ||
+        event == OBS_FRONTEND_EVENT_SCENE_CHANGED ||
+        event == OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED ||
+        event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED ||
+        event == OBS_FRONTEND_EVENT_RECORDING_STARTED ||
+        event == OBS_FRONTEND_EVENT_RECORDING_STOPPED ||
+        event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED ||
+        event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED) {
+        QMetaObject::invokeMethod(srv, [srv]() {
+            if (srv) srv->onObsFrontendStateChanged();
+        }, Qt::QueuedConnection);
     }
 }
 
@@ -106,12 +128,21 @@ bool obs_module_load(void)
 {
     jvera::overlays::logInfo(std::string("Cargando modulo v") + JVERA_OVERLAYS_VERSION);
 
-    g_server = new jvera::overlays::OverlayServer(nullptr);
-    g_server->start();
+    auto *srv = new jvera::overlays::OverlayServer(nullptr);
+    {
+        std::lock_guard<std::mutex> lk(g_serverMtx);
+        g_server = srv;
+    }
+    if (srv->isServerEnabled()) {
+        srv->start();
+    } else {
+        jvera::overlays::logInfo("Servidor iniciado en pausa (detenido por preferencia del usuario para ahorrar recursos).");
+    }
+    srv->onObsStreamingStateChanged(obs_frontend_streaming_active());
 
     auto *mainWin = static_cast<QMainWindow *>(obs_frontend_get_main_window());
     if (mainWin) {
-        g_dock = new jvera::overlays::ui::OverlaysDock(g_server, mainWin);
+        g_dock = new jvera::overlays::ui::OverlaysDock(srv, mainWin);
         obs_frontend_add_dock_by_id(kOverlaysDockId, obs_module_text("Dock.Title"), g_dock.data());
         obs_frontend_add_event_callback(onFrontendEvent, nullptr);
         obs_frontend_add_save_callback(onSaveCallback, nullptr);
@@ -119,7 +150,7 @@ bool obs_module_load(void)
         // Registrar atajos globales nativos en OBS (Ajustes > Atajos)
         g_clearHotkey = obs_hotkey_register_frontend(
             "jvera_overlays_clear_all",
-            "JVERA Overlays: Ocultar Todos (Panico)",
+            "JVERA Overlays: Ocultar Todos (Pánico)",
             onClearHotkey,
             nullptr);
 
@@ -154,13 +185,19 @@ void obs_module_unload(void)
         }
     }
 
+    jvera::overlays::OverlayServer *srvToDelete = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_serverMtx);
+        srvToDelete = g_server.data();
+        g_server = nullptr;
+    }
+
     obs_frontend_remove_dock(kOverlaysDockId);
     g_dock = nullptr;
 
-    if (g_server) {
-        g_server->stop();
-        delete g_server.data();
-        g_server = nullptr;
+    if (srvToDelete) {
+        srvToDelete->stop();
+        delete srvToDelete;
     }
 
     jvera::overlays::logInfo("Modulo descargado limpiamente.");

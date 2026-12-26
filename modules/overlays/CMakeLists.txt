@@ -16,6 +16,7 @@ target_include_directories(${OVERLAYS_PLUGIN_NAME} PRIVATE
 )
 
 target_link_libraries(${OVERLAYS_PLUGIN_NAME} PRIVATE
+    jvera::core
     OBS::libobs
     OBS::obs-frontend-api
     Qt6::Core

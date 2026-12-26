@@ -10,6 +10,9 @@
 #include <QPair>
 #include <QTimer>
 #include <QVector>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 
 namespace iglesia {
 
@@ -59,7 +62,9 @@ public:
     StreamState state() const { return telemetry_.state; }
     bool isRunning() const;
     bool isLive() const { return telemetry_.state == StreamState::Live; }
-    bool usesSharedObsEncoders() const { return config_.qualityMode == QualityMode::SameAsObs; }
+    bool usesSharedObsEncoders() const {
+        return isRunning() ? activeUsesSharedEncoders_ : (config_.qualityMode == QualityMode::SameAsObs);
+    }
 
     static QList<QPair<QString, QString>> availableVideoEncoders();
     static QString resolveVideoEncoderId(const QString &preferredId);
@@ -77,6 +82,7 @@ signals:
 
 private slots:
     void pollTelemetry();
+    void onStoppingWatchdogTimeout();
 
 private:
     static void onObsOutputStart(void *data, calldata_t *cd);
@@ -84,10 +90,10 @@ private:
     static void onObsOutputReconnect(void *data, calldata_t *cd);
     static void onObsOutputReconnectSuccess(void *data, calldata_t *cd);
 
-    void handleStartedOnUiThread();
-    void handleStoppedOnUiThread(int code, const QString &rawError);
-    void handleReconnectingOnUiThread();
-    void handleReconnectedOnUiThread();
+    void handleStartedOnUiThread(uint64_t sid);
+    void handleStoppedOnUiThread(uint64_t sid, int code, const QString &rawError);
+    void handleReconnectingOnUiThread(uint64_t sid);
+    void handleReconnectedOnUiThread(uint64_t sid);
 
     void disconnectSignals();
     void cleanupObsObjects();
@@ -102,8 +108,19 @@ private:
     obs_encoder_t *videoEncoder_ = nullptr;
     obs_encoder_t *audioEncoder_ = nullptr;
     bool signalsConnected_ = false;
+    bool activeUsesSharedEncoders_ = false;
+    uint64_t sessionId_ = 0;
+
+    struct SignalToken {
+        std::mutex mtx;
+        StreamTarget *target = nullptr;
+        uint64_t sessionId = 0;
+        uintptr_t registryKey = 0;
+    };
+    std::shared_ptr<SignalToken> callbackToken_;
 
     QTimer pollTimer_;
+    QTimer stoppingWatchdogTimer_;
     QElapsedTimer liveClock_;
     QElapsedTimer sampleClock_;
     uint64_t prevBytes_ = 0;

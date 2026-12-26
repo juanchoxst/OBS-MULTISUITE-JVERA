@@ -2,20 +2,72 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=1920, initial-scale=1.0" />
-<title>JVERA Overlays — Stage Broadcast (1920x1080)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JVERA Overlays — Stage Broadcast (720p / 1080p / 1440p / 4K / 9:16)</title>
 <link rel="stylesheet" href="./fonts.css" />
 <link rel="stylesheet" href="./styles-stage.css" />
 <style>
   html, body {
-    margin: 0; padding: 0; width: 1920px; height: 1080px;
+    margin: 0; padding: 0; width: 100vw; height: 100vh;
     overflow: hidden; background: transparent !important;
+  }
+  #stageRoot.jvera-stage-root {
+    width: 1920px; height: 1080px;
+    position: relative;
+    overflow: hidden;
+    transform-origin: top left;
+  }
+  /* Modo Vertical 9:16 (TikTok / Instagram / YouTube Shorts):
+     Mantiene tipografía legible en móvil y eleva elementos inferiores sobre el área de comentarios */
+  #stageRoot.is-vertical-stage .jv-slot {
+    max-width: 92% !important;
+  }
+  #stageRoot.is-vertical-stage .jv-card {
+    max-width: 100% !important;
+  }
+  /* Pulso visual de verificación de señal (3s, sin desenfoque GPU para 60fps OBS CEF) */
+  #jvTestPulse {
+    position: fixed;
+    top: 42px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-18px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 28px;
+    border-radius: 14px;
+    background: rgba(6, 28, 19, 0.96);
+    border: 2px solid #22c55e;
+    color: #dcfce7;
+    font-family: 'Montserrat', 'Segoe UI', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease, transform 240ms ease;
+  }
+  #jvTestPulse.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #jvTestPulse .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #22c55e;
+    box-shadow: 0 0 12px #22c55e;
+    flex-shrink: 0;
   }
 </style>
 </head>
 <body>
 <div id="stageRoot" class="jvera-stage-root"></div>
+<div id="jvTestPulse" role="status"><span class="dot"></span><span id="jvTestPulseText">JVERA OVERLAYS CONECTADO EN OBS</span></div>
 
+<script src="./qr-svg.js"></script>
 <script src="./templates-catalog.js"></script>
 <script src="./renderer.js"></script>
 <script>
@@ -25,6 +77,34 @@
   const RND = window.JVERA_RENDERER;
   const root = document.getElementById("stageRoot");
   const urlPin = new URLSearchParams(window.location.search).get("pin") || "";
+
+  // Escalado vectorial nativo para 720p, 1080p, 1440p, 4K UHD y Vertical 9:16
+  // En OBS CEF/Chromium, CSS zoom re-rasteriza fuentes, QR SVG y bordes a resolución nativa sin pixelación.
+  const supportsZoom = (typeof CSS !== "undefined" && CSS.supports && CSS.supports("zoom", "1"));
+  function syncResolutionScale() {
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    const isVert = vh > vw;
+    root.classList.toggle("is-vertical-stage", isVert);
+
+    // En Vertical 9:16 (1080x1920) usamos ancho lógico 1120px (zoom ~0.96) y altura segura (~15% margen inferior
+    // para no quedar debajo de comentarios/botones de TikTok o Reels) en vez de encoger 1920px a 0.56x ilegible.
+    const z = isVert ? (vw / 1120) : Math.min(vw / 1920, vh / 1080);
+    const logicalW = Math.round(vw / z);
+    const logicalH = isVert ? Math.round((vh * 0.86) / z) : Math.round(vh / z);
+
+    root.style.width = logicalW + "px";
+    root.style.height = logicalH + "px";
+    if (supportsZoom) {
+      root.style.zoom = z.toFixed(5);
+      root.style.transform = "";
+    } else {
+      root.style.zoom = "";
+      root.style.transform = `scale(${z.toFixed(5)})`;
+    }
+  }
+  syncResolutionScale();
+  window.addEventListener("resize", syncResolutionScale);
 
   let currentState = null;
   const domSlots = new Map();
@@ -38,6 +118,9 @@
 
   function renderState(state) {
     currentState = state;
+    if (typeof state.serverNowMs === "number") {
+      RND.setServerClockOffsetMs(state.serverNowMs - Date.now());
+    }
     if (state.assets) {
       RND.injectCustomFonts(state.assets);
     }
@@ -108,19 +191,54 @@
     }
   }
 
+  let pulseTimer = null;
+  function showTestPulse(msg) {
+    const el = document.getElementById("jvTestPulse");
+    const txt = document.getElementById("jvTestPulseText");
+    if (!el || !txt) return;
+    txt.textContent = String(msg || "JVERA OVERLAYS CONECTADO EN OBS");
+    el.classList.add("show");
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  let sseDelayMs = 2000;
   function connectSse() {
-    const es = new EventSource(withPin("/events"));
-    es.addEventListener("state", (ev) => {
-      try { renderState(JSON.parse(ev.data)); } catch (_) {}
+    fetch(withPin("/api/state")).then(r => {
+      if (r.status === 401 || r.status === 429) {
+        sseDelayMs = Math.min(30000, sseDelayMs * 2);
+        setTimeout(connectSse, sseDelayMs);
+        return null;
+      }
+      return r.ok ? r.json() : null;
+    }).then(st => {
+      if (!st) return;
+      sseDelayMs = 2000;
+      renderState(st);
+      const es = new EventSource(withPin("/events"));
+      es.addEventListener("state", (ev) => {
+        try { renderState(JSON.parse(ev.data)); } catch (_) {}
+      });
+      es.addEventListener("test_pulse", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          showTestPulse(d && d.message);
+        } catch (_) {
+          showTestPulse();
+        }
+      });
+      es.onerror = () => {
+        es.close();
+        sseDelayMs = Math.min(15000, sseDelayMs * 1.5);
+        setTimeout(connectSse, sseDelayMs);
+      };
+    }).catch(() => {
+      sseDelayMs = Math.min(15000, sseDelayMs * 1.5);
+      setTimeout(connectSse, sseDelayMs);
     });
-    es.onerror = () => {
-      es.close();
-      setTimeout(connectSse, 2000);
-    };
   }
 
   // Carga inicial + SSE tiempo real (los temporizadores autoHide los controla el servidor C++)
-  fetch(withPin("/api/state")).then(r => r.ok ? r.json() : null).then(st => { if (st) renderState(st); }).catch(() => {});
   connectSse();
 
   // Tick 1 Hz: actualiza SOLO nodos de texto/SVG en vivo sin destruir DOM ni reiniciar animaciones

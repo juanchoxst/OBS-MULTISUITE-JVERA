@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
+#include <utility>
 
 namespace iglesia {
 
@@ -16,14 +17,26 @@ StreamManager::StreamManager(QObject *parent)
 
 StreamManager::~StreamManager()
 {
-    stopAll(true);
+    clearAllTargetsSafely();
+}
+
+void StreamManager::clearAllTargetsSafely()
+{
+    ++syncEpoch_;
+    // Extraer la lista a variable local ANTES de destruir objetos para eliminar UAF si se dispara alguna señal
+    QList<StreamTarget *> oldTargets = std::exchange(targets_, {});
+    for (StreamTarget *t : oldTargets) {
+        if (!t) continue;
+        t->blockSignals(true);
+        t->disconnect(this);
+        t->stop(true);
+    }
+    qDeleteAll(oldTargets);
 }
 
 void StreamManager::loadConfig()
 {
-    stopAll(true);
-    qDeleteAll(targets_);
-    targets_.clear();
+    clearAllTargetsSafely();
 
     const SuiteGlobalConfig cfg = ConfigStore::load();
     safeModeEnabled_ = cfg.safeModeEnabled;
@@ -142,6 +155,18 @@ double StreamManager::totalEstimatedUploadMbps() const
     return total;
 }
 
+int StreamManager::missingKeyCount() const
+{
+    int missing = 0;
+    for (const auto *t : targets_) {
+        const auto &cfg = t->config();
+        if (cfg.streamKey.trimmed().isEmpty() && cfg.platformId != QStringLiteral("church_web")) {
+            missing++;
+        }
+    }
+    return missing;
+}
+
 BroadcastSummary StreamManager::summary() const
 {
     BroadcastSummary s;
@@ -158,6 +183,9 @@ BroadcastSummary StreamManager::summary() const
         case StreamState::Reconnecting:
             s.connectingCount++;
             break;
+        case StreamState::Stopping:
+            s.stoppingCount++;
+            break;
         case StreamState::Error:
             s.errorCount++;
             break;
@@ -171,7 +199,7 @@ BroadcastSummary StreamManager::summary() const
 StreamTarget *StreamManager::addTarget(const StreamTargetConfig &config)
 {
     StreamTargetConfig copy = config;
-    if (copy.id.isEmpty()) {
+    if (copy.id.isEmpty() || findById(copy.id) != nullptr) {
         copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
     auto *target = new StreamTarget(copy, this);
@@ -186,13 +214,51 @@ StreamTarget *StreamManager::addTarget(const StreamTargetConfig &config)
 void StreamManager::updateTarget(const QString &id, const StreamTargetConfig &config)
 {
     StreamTarget *target = findById(id);
-    if (!target)
+    if (!target || target->isRunning())
         return;
     StreamTargetConfig updated = config;
     updated.id = id;
     target->updateConfig(updated);
     saveConfig();
     emit summaryChanged();
+}
+
+bool StreamManager::updateStreamKey(const QString &id, const QString &newKey)
+{
+    StreamTarget *target = findById(id);
+    if (!target || target->isRunning())
+        return false;
+    StreamTargetConfig updated = target->config();
+    updated.streamKey = newKey.trimmed();
+    target->updateConfig(updated);
+    target->clearError();
+    saveConfig();
+    emit summaryChanged();
+    return true;
+}
+
+bool StreamManager::moveTarget(const QString &id, int delta)
+{
+    if (delta == 0)
+        return false;
+    int idx = -1;
+    for (int i = 0; i < targets_.size(); ++i) {
+        if (targets_[i]->config().id == id) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0)
+        return false;
+    const int newIdx = idx + delta;
+    if (newIdx < 0 || newIdx >= targets_.size())
+        return false;
+
+    targets_.move(idx, newIdx);
+    saveConfig();
+    emit targetsChanged();
+    emit summaryChanged();
+    return true;
 }
 
 StreamTarget *StreamManager::duplicateTarget(const QString &id)
@@ -211,6 +277,8 @@ void StreamManager::removeTarget(const QString &id)
     for (int i = 0; i < targets_.size(); ++i) {
         if (targets_[i]->config().id == id) {
             StreamTarget *t = targets_.takeAt(i);
+            t->blockSignals(true);
+            t->disconnect(this);
             t->stop(true);
             t->deleteLater();
             saveConfig();
@@ -232,6 +300,7 @@ void StreamManager::startAll()
 
 void StreamManager::stopAll(bool force)
 {
+    ++syncEpoch_;
     for (auto *t : targets_) {
         if (t->isRunning()) {
             t->stop(force);
@@ -244,13 +313,14 @@ void StreamManager::onObsStreamingStarted()
     if (!globalSyncWithObs_)
         return;
 
+    const uint64_t epoch = ++syncEpoch_;
     logInfo("OBS inicio transmision principal -> esperando encoders principales para canales sincronizados...");
-    startSyncedTargetsWithRetry(0);
+    startSyncedTargetsWithRetry(0, epoch);
 }
 
-void StreamManager::startSyncedTargetsWithRetry(int attempt)
+void StreamManager::startSyncedTargetsWithRetry(int attempt, uint64_t epoch)
 {
-    if (!globalSyncWithObs_ || !obs_frontend_streaming_active())
+    if (epoch != syncEpoch_ || !globalSyncWithObs_ || !obs_frontend_streaming_active())
         return;
 
     bool obsEncodersReady = false;
@@ -261,29 +331,41 @@ void StreamManager::startSyncedTargetsWithRetry(int attempt)
         obs_output_release(mainOut);
     }
 
-    if (!obsEncodersReady && attempt < 12) {
-        QTimer::singleShot(350, this, [this, attempt]() {
-            startSyncedTargetsWithRetry(attempt + 1);
+    if (!obsEncodersReady && attempt < 30) {
+        QTimer::singleShot(350, this, [this, attempt, epoch]() {
+            startSyncedTargetsWithRetry(attempt + 1, epoch);
         });
         return;
     }
 
+    if (!obsEncodersReady) {
+        logWarn("Los encoders principales de OBS tardaron demasiado (>10s); solo se iniciaran canales independientes.");
+    }
+
     for (auto *t : targets_) {
-        if (t->config().syncWithObs && !t->isRunning()) {
-            t->start();
-        }
+        if (!t->config().syncWithObs || t->isRunning()) continue;
+        if (!obsEncodersReady && t->usesSharedObsEncoders()) continue;
+        t->start();
     }
 }
 
-void StreamManager::onObsStreamingStopping()
+void StreamManager::onObsStreamingStopping(bool obsAlreadyStopped)
 {
-    logInfo("OBS deteniendo transmision principal -> deteniendo canales enlazados...");
+    ++syncEpoch_;
+    logInfo(obsAlreadyStopped
+                ? "OBS finalizo transmision principal -> asegurando cierre de canales enlazados..."
+                : "OBS deteniendo transmision principal -> deteniendo canales enlazados...");
     for (auto *t : targets_) {
         if (!t->isRunning())
             continue;
-        // Cualquier canal que comparta codificadores de OBS o este sincronizado debe detenerse limpio
         if (t->usesSharedObsEncoders() || (globalSyncWithObs_ && t->config().syncWithObs)) {
-            t->stop(false);
+            if (obsAlreadyStopped) {
+                if (t->usesSharedObsEncoders()) {
+                    t->stop(true);
+                }
+            } else if (t->state() != StreamState::Stopping) {
+                t->stop(false);
+            }
         }
     }
 }
@@ -306,9 +388,7 @@ bool StreamManager::importConfig(const QString &filePath, QString &outError)
         return false;
     }
 
-    stopAll(true);
-    qDeleteAll(targets_);
-    targets_.clear();
+    clearAllTargetsSafely();
 
     safeModeEnabled_ = imported.safeModeEnabled;
     globalSyncWithObs_ = imported.globalSyncWithObs;

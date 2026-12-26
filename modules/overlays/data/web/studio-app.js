@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JVERA Overlays Studio v0.2.2 — Controlador Interactivo Pro (100% Offline)
+   JVERA Overlays Studio v1.0.0 — Controlador Interactivo Pro (100% Offline)
    - Modo Culto (En Vivo) vs Modo Diseno + Lienzo adaptativo pantallas pequenas
    - Navegador Biblico rapido de 3 columnas (Doble clic / Enter / Ant-Sig
      directo al aire, Shift+Clic multiversiculo, Cola de Predica, Cambio de version)
@@ -35,12 +35,116 @@
   let galleryTagFilter = "Todos";
   let showGuides = true;
   let showMobileGuides = false;
+  let showVerticalGuides = false;
   let previewSelectedOnStage = true;
   let pendingUploadTarget = null;
   let saveDebounce = null;
+  let inFlightSaves = 0;
+  let galleryResizeObserver = null;
   let rotateTick = 0;
   let isDragging = false;
   let activePin = "";
+  let dialogResolver = null;
+  let dialogMode = "confirm";
+
+  function showToast(msg, kind) {
+    const wrap = document.getElementById("jvToastWrap");
+    if (!wrap || !msg) return;
+    const el = document.createElement("div");
+    el.className = "jv-toast" + (kind ? " " + kind : "");
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => { el.remove(); }, 2600);
+  }
+
+  function openConfirmDialog(title, msg, okLabel) {
+    return new Promise((resolve) => {
+      dialogResolver = resolve;
+      dialogMode = "confirm";
+      document.getElementById("dlgTitle").textContent = title || "Confirmar";
+      document.getElementById("dlgMsg").textContent = msg || "";
+      document.getElementById("dlgInputWrap").style.display = "none";
+      document.getElementById("dlgCancelBtn").style.display = "";
+      document.getElementById("dlgOkBtn").textContent = okLabel || "Aceptar";
+      document.getElementById("dialogModal").classList.add("open");
+    });
+  }
+
+  function openPromptDialog(title, msg, initialValue, okLabel) {
+    return new Promise((resolve) => {
+      dialogResolver = resolve;
+      dialogMode = "prompt";
+      document.getElementById("dlgTitle").textContent = title || "Ingresar valor";
+      document.getElementById("dlgMsg").textContent = msg || "";
+      const wrap = document.getElementById("dlgInputWrap");
+      const inp = document.getElementById("dlgInput");
+      wrap.style.display = "flex";
+      inp.value = initialValue || "";
+      document.getElementById("dlgCancelBtn").style.display = "";
+      document.getElementById("dlgOkBtn").textContent = okLabel || "Guardar";
+      document.getElementById("dialogModal").classList.add("open");
+      setTimeout(() => { inp.focus(); inp.select(); }, 40);
+    });
+  }
+
+  window.resolveDialogModal = function (val) {
+    document.getElementById("dialogModal").classList.remove("open");
+    const r = dialogResolver;
+    dialogResolver = null;
+    if (r) r(val);
+  };
+
+  window.confirmDialogModal = function () {
+    const val = dialogMode === "prompt" ? document.getElementById("dlgInput").value : true;
+    window.resolveDialogModal(val);
+  };
+
+  function loadUiPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem("jvera_ui_prefs") || "{}");
+      if (p.viewMode === "worship" || p.viewMode === "design") viewMode = p.viewMode;
+      if (typeof p.compactStage === "boolean") compactStage = p.compactStage;
+      if (typeof p.showGuides === "boolean") showGuides = p.showGuides;
+      if (typeof p.showMobileGuides === "boolean") showMobileGuides = p.showMobileGuides;
+      if (typeof p.showVerticalGuides === "boolean") showVerticalGuides = p.showVerticalGuides;
+      if (typeof p.bgMode === "string") {
+        const sel = document.getElementById("bgModeSelect");
+        const frame = document.getElementById("stageFrame");
+        if (sel) sel.value = p.bgMode;
+        if (frame) frame.className = "stage-frame " + p.bgMode;
+      }
+      if (typeof p.keepColors === "boolean") {
+        const chk = document.getElementById("chkKeepColors");
+        if (chk) chk.checked = p.keepColors;
+      }
+    } catch (_) {}
+  }
+
+  function saveUiPrefs() {
+    try {
+      const sel = document.getElementById("bgModeSelect");
+      const chk = document.getElementById("chkKeepColors");
+      localStorage.setItem("jvera_ui_prefs", JSON.stringify({
+        viewMode,
+        compactStage,
+        showGuides,
+        showMobileGuides,
+        showVerticalGuides,
+        bgMode: sel ? sel.value : "bg-church-dark",
+        keepColors: chk ? chk.checked : false
+      }));
+    } catch (_) {}
+  }
+
+  window.setMobilePane = function (pane) {
+    document.body.classList.remove("mob-view-rundown", "mob-view-stage", "mob-view-bible");
+    document.body.classList.add("mob-view-" + pane);
+    document.querySelectorAll("#mobileTabBar [data-mob-view]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-mob-view") === pane);
+    });
+    if (pane === "bible") window.switchBottomTab("bible");
+    if (pane === "stage") setTimeout(rescaleStageNow, 40);
+  };
 
   const draftItems = new Map();
   const undoStack = [];
@@ -98,6 +202,8 @@
     if (qp && qp.trim()) {
       activePin = qp.trim();
       try { sessionStorage.setItem("jvera_lan_pin", activePin); } catch (_) {}
+      // Higiene de seguridad: retirar ?pin=... de la barra de direcciones tras guardarlo
+      try { window.history.replaceState({}, "", window.location.pathname); } catch (_) {}
       return;
     }
     try { activePin = sessionStorage.getItem("jvera_lan_pin") || ""; } catch (_) {}
@@ -134,11 +240,17 @@
     }
     activePin = candidate;
     try {
-      const r = await apiFetch("/api/auth-check");
+      const r = await apiFetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: candidate })
+      });
       if (r.ok) {
         try { sessionStorage.setItem("jvera_lan_pin", activePin); } catch (_) {}
         document.getElementById("pinLockOverlay").classList.remove("open");
         await bootstrapConnected();
+      } else if (r.status === 429) {
+        if (err) err.textContent = "Demasiados intentos de PIN. Espera 60 segundos.";
       } else {
         if (err) err.textContent = "PIN incorrecto. Verifica el codigo en el Dock de OBS.";
       }
@@ -157,20 +269,68 @@
     setupKeyboardShortcuts();
     loadLocalBibleHelpers();
 
-    // Auto-compactar en pantallas pequenas (<=820px alto)
+    // Auto-compactar en pantallas pequeñas (<=820px alto) antes de cargar preferencias guardadas
     if (window.innerHeight <= 820) {
       compactStage = true;
-      document.body.classList.add("stage-compact");
-      const bc = document.getElementById("btnCompactStage");
-      if (bc) bc.classList.add("active");
     }
+    loadUiPrefs();
+    document.body.classList.toggle("mode-worship", viewMode === "worship");
+    document.body.classList.toggle("mode-design", viewMode === "design");
+    document.body.classList.toggle("stage-compact", compactStage);
+    document.body.classList.add("mob-view-rundown");
+    const bw = document.getElementById("btnModeWorship");
+    const bd = document.getElementById("btnModeDesign");
+    const bc = document.getElementById("btnCompactStage");
+    if (bw) bw.classList.toggle("active", viewMode === "worship");
+    if (bd) bd.classList.toggle("active", viewMode === "design");
+    if (bc) bc.classList.toggle("active", compactStage);
+    const sg = document.getElementById("stageGuides");
+    const bg = document.getElementById("btnGuides");
+    if (sg) sg.classList.toggle("show", showGuides);
+    if (bg) bg.classList.toggle("active", showGuides);
+    const mg = document.getElementById("mobileGuides");
+    const bmg = document.getElementById("btnMobileGuide");
+    if (mg) mg.classList.toggle("show", showMobileGuides);
+    if (bmg) bmg.classList.toggle("active", showMobileGuides);
+    const vg = document.getElementById("verticalGuides");
+    const bvg = document.getElementById("btnVerticalGuide");
+    if (vg) vg.classList.toggle("show", showVerticalGuides);
+    if (bvg) bvg.classList.toggle("active", showVerticalGuides);
+
+    const keepChk = document.getElementById("chkKeepColors");
+    if (keepChk) keepChk.addEventListener("change", saveUiPrefs);
+    const dlgInp = document.getElementById("dlgInput");
+    if (dlgInp) dlgInp.addEventListener("keydown", e => { if (e.key === "Enter") window.confirmDialogModal(); });
 
     const pinInp = document.getElementById("pinInput");
     if (pinInp) pinInp.addEventListener("keydown", e => { if (e.key === "Enter") window.submitLanPin(); });
 
+    // Cerrar cualquier modal haciendo clic en el fondo oscuro
+    document.querySelectorAll(".modal-bg").forEach(bgEl => {
+      bgEl.addEventListener("click", (ev) => {
+        if (ev.target === bgEl) {
+          if (bgEl.id === "dialogModal") window.resolveDialogModal(null);
+          else bgEl.classList.remove("open");
+        }
+      });
+    });
+
+    // Reajustar miniaturas cuando terminen de cargar las fuentes SIL OFL o cambie el ancho
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if (bottomTab === "templates") fitGalleryThumbs(); });
+    }
+    const gEl = document.getElementById("galleryGrid");
+    if (gEl && typeof ResizeObserver !== "undefined") {
+      galleryResizeObserver = new ResizeObserver(() => {
+        if (bottomTab === "templates") fitGalleryThumbs();
+      });
+      galleryResizeObserver.observe(gEl);
+    }
+
     try {
       const authRes = await apiFetch("/api/auth-check");
       if (authRes.status === 401) { showPinLock(""); return; }
+      if (authRes.status === 429) { showPinLock("Demasiados intentos de PIN. Espera 60 segundos."); return; }
       if (authRes.ok) { await bootstrapConnected(); return; }
     } catch (_) {
       serverOnline = false;
@@ -200,11 +360,17 @@
       apiFetch("/api/fonts").catch(() => null),
       apiFetch("/api/info").catch(() => null)
     ]);
-    if (stRes.status === 401) { showPinLock("PIN invalido o expirado."); return; }
+    if (stRes.status === 401 || stRes.status === 429) {
+      showPinLock(stRes.status === 429 ? "Demasiados intentos de PIN. Espera 60 segundos." : "PIN invalido o expirado.");
+      return;
+    }
     if (!stRes.ok) { bootstrapStandaloneDemo(); return; }
 
     serverOnline = true;
     const raw = await stRes.json();
+    if (typeof raw.serverNowMs === "number") {
+      RND.setServerClockOffsetMs(raw.serverNowMs - Date.now());
+    }
     if (raw.biblesInfo) {
       biblesInfo = raw.biblesInfo;
       activeBibleId = biblesInfo.defaultBibleId || "rvr1909";
@@ -220,7 +386,10 @@
     if (infoRes && infoRes.ok) {
       serverInfo = await infoRes.json();
       if (serverInfo.updateInfo) updateInfo = serverInfo.updateInfo;
+      const vLbl = document.getElementById("appVersionLabel");
+      if (vLbl && serverInfo.version) vLbl.textContent = "v" + serverInfo.version;
       updateConnectModal();
+      updateObsAttachUi(serverInfo.obsLayer);
     }
     connectSse();
     finishStartup();
@@ -243,6 +412,7 @@
     st = st || {};
     st.settings = Object.assign({
       exclusiveByService: true,
+      exclusiveCrossService: true,
       safeEditMode: true,
       bibleInstantAir: true
     }, st.settings || {});
@@ -250,6 +420,14 @@
     st.items = (st.items || []).map(it => RND.normalizeItem(it, st.userTemplates));
     st.customThemes = st.customThemes || [];
     st.assets = st.assets || [];
+    // Cola de Prédica sincronizada en el servidor (migra localStorage heredado si existe)
+    if (!Array.isArray(st.bibleQueue)) {
+      st.bibleQueue = bibQueue.length ? bibQueue.slice(0, 40) : [];
+    }
+    bibQueue = st.bibleQueue;
+    st.speakerPresets = Array.isArray(st.speakerPresets) ? st.speakerPresets : [
+      { id: "spk-1", kicker: "MENSAJE DE HOY", title: "Pr. Juan Vera", subtitle: "Pastor Principal • Culto Dominical", imageUrl: "" }
+    ];
     return st;
   }
 
@@ -292,6 +470,7 @@
           RND.patchLiveNodes(entry.animWrap, displayItem, rotateTick);
         }
       }
+      updateCountdownBarReadout();
     }, 1000);
   }
 
@@ -300,6 +479,9 @@
     es.addEventListener("state", (ev) => {
       try {
         const incoming = JSON.parse(ev.data);
+        if (typeof incoming.serverNowMs === "number") {
+          RND.setServerClockOffsetMs(incoming.serverNowMs - Date.now());
+        }
         if (incoming.biblesInfo) {
           biblesInfo = incoming.biblesInfo;
           syncBibleSelectorOptions();
@@ -315,6 +497,11 @@
           }
         }
         const norm = ensureStateDefaults(incoming);
+        // Evitar que un eco SSE atrasado sobrescriba teclas/sliders mientras hay un guardado local pendiente
+        const hasPendingLocalWrite = (saveDebounce !== null || inFlightSaves > 0);
+        if (hasPendingLocalWrite) {
+          return;
+        }
         if (!appState || (norm.revision || 0) >= (appState.revision || 0)) {
           appState = norm;
           if (appState.assets) RND.injectCustomFonts(appState.assets);
@@ -326,28 +513,58 @@
           renderRundown();
           if (!isDragging) renderStage();
           updateTopControls();
+          const activeEl = document.activeElement;
+          if (!activeEl || !activeEl.closest || !activeEl.closest("#inspectorBody")) {
+            renderInspector();
+          }
           if (bottomTab === "bible") renderBibleVersesPanel();
         }
       } catch (_) {}
+    });
+    es.addEventListener("obs", (ev) => {
+      try {
+        const obs = JSON.parse(ev.data);
+        if (obs && obs.obsLayer) {
+          if (serverInfo) serverInfo.obsLayer = obs.obsLayer;
+          updateObsAttachUi(obs.obsLayer);
+        }
+      } catch (_) {}
+    });
+    es.addEventListener("messages", () => {
+      if (typeof window.__msgLoad === "function") {
+        window.__msgLoad();
+      }
     });
     es.onerror = () => { es.close(); setTimeout(connectSse, 2500); };
   }
 
   function persistState(immediate) {
-    appState.revision = (appState.revision || 0) + 1;
+    // Nunca mutar appState.revision localmente: la revisión del servidor C++ es la única fuente autoritativa
     if (!serverOnline) {
+      appState.revision = (appState.revision || 0) + 1;
       try { localStorage.setItem("jvera_overlays_demo_state", JSON.stringify(appState)); } catch (_) {}
       return;
     }
     const pushNow = () => {
+      saveDebounce = null;
       const payload = Object.assign({}, appState);
       delete payload.assets;
       delete payload.biblesInfo;
+      delete payload.updateInfo;
+      delete payload.serverNowMs;
+      delete payload.obsStreaming;
+      inFlightSaves++;
       apiFetch("/api/state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      }).catch(() => {});
+      }).then(r => r.ok ? r.json() : null).then(j => {
+        if (j && typeof j.revision === "number" && appState) {
+          appState.revision = j.revision;
+        }
+      }).catch(() => {}).finally(() => {
+        inFlightSaves = Math.max(0, inFlightSaves - 1);
+      });
     };
     if (saveDebounce) clearTimeout(saveDebounce);
     if (immediate) pushNow();
@@ -366,6 +583,7 @@
     if (viewMode === "worship") {
       window.switchBottomTab("bible");
     }
+    saveUiPrefs();
     setTimeout(rescaleStageNow, 40);
   };
 
@@ -373,6 +591,7 @@
     compactStage = !compactStage;
     document.body.classList.toggle("stage-compact", compactStage);
     document.getElementById("btnCompactStage").classList.toggle("active", compactStage);
+    saveUiPrefs();
     setTimeout(rescaleStageNow, 40);
   };
 
@@ -505,9 +724,12 @@
 
   window.toggleExclusiveChannel = function () {
     if (!appState) return;
-    appState.settings.exclusiveByService = !appState.settings.exclusiveByService;
+    const next = !appState.settings.exclusiveByService;
+    appState.settings.exclusiveByService = next;
+    appState.settings.exclusiveCrossService = next;
     persistState(true);
     updateTopControls();
+    showToast(next ? "⇄ Exclusividad por capa activa (evita choques LT / Biblia)" : "⇄ Modo libre: múltiples capas simultáneas", "info");
   };
 
   window.toggleBibleInstantAir = function () {
@@ -530,6 +752,7 @@
     renderRundown();
     renderStage();
     updateTopControls();
+    showToast("✓ Cambios publicados EN AIRE");
   };
 
   window.discardSelectedDraft = function () {
@@ -537,6 +760,7 @@
     if (!live) return;
     draftItems.delete(live.id);
     renderAll();
+    showToast("Borrador descartado", "info");
   };
 
   function afterMutateSelected(immediate, rerenderInsp) {
@@ -610,26 +834,26 @@
       const sel = it.id === selectedId;
       const hasDraft = draftItems.has(it.id);
       const isCustomTpl = tpl && !tpl.builtIn;
-      return `<div class="rd-item ${sel ? "selected" : ""} ${it.visible ? "is-live" : ""} ${hasDraft ? "has-draft" : ""}" style="border-left-color:${svc.color};" onclick="window.__jveraSelect('${it.id}')" ondblclick="window.__jveraToggle('${it.id}')" title="1 clic: seleccionar • Doble clic: EN AIRE / Quitar">
+      return `<div class="rd-item ${sel ? "selected" : ""} ${it.visible ? "is-live" : ""} ${hasDraft ? "has-draft" : ""}" data-rd-id="${esc(it.id)}" style="border-left-color:${svc.color};" onclick="window.__jveraSelect('${escJsAttr(it.id)}')" ondblclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="1 clic: seleccionar • Doble clic: EN AIRE / Quitar">
         <div class="rd-top">
           ${idx < 9 ? `<span class="rd-key">${idx + 1}</span>` : ""}
           <span>${svc.icon}</span>
           <span class="rd-name">${esc(disp.name)}</span>
-          ${disp.locked ? `<span title="Diseno bloqueado contra ediciones accidentales" style="font-size:11px;">🔒</span>` : ""}
+          ${disp.locked ? `<span title="Diseño bloqueado contra ediciones accidentales" style="font-size:11px;">🔒</span>` : ""}
         </div>
         <div class="rd-sub">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${isCustomTpl ? "⭐ " : ""}${tpl ? esc(tpl.name) : disp.templateId}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${isCustomTpl ? "⭐ " : ""}${tpl ? esc(tpl.name) : esc(disp.templateId)}</span>
           <span>${hasDraft ? "✏️ Borrador" : (it.visible ? "● EN AIRE" : "Oculto")}</span>
         </div>
         <div class="rd-actions" onclick="event.stopPropagation()">
-          <button class="btn live-btn ${it.visible ? "btn-red" : "btn-green"}" onclick="window.__jveraToggle('${it.id}')">
+          <button class="btn live-btn ${it.visible ? "btn-red" : "btn-green"}" onclick="window.__jveraToggle('${escJsAttr(it.id)}')">
             ${it.visible ? "■ Quitar" : "▶ EN AIRE"}
           </button>
-          <button class="btn btn-sm ${disp.locked ? "btn-amber" : ""}" title="${disp.locked ? "Desbloquear diseno" : "Bloquear diseno contra cambios accidentales"}" onclick="window.__jveraToggleLock('${it.id}')">${disp.locked ? "🔒" : "🔓"}</button>
-          <button class="btn btn-sm" title="Subir" onclick="window.__jveraMove('${it.id}',-1)">↑</button>
-          <button class="btn btn-sm" title="Bajar" onclick="window.__jveraMove('${it.id}',1)">↓</button>
-          <button class="btn btn-sm" title="Duplicar" onclick="window.__jveraDup('${it.id}')">⧉</button>
-          <button class="btn btn-sm" style="color:#fca5a5;" title="Eliminar" onclick="window.__jveraDel('${it.id}')">✕</button>
+          <button class="btn btn-sm ${disp.locked ? "btn-amber" : ""}" title="${disp.locked ? "Desbloquear diseño" : "Bloquear diseño contra cambios accidentales"}" onclick="window.__jveraToggleLock('${escJsAttr(it.id)}')">${disp.locked ? "🔒" : "🔓"}</button>
+          <button class="btn btn-sm" title="Subir" onclick="window.__jveraMove('${escJsAttr(it.id)}',-1)">↑</button>
+          <button class="btn btn-sm" title="Bajar" onclick="window.__jveraMove('${escJsAttr(it.id)}',1)">↓</button>
+          <button class="btn btn-sm" title="Duplicar" onclick="window.__jveraDup('${escJsAttr(it.id)}')">⧉</button>
+          <button class="btn btn-sm" style="color:#fca5a5;" title="Eliminar" onclick="window.__jveraDel('${escJsAttr(it.id)}')">✕</button>
         </div>
       </div>`;
     }).join("");
@@ -637,15 +861,33 @@
 
   window.__jveraSelect = function (id) {
     const prev = selectedLiveItem();
+    const wasSameId = (selectedId === id);
     selectedId = id;
     const next = selectedLiveItem();
-    if (!prev || !next || prev.service !== next.service) {
+    const serviceChanged = !prev || !next || prev.service !== next.service;
+    if (serviceChanged) {
       galleryTagFilter = "Todos";
     }
     if (next && next.service === "scripture" && viewMode === "worship") {
       switchBottomTab("bible");
     }
-    renderAll();
+    // Actualizar .selected sin destruir el DOM de la escaleta para que ondblclick siempre dispare
+    document.querySelectorAll("#rundownList .rd-item").forEach(el => {
+      el.classList.toggle("selected", el.getAttribute("data-rd-id") === id);
+    });
+    if (!wasSameId) {
+      renderStage();
+      if (bottomTab === "bible") {
+        ensureActiveBibleLoaded().then(() => renderBiblePanels());
+      } else if (serviceChanged) {
+        renderGallery();
+      } else {
+        syncActiveTemplateCard();
+      }
+      renderInspector();
+      updateTopControls();
+      updateDockInfo();
+    }
   };
 
   window.__jveraToggleLock = function (id) {
@@ -661,13 +903,19 @@
   };
 
   function applyLocalExclusiveChannel(justActivatedId) {
-    if (!appState.settings || !appState.settings.exclusiveByService) return;
+    const s = (appState && appState.settings) || {};
+    const exclSame = s.exclusiveByService !== false;
+    const exclCross = s.exclusiveCrossService !== false;
+    if (!exclSame && !exclCross) return;
     const target = appState.items.find(x => x.id === justActivatedId);
     if (!target) return;
     const excl = ["lower_third", "scripture", "ticker", "countdown"];
-    if (!excl.includes(target.service)) return;
+    const isFocusLayer = (svc) => (svc === "lower_third" || svc === "scripture");
     for (const it of appState.items) {
-      if (it.id !== justActivatedId && it.service === target.service && it.visible) {
+      if (it.id === justActivatedId || !it.visible) continue;
+      const sameConflict = exclSame && excl.includes(target.service) && it.service === target.service;
+      const crossConflict = exclCross && isFocusLayer(target.service) && isFocusLayer(it.service);
+      if (sameConflict || crossConflict) {
         it.visible = false;
         draftItems.delete(it.id);
       }
@@ -720,10 +968,11 @@
     renderAll();
   };
 
-  window.__jveraDel = function (id) {
+  window.__jveraDel = async function (id) {
     const it = appState.items.find(x => x.id === id);
-    if (it && it.locked && !confirm(`"${it.name}" tiene el diseno bloqueado (🔒). ¿Seguro que deseas eliminarlo?`)) {
-      return;
+    if (it && it.locked) {
+      const ok = await openConfirmDialog("Eliminar overlay bloqueado", `"${it.name}" tiene el diseño bloqueado (🔒).\n¿Seguro que deseas eliminarlo?`, "Eliminar");
+      if (!ok) return;
     }
     pushUndoSnapshot(true);
     draftItems.delete(id);
@@ -777,8 +1026,43 @@
     btn.className = live.visible ? "btn btn-sm btn-red" : "btn btn-sm btn-green";
     btn.textContent = live.visible ? "■ QUITAR DEL AIRE" : "▶ PONER EN AIRE";
     cdBar.classList.toggle("show", disp.service === "countdown");
+    updateCountdownBarReadout();
+    updateBibleAirBarState();
     updateConnectModal();
     refreshUpdatePill();
+  }
+
+  function updateCountdownBarReadout() {
+    const disp = getDisplayItem(selectedLiveItem());
+    const readout = document.getElementById("cdLiveReadout");
+    const btnStart = document.getElementById("btnCdStart");
+    const btnPause = document.getElementById("btnCdPause");
+    if (!disp || disp.service !== "countdown" || !readout) return;
+    const rem = RND.computeRemainingSec(disp.content);
+    const isTarget = disp.content && disp.content.countdownMode === "targetTime";
+    const running = isTarget ? (rem > 0) : Boolean(disp.content && disp.content.running && rem > 0);
+    const fmt = RND.formatMMSS(rem);
+    readout.textContent = isTarget ? `⏰ ${fmt}` : (rem <= 0 ? "00:00" : fmt);
+    readout.classList.toggle("is-running", running);
+    if (btnStart) btnStart.classList.toggle("active", running && !isTarget);
+    if (btnPause) btnPause.classList.toggle("active", !running && !isTarget && rem < Number(disp.content.durationSec || 300));
+  }
+
+  function updateBibleAirBarState() {
+    const clearBtn = document.getElementById("btnBibleClearAir");
+    const pageBox = document.getElementById("biblePageControls");
+    const pageLbl = document.getElementById("biblePageLbl");
+    const scItem = (appState && appState.items || []).find(it => it.service === "scripture" && it.visible)
+                || (appState && appState.items || []).find(it => it.service === "scripture");
+    const anyScLive = Boolean((appState && appState.items || []).some(it => it.service === "scripture" && it.visible));
+    if (clearBtn) clearBtn.style.display = anyScLive ? "" : "none";
+    if (pageBox && pageLbl && scItem) {
+      const disp = RND.resolveVerseDisplay(getDisplayItem(scItem).content);
+      pageBox.style.display = disp.totalPages > 1 ? "inline-flex" : "none";
+      pageLbl.textContent = `${disp.pageIndex + 1}/${disp.totalPages}`;
+    } else if (pageBox) {
+      pageBox.style.display = "none";
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -802,7 +1086,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "0.2.2", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.0", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -829,7 +1113,7 @@
       document.getElementById("updGithubLink").href = u.releasePageUrl || "https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases";
       card.style.display = "flex";
     } else {
-      badge.textContent = `✓ Al dia (v${u.currentVersion || "0.2.2"})`;
+      badge.textContent = `✓ Al dia (v${u.currentVersion || "1.0.0"})`;
       badge.style.background = "#143b28";
       badge.style.color = "#4ade80";
       msg.textContent = serverOnline
@@ -894,16 +1178,24 @@
     rescaleStageNow();
   }
 
-  window.setPreviewBg = function (cls) { document.getElementById("stageFrame").className = "stage-frame " + cls; };
+  window.setPreviewBg = function (cls) { document.getElementById("stageFrame").className = "stage-frame " + cls; saveUiPrefs(); };
   window.toggleGuides = function () {
     showGuides = !showGuides;
     document.getElementById("stageGuides").classList.toggle("show", showGuides);
     document.getElementById("btnGuides").classList.toggle("active", showGuides);
+    saveUiPrefs();
   };
   window.toggleMobileGuide = function () {
     showMobileGuides = !showMobileGuides;
     document.getElementById("mobileGuides").classList.toggle("show", showMobileGuides);
     document.getElementById("btnMobileGuide").classList.toggle("active", showMobileGuides);
+    saveUiPrefs();
+  };
+  window.toggleVerticalGuide = function () {
+    showVerticalGuides = !showVerticalGuides;
+    document.getElementById("verticalGuides").classList.toggle("show", showVerticalGuides);
+    document.getElementById("btnVerticalGuide").classList.toggle("active", showVerticalGuides);
+    saveUiPrefs();
   };
   window.togglePreviewSelected = function () {
     previewSelectedOnStage = !previewSelectedOnStage;
@@ -941,12 +1233,15 @@
       if (!entry) {
         const slot = document.createElement("div");
         slot.setAttribute("data-jv-id", live.id);
+        const badge = document.createElement("div");
+        badge.className = "jv-slot-badge";
         const animWrap = document.createElement("div");
         animWrap.className = "jv-anim-wrap is-on";
+        slot.appendChild(badge);
         slot.appendChild(animWrap);
         attachDragHandler(slot, live.id);
         root.appendChild(slot);
-        entry = { slot, animWrap, lastRenderKey: "" };
+        entry = { slot, badge, animWrap, lastRenderKey: "" };
         studioSlots.set(live.id, entry);
       }
 
@@ -956,6 +1251,20 @@
         (isSel ? " studio-selected" : "") +
         (isDrf ? " studio-draft" : "") +
         (disp.locked ? " studio-locked" : "");
+      if (entry.badge) {
+        const lockTxt = disp.locked ? " 🔒" : "";
+        if (isDrf) {
+          entry.badge.className = "jv-slot-badge is-draft";
+          entry.badge.textContent = "✏️ BORRADOR" + lockTxt;
+        } else if (live.visible) {
+          entry.badge.className = "jv-slot-badge is-live";
+          entry.badge.textContent = "● EN AIRE" + lockTxt;
+        } else {
+          entry.badge.className = "jv-slot-badge is-preview";
+          entry.badge.textContent = "👁 SOLO PREVIO" + lockTxt;
+        }
+        entry.badge.style.display = (isSel || live.visible) ? "" : "none";
+      }
       RND.applySlotTransform(entry.slot, disp);
       entry.animWrap.style.setProperty("--jv-dur", ((disp.animation && disp.animation.durationMs) || 520) + "ms");
 
@@ -1039,23 +1348,34 @@
     if (!live || live.service !== "countdown") return;
     const c = live.content;
     const rem = RND.computeRemainingSec(c);
+    const nowSynced = RND.syncedNowMs();
     if (action === "start") {
       const startFrom = rem > 0 ? rem : (c.durationSec || 300);
-      c.running = true; c.targetEpochMs = Date.now() + startFrom * 1000; c.pausedRemainingSec = startFrom;
+      c.countdownMode = "duration";
+      c.running = true; c.targetEpochMs = nowSynced + startFrom * 1000; c.pausedRemainingSec = startFrom;
     } else if (action === "pause") {
-      c.pausedRemainingSec = rem; c.running = false; c.targetEpochMs = 0;
+      c.running = false; c.targetEpochMs = 0; c.pausedRemainingSec = rem;
     } else if (action === "reset") {
       c.running = false; c.targetEpochMs = 0; c.pausedRemainingSec = Number(c.durationSec || 300);
     } else if (action === "plus60" || action === "minus60") {
       const next = Math.max(0, rem + (action === "plus60" ? 60 : -60));
       c.pausedRemainingSec = next;
-      if (c.running) c.targetEpochMs = Date.now() + next * 1000;
+      if (c.running) c.targetEpochMs = nowSynced + next * 1000;
     }
     if (draftItems.has(live.id)) {
-      Object.assign(draftItems.get(live.id).content, { running: c.running, targetEpochMs: c.targetEpochMs, pausedRemainingSec: c.pausedRemainingSec });
+      Object.assign(draftItems.get(live.id).content, {
+        countdownMode: c.countdownMode, running: c.running,
+        targetEpochMs: c.targetEpochMs, pausedRemainingSec: c.pausedRemainingSec
+      });
     }
-    persistState(true);
+    if (serverOnline) {
+      // Reloj autoritativo en C++ (cero desfase entre tablet Wi-Fi y PC de OBS)
+      apiFetch(`/api/countdown/${encodeURIComponent(live.id)}/${encodeURIComponent(action)}`, { method: "POST" }).catch(() => persistState(true));
+    } else {
+      persistState(true);
+    }
     renderStage();
+    updateCountdownBarReadout();
   };
 
   // --------------------------------------------------------------------------
@@ -1134,7 +1454,8 @@
       liveItem.content.reference = hit.reference;
       liveItem.content.version = hit.version || "RV1909";
       liveItem.content.verse = hit.text;
-      liveItem.name = `Versiculo — ${hit.reference}`;
+      liveItem.content.pageIndex = 0;
+      liveItem.name = `Versículo — ${hit.reference}`;
       liveItem.visible = true;
       applyLocalExclusiveChannel(liveItem.id);
       pushBibleRecent(hit);
@@ -1149,11 +1470,55 @@
       target.content.reference = hit.reference;
       target.content.version = hit.version || "RV1909";
       target.content.verse = hit.text;
-      target.name = `Versiculo — ${hit.reference}`;
+      target.content.pageIndex = 0;
+      target.name = `Versículo — ${hit.reference}`;
       afterMutateSelected(true, true);
+      updateBibleAirBarState();
       renderBibleVersesPanel();
     }
   }
+
+  window.hideScriptureAir = function () {
+    if (!appState || !appState.items) return;
+    let changed = false;
+    for (const it of appState.items) {
+      if (it.service === "scripture" && it.visible) {
+        it.visible = false;
+        draftItems.delete(it.id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      pushUndoSnapshot(true);
+      persistState(true);
+      renderRundown();
+      renderStage();
+      updateTopControls();
+      renderBibleVersesPanel();
+      showToast("■ Versículo retirado del aire", "info");
+    }
+  };
+
+  window.stepBiblePage = function (delta) {
+    const liveItem = ensureScriptureOverlayItem();
+    const target = (appState.settings.bibleInstantAir !== false && liveItem.visible) ? liveItem : getEditableSelectedItem();
+    if (!target) return;
+    const disp = RND.resolveVerseDisplay(target.content);
+    if (disp.totalPages <= 1) return;
+    const nextIdx = Math.max(0, Math.min(disp.totalPages - 1, disp.pageIndex + delta));
+    if (nextIdx === disp.pageIndex) return;
+    target.content.pageIndex = nextIdx;
+    if (target === liveItem) {
+      draftItems.delete(liveItem.id);
+      persistState(true);
+      renderStage();
+      renderInspector();
+      updateTopControls();
+    } else {
+      afterMutateSelected(true, true);
+      updateBibleAirBarState();
+    }
+  };
 
   window.onBibleSourceChanged = async function (newId) {
     activeBibleId = newId;
@@ -1235,10 +1600,12 @@
 
     if (bibleRightView === "queue") {
       if (!bibQueue.length) {
-        el.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Tu Cola de Predica esta vacia.<br>Selecciona cualquier versiculo y pulsa <strong>📌 +Cola</strong> para preparar los pasajes del culto.</div>`;
+        el.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Tu Cola de Prédica está vacía.<br>Selecciona cualquier versículo y pulsa <strong>📌 +Cola</strong> para preparar los pasajes del culto (se sincroniza automáticamente con tablets Wi-Fi).</div>`;
         return;
       }
-      el.innerHTML = bibQueue.map((h, i) => {
+      el.innerHTML = `<div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
+        <button class="btn btn-sm" style="color:#fca5a5;" onclick="window.__bibClearQueue()">🗑 Limpiar cola</button>
+      </div>` + bibQueue.map((h, i) => {
         const isAir = liveRef === h.reference;
         return `<div class="bib-vrow ${isAir ? "is-air" : ""}" onclick="window.__bibSelectFromList('queue',${i},false)" ondblclick="window.__bibSelectFromList('queue',${i},true)">
           <span class="bib-vnum">${i + 1}</span>
@@ -1246,7 +1613,11 @@
             <div class="bib-vref"><span>${esc(h.reference)} (${esc(h.version)})</span>${isAir ? `<span class="bib-air-pill">● EN AIRE</span>` : ""}</div>
             <div class="bib-vtxt">${esc(h.text)}</div>
           </div>
-          <button class="btn btn-sm" style="color:#fca5a5;" onclick="event.stopPropagation();window.__bibRemoveQueue(${i})" title="Quitar de cola">✕</button>
+          <div style="display:flex;gap:3px;flex-shrink:0;" onclick="event.stopPropagation()">
+            <button class="btn btn-sm" onclick="window.__bibMoveQueue(${i},-1)" title="Subir">↑</button>
+            <button class="btn btn-sm" onclick="window.__bibMoveQueue(${i},1)" title="Bajar">↓</button>
+            <button class="btn btn-sm" style="color:#fca5a5;" onclick="window.__bibRemoveQueue(${i})" title="Quitar de cola">✕</button>
+          </div>
         </div>`;
       }).join("");
       return;
@@ -1350,12 +1721,22 @@
 
     const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
     if (hit) {
-      // 1 clic: previsualizar sin interrumpir OBS (a menos que el overlay este oculto y solo actualicemos borrador)
+      // Actualizar clases .selected sin destruir los nodos para que ondblclick siempre funcione
+      const selSet = new Set(bibSelectedVerses);
+      document.querySelectorAll("#bibleVersesList [data-vnum]").forEach(row => {
+        row.classList.toggle("selected", selSet.has(Number(row.getAttribute("data-vnum"))));
+      });
+      // 1 clic: previsualizar sin interrumpir OBS (si el overlay esta oculto, actualiza el borrador/vista previa)
       const liveItem = ensureScriptureOverlayItem();
       if (!liveItem.visible) {
-        applyBiblePassage(hit, false);
-      } else {
-        renderBibleVersesPanel();
+        const target = getEditableSelectedItem();
+        if (target) {
+          target.content.reference = hit.reference;
+          target.content.version = hit.version || "RV1909";
+          target.content.verse = hit.text;
+          target.name = `Versículo — ${hit.reference}`;
+          afterMutateSelected(false, true);
+        }
       }
     }
   };
@@ -1388,8 +1769,29 @@
     applyBiblePassage(h, instant);
   };
 
+  window.__bibMoveQueue = function (idx, delta) {
+    const next = idx + delta;
+    if (idx < 0 || next < 0 || next >= bibQueue.length) return;
+    const [el] = bibQueue.splice(idx, 1);
+    bibQueue.splice(next, 0, el);
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+    saveLocalBibleHelpers();
+    renderBibleVersesPanel();
+  };
+
+  window.__bibClearQueue = async function () {
+    const ok = await openConfirmDialog("Limpiar Cola de Prédica", "¿Deseas vaciar todos los pasajes de la Cola de Prédica?", "Vaciar cola");
+    if (!ok) return;
+    bibQueue = [];
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+    saveLocalBibleHelpers();
+    renderBibleVersesPanel();
+    showToast("Cola de Prédica vaciada", "info");
+  };
+
   window.__bibRemoveQueue = function (idx) {
     bibQueue.splice(idx, 1);
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
     saveLocalBibleHelpers();
     renderBibleVersesPanel();
   };
@@ -1400,7 +1802,11 @@
     if (!hit) return;
     if (!bibQueue.some(x => x.reference === hit.reference)) {
       bibQueue.push(hit);
+      if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
       saveLocalBibleHelpers();
+      showToast(`📌 ${hit.reference} agregado a Cola de Prédica`);
+    } else {
+      showToast(`${hit.reference} ya está en tu Cola`, "info");
     }
     renderBibleVersesPanel();
   };
@@ -1538,9 +1944,9 @@
           </div>
         </div>
         <div style="display:flex;gap:5px;">
-          ${!isDef ? `<button class="btn btn-sm btn-blue" onclick="window.__setDefaultBible('${esc(b.id)}')">★ Por defecto</button>` : ""}
-          ${!b.builtIn ? `<button class="btn btn-sm" onclick="window.__renameBible('${esc(b.id)}')">✎</button>` : ""}
-          ${!b.builtIn ? `<button class="btn btn-sm" style="color:#fca5a5;" onclick="window.__deleteBible('${esc(b.id)}')">🗑</button>` : ""}
+          ${!isDef ? `<button class="btn btn-sm btn-blue" onclick="window.__setDefaultBible('${escJsAttr(b.id)}')">★ Por defecto</button>` : ""}
+          ${!b.builtIn ? `<button class="btn btn-sm" onclick="window.__renameBible('${escJsAttr(b.id)}')">✎</button>` : ""}
+          ${!b.builtIn ? `<button class="btn btn-sm" style="color:#fca5a5;" onclick="window.__deleteBible('${escJsAttr(b.id)}')">🗑</button>` : ""}
         </div>
       </div>`;
     }).join("");
@@ -1556,7 +1962,7 @@
             <div><strong style="color:#60a5fa;">${esc(c.version)}</strong> — <strong>${esc(c.title)}</strong></div>
             <div style="font-size:10.5px;color:#94a3b8;">Licencia abierta: ${esc(c.license)}</div>
           </div>
-          <button id="catbtn-${esc(c.id)}" class="btn btn-sm ${already ? "" : "btn-green"}" ${already ? "disabled" : ""} onclick="window.__installCatalogBible('${esc(c.id)}')">
+          <button id="catbtn-${esc(c.id)}" class="btn btn-sm ${already ? "" : "btn-green"}" ${already ? "disabled" : ""} onclick="window.__installCatalogBible('${escJsAttr(c.id)}')">
             ${already ? "✔ Instalada" : "⬇ Instalar offline"}
           </button>
         </div>`;
@@ -1587,7 +1993,7 @@
         pendingBibleImport = null;
         document.getElementById("bibleImportConfirmBox").style.display = "none";
         if (msg) msg.textContent = "";
-        alert("No se pudo leer la Biblia:\n\n" + (err && err.message ? err.message : "Formato no compatible."));
+        showToast("Error leyendo Biblia: " + (err && err.message ? err.message : "Formato no compatible"), "warn");
       }
     };
     reader.readAsText(file, "UTF-8");
@@ -1619,7 +2025,7 @@
       });
       if (!resp.ok) {
         const e = await resp.json().catch(() => ({}));
-        alert("Error al guardar la Biblia: " + (e.error || resp.status));
+        showToast("Error al guardar Biblia: " + (e.error || resp.status), "warn");
         return;
       }
       const j = await resp.json();
@@ -1679,7 +2085,7 @@
       renderBibleManagerModal();
     } catch (err) {
       if (btn) { btn.disabled = false; btn.textContent = "⬇ Reintentar"; }
-      alert("No se pudo instalar " + catItem.version + ":\n" + (err && err.message ? err.message : "Error de red."));
+      showToast("No se pudo instalar " + catItem.version + ": " + (err && err.message ? err.message : "Error de red"), "warn");
     }
   };
 
@@ -1705,9 +2111,9 @@
   window.__renameBible = async function (id) {
     const meta = getBibleMetaById(id);
     if (!meta || meta.builtIn) return;
-    const newVer = prompt("Nueva sigla corta (ej. RVR1960, NVI):", meta.version);
+    const newVer = await openPromptDialog("Renombrar sigla de Biblia", "Sigla corta que aparece en la cita (ej. RVR1960, NVI):", meta.version, "Siguiente");
     if (!newVer || !newVer.trim()) return;
-    const newTitle = prompt("Nuevo nombre completo:", meta.title) || meta.title;
+    const newTitle = (await openPromptDialog("Nombre completo de la Biblia", "Nombre descriptivo:", meta.title, "Guardar")) || meta.title;
     const r = await apiFetch("/api/bibles/meta", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1719,13 +2125,15 @@
       BIB.clearCacheForUrl(meta.url);
       syncBibleSelectorOptions();
       renderBibleManagerModal();
+      showToast("✓ Biblia renombrada");
     }
   };
 
   window.__deleteBible = async function (id) {
     const meta = getBibleMetaById(id);
     if (!meta || meta.builtIn) return;
-    if (!confirm(`¿Desinstalar la Biblia "${meta.version} — ${meta.title}" de tu PC?`)) return;
+    const ok = await openConfirmDialog("Desinstalar Biblia", `¿Desinstalar la Biblia "${meta.version} — ${meta.title}" de tu PC?`, "Desinstalar");
+    if (!ok) return;
     const r = await apiFetch("/api/bibles/" + encodeURIComponent(id), { method: "DELETE" });
     if (r.ok) {
       const j = await r.json();
@@ -1734,6 +2142,7 @@
       if (activeBibleId === id) { activeBibleId = "rvr1909"; activeBibleData = null; }
       syncBibleSelectorOptions();
       renderBibleManagerModal();
+      showToast(`Biblia ${meta.version} desinstalada`, "info");
     }
   };
 
@@ -1763,7 +2172,7 @@
 
     const tags = ["Todos", ...Array.from(new Set([...customList.map(t => t.tag), ...officialList.map(t => t.tag)].filter(Boolean)))];
     document.getElementById("galleryFilterPills").innerHTML = tags.map(t =>
-      `<button class="g-pill ${t === galleryTagFilter ? "active" : ""}" onclick="window.__jveraSetTag('${esc(t)}')">${esc(t)}</button>`
+      `<button class="g-pill ${t === galleryTagFilter ? "active" : ""}" onclick="window.__jveraSetTag('${escJsAttr(t)}')">${esc(t)}</button>`
     ).join("");
 
     const q = (document.getElementById("tplSearch").value || "").trim().toLowerCase();
@@ -1775,8 +2184,31 @@
 
     const filteredCustom = customList.filter(matchFilter);
     const filteredOfficial = officialList.filter(matchFilter);
-    const sampleMaxW = service === "ticker" ? 1180 : (service === "scripture" ? 1060 : (service === "countdown" ? 760 : (service === "bug" ? 390 : 660)));
-    const thumbScale = service === "ticker" ? 0.145 : (service === "scripture" ? 0.155 : (service === "countdown" ? 0.21 : (service === "bug" ? 0.42 : 0.24)));
+
+    const sampleWidthForTemplate = (svc, variant) => {
+      if (svc === "ticker") return 1240;
+      if (svc === "scripture") return (variant === "sc-side-ref" || variant === "sc-split-vertical") ? 1140 : 1040;
+      if (svc === "countdown") {
+        if (variant === "cd-broadcast-bar") return 1160;
+        if (variant === "cd-corner-pill") return 560;
+        if (variant === "cd-progress-ring") return 540;
+        if (variant === "cd-split-logo") return 860;
+        return 740;
+      }
+      if (svc === "bug") return 440;
+      if (svc === "giving") {
+        if (variant === "gv-banner-bottom") return 1060;
+        if (variant === "gv-handle-bar") return 960;
+        if (variant === "gv-compact-qr" || variant === "gv-vertical-side") return 440;
+        return 680;
+      }
+      return 720;
+    };
+
+    const fallbackScaleForService = (svc) => (
+      svc === "ticker" ? 0.14 : (svc === "scripture" ? 0.155 : (svc === "countdown" ? 0.18 : (svc === "bug" ? 0.38 : 0.22)))
+    );
+
     const sampleContent = (service === "scripture")
       ? Object.assign({}, (it ? it.content : CAT.defaultContentForService(service)), {
           verse: (it && it.content && it.content.verse && it.content.verse.length <= 135)
@@ -1787,6 +2219,8 @@
 
     const renderCard = (t, isCustom, displayIdx) => {
       const isCur = it && it.templateId === t.id;
+      const sampleMaxW = sampleWidthForTemplate(service, t.variant);
+      const initScale = fallbackScaleForService(service);
       const sampleItem = {
         service,
         templateId: t.id,
@@ -1802,15 +2236,15 @@
       };
       const miniHtml = RND.renderInnerCardHtml(sampleItem, appState.brand, 0, appState.userTemplates);
       const num = String(displayIdx).padStart(2, "0");
-      return `<div class="tpl-card ${isCustom ? "is-custom" : ""} ${isCur ? "active" : ""}" onclick="window.__jveraApplyTemplate('${esc(t.id)}',false)" ondblclick="window.__jveraApplyTemplate('${esc(t.id)}',true)" title="1 clic: aplicar en lienzo • Doble clic: aplicar y EN AIRE al instante">
+      return `<div class="tpl-card ${isCustom ? "is-custom" : ""} ${isCur ? "active" : ""}" data-tpl-id="${esc(t.id)}" onclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',false)" ondblclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',true)" title="1 clic: aplicar en lienzo • Doble clic: aplicar y EN AIRE al instante">
         <span class="tpl-badge-corner">${isCustom ? "⭐ PROPIA" : "🛡 OFICIAL"}</span>
         ${isCustom ? `<div class="tpl-custom-tools" onclick="event.stopPropagation()">
-          <button class="tpl-mini-btn" title="Actualizar esta plantilla con el diseno actual" onclick="window.__updateCustomTpl('${esc(t.id)}')">⟳</button>
-          <button class="tpl-mini-btn" title="Renombrar" onclick="window.__renameCustomTpl('${esc(t.id)}')">✎</button>
-          <button class="tpl-mini-btn del" title="Eliminar plantilla propia" onclick="window.__deleteCustomTpl('${esc(t.id)}')">✕</button>
+          <button class="tpl-mini-btn" title="Actualizar esta plantilla con el diseño actual" onclick="window.__updateCustomTpl('${escJsAttr(t.id)}')">⟳</button>
+          <button class="tpl-mini-btn" title="Renombrar" onclick="window.__renameCustomTpl('${escJsAttr(t.id)}')">✎</button>
+          <button class="tpl-mini-btn del" title="Eliminar plantilla propia" onclick="window.__deleteCustomTpl('${escJsAttr(t.id)}')">✕</button>
         </div>` : ""}
         <div class="tpl-thumb">
-          <div class="tpl-thumb-scale" style="transform:scale(${thumbScale});">${miniHtml}</div>
+          <div class="tpl-thumb-scale" style="transform:scale(${initScale});">${miniHtml}</div>
         </div>
         <div class="tpl-meta">
           <span class="tpl-name">${num}. ${esc(t.name)}</span>
@@ -1831,7 +2265,7 @@
         ${filteredCustom.length
           ? `<div class="tpl-cards-grid" style="margin-top:8px;">${filteredCustom.map((t, i) => renderCard(t, true, i + 1)).join("")}</div>`
           : `<div style="padding:14px;color:#94a3b8;font-size:11.5px;background:#141824;border:1px dashed #475569;border-radius:9px;margin-top:8px;">
-              Aun no has creado plantillas propias para este servicio. Personaliza colores, fuente o posicion y pulsa <strong>⭐ Guardar como Mi Plantilla</strong> para crear la primera sin tocar las 30 oficiales.
+              Aún no has creado plantillas propias para este servicio. Personaliza colores, fuente o posición y pulsa <strong>⭐ Guardar como Mi Plantilla</strong> para crear la primera sin tocar las 30 oficiales.
             </div>`}
       </div>`;
     }
@@ -1847,8 +2281,35 @@
     }
 
     grid.innerHTML = sectionsHtml;
+    requestAnimationFrame(fitGalleryThumbs);
     updateDockInfo();
   };
+
+  // Escalado matematico exacto por tarjeta: garantiza 0% recortes horizontales o verticales en las 180 miniaturas
+  function fitGalleryThumbs() {
+    const thumbs = document.querySelectorAll("#galleryGrid .tpl-thumb");
+    thumbs.forEach(thumb => {
+      const scaler = thumb.querySelector(".tpl-thumb-scale");
+      const card = scaler && scaler.firstElementChild;
+      if (!scaler || !card) return;
+      const availW = Math.max(80, thumb.clientWidth - 18);
+      const availH = Math.max(36, thumb.clientHeight - 28);
+      const natW = card.offsetWidth || 720;
+      const natH = card.offsetHeight || 160;
+      if (natW > 0 && natH > 0) {
+        const sc = Math.min(availW / natW, availH / natH, 0.52);
+        scaler.style.transform = `scale(${Math.max(0.08, sc).toFixed(4)})`;
+      }
+    });
+  }
+
+  function syncActiveTemplateCard() {
+    const it = getDisplayItem(selectedLiveItem());
+    const curId = it ? it.templateId : "";
+    document.querySelectorAll("#galleryGrid .tpl-card").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-tpl-id") === curId);
+    });
+  }
 
   window.__jveraSetTag = function (tag) { galleryTagFilter = tag; window.renderGallery(); };
 
@@ -1856,7 +2317,7 @@
     const liveItem = selectedLiveItem();
     if (!liveItem) return;
     if (liveItem.locked) {
-      alert("Este overlay tiene el diseno bloqueado (🔒). Desbloquealo en la escaleta o inspector para cambiar su plantilla.");
+      showToast("🔒 Overlay bloqueado — desbloquéalo para cambiar su plantilla", "warn");
       return;
     }
     const it = goLiveNow ? liveItem : getEditableSelectedItem();
@@ -1878,7 +2339,7 @@
     it.animation.in = t.animIn || it.animation.in;
     it.animation.out = t.animOut || it.animation.out;
 
-    // Restablecer posicion base limpia de la plantilla o centrado matematico exacto (evita quedar "chueco")
+    // Restablecer posición base limpia de la plantilla o centrado matemático exacto (evita quedar "chueco")
     const svcDef = CAT.defaultTransformForService(it.service);
     const targetPos = Object.assign({}, svcDef, t.pos || {});
     it.transform.maxWidth = targetPos.maxWidth;
@@ -1893,11 +2354,17 @@
       it.visible = true;
       applyLocalExclusiveChannel(it.id);
       persistState(true);
-      renderAll();
+      renderRundown();
+      renderStage();
+      renderInspector();
+      updateTopControls();
+      syncActiveTemplateCard();
       window.testSelectedAnim();
+      showToast(`● "${t.name}" EN AIRE`);
     } else {
+      // NO reconstruir #galleryGrid en el 1er clic para que ondblclick funcione siempre al 100%
       afterMutateSelected(true, true);
-      renderGallery();
+      syncActiveTemplateCard();
       window.testSelectedAnim();
     }
   };
@@ -1905,16 +2372,17 @@
   window.centerSelectedHorizontally = function () {
     const it = getEditableSelectedItem();
     if (!it) return;
-    if (it.locked) { alert("Desbloquea el diseno (🔒) para mover este overlay."); return; }
+    if (it.locked) { showToast("🔒 Desbloquea el diseño para mover este overlay", "warn"); return; }
     pushUndoSnapshot(true);
     it.transform.x = RND.computeCenteredX(it);
     afterMutateSelected(true, true);
+    showToast("⫯ Centrado horizontalmente en 1920px", "info");
   };
 
   window.resetSelectedToFactory = function () {
     const it = getEditableSelectedItem();
     if (!it) return;
-    if (it.locked) { alert("Desbloquea el diseno (🔒) antes de restaurar valores de fabrica."); return; }
+    if (it.locked) { showToast("🔒 Desbloquea el diseño antes de restaurar valores de fábrica", "warn"); return; }
     const curTpl = CAT.getTemplateById(it.templateId, it.service, appState.userTemplates);
     const baseId = (curTpl && curTpl.baseOfficialId) || (curTpl && curTpl.builtIn ? curTpl.id : null);
     const factory = CAT.getTemplateById(baseId, it.service);
@@ -1926,7 +2394,8 @@
     it.transform = fresh.transform;
     it.animation = fresh.animation;
     afterMutateSelected(true, true);
-    renderGallery();
+    syncActiveTemplateCard();
+    showToast(`↺ Restaurado a valores de fábrica (${factory.name})`, "info");
   };
 
   window.openSaveCustomTemplateModal = function () {
@@ -1973,13 +2442,14 @@
     setTemplateScope("custom");
     switchBottomTab("templates");
     renderRundown();
+    showToast(`⭐ Plantilla "${name}" guardada en Mis Plantillas`);
   };
 
   window.__updateCustomTpl = function (tplId) {
     const it = getDisplayItem(selectedLiveItem());
     const tpl = (appState.userTemplates || []).find(t => t.id === tplId);
     if (!it || !tpl) return;
-    if (it.service !== tpl.service) { alert("El overlay seleccionado es de otro servicio."); return; }
+    if (it.service !== tpl.service) { showToast("El overlay seleccionado es de otro servicio", "warn"); return; }
     pushUndoSnapshot(true);
     const curBase = CAT.getTemplateById(it.templateId, it.service, appState.userTemplates);
     tpl.variant = curBase ? curBase.variant : tpl.variant;
@@ -1990,29 +2460,33 @@
     tpl.animOut = it.animation.out;
     persistState(true);
     renderGallery();
+    showToast(`✓ Plantilla "${tpl.name}" actualizada`);
   };
 
-  window.__renameCustomTpl = function (tplId) {
+  window.__renameCustomTpl = async function (tplId) {
     const tpl = (appState.userTemplates || []).find(t => t.id === tplId);
     if (!tpl) return;
-    const next = prompt("Nuevo nombre para tu plantilla propia:", tpl.name);
+    const next = await openPromptDialog("Renombrar Mi Plantilla", "Nuevo nombre para tu plantilla propia:", tpl.name, "Renombrar");
     if (!next || !next.trim()) return;
     pushUndoSnapshot(true);
     tpl.name = next.trim();
     persistState(true);
     renderGallery();
     renderRundown();
+    showToast(`✓ Renombrada a "${tpl.name}"`);
   };
 
-  window.__deleteCustomTpl = function (tplId) {
+  window.__deleteCustomTpl = async function (tplId) {
     const tpl = (appState.userTemplates || []).find(t => t.id === tplId);
     if (!tpl) return;
-    if (!confirm(`¿Eliminar tu plantilla propia "${tpl.name}"? (Las 180 plantillas oficiales nunca se tocan).`)) return;
+    const ok = await openConfirmDialog("Eliminar plantilla propia", `¿Eliminar tu plantilla "${tpl.name}"?\n(Las 180 plantillas oficiales nunca se tocan).`, "Eliminar");
+    if (!ok) return;
     pushUndoSnapshot(true);
     appState.userTemplates = (appState.userTemplates || []).filter(t => t.id !== tplId);
     persistState(true);
     renderGallery();
     renderRundown();
+    showToast(`Plantilla "${tpl.name}" eliminada`, "info");
   };
 
   // --------------------------------------------------------------------------
@@ -2035,8 +2509,8 @@
   function lockBannerHtml(it) {
     if (!it.locked) return "";
     return `<div class="lock-banner">
-      <span>🔒 <strong>Diseno protegido</strong> (solo contenido y EN AIRE habilitados)</span>
-      <button class="btn btn-sm" onclick="window.__jveraToggleLock('${esc(it.id)}')">Desbloquear</button>
+      <span>🔒 <strong>Diseño protegido</strong> (solo contenido y EN AIRE habilitados)</span>
+      <button class="btn btn-sm" onclick="window.__jveraToggleLock('${escJsAttr(it.id)}')">Desbloquear</button>
     </div>`;
   }
 
@@ -2054,64 +2528,134 @@
     if (inspTab === "content") {
       let svcFields = "";
       if (it.service === "lower_third") {
+        const speakers = (appState && appState.speakerPresets) || [];
+        const spkHtml = speakers.map((sp, idx) => `
+          <span class="spk-chip" onclick="window.__applySpeakerPreset(${idx})" title="${esc(sp.subtitle || "")}">
+            <span>🎤 ${esc(sp.title)}</span>
+            <button class="spk-chip-del" onclick="event.stopPropagation();window.__delSpeakerPreset(${idx})" title="Quitar">✕</button>
+          </span>
+        `).join("");
+        const curHide = Number(an.autoHideSec || 0);
         svcFields = `
+          <div class="box-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:11px;color:#cbd5e1;">🎤 Directorio de Predicadores</strong>
+              <button class="btn btn-sm btn-blue" onclick="window.__saveCurrentSpeakerPreset()">+ Guardar actual</button>
+            </div>
+            <div class="speaker-chips">${spkHtml || `<span style="font-size:10.5px;color:#94a3b8;">Guarda predicadores frecuentes para cambiarlos en 1 clic.</span>`}</div>
+          </div>
+          <div class="field"><label>Auto-ocultar rápido (TV Broadcast)</label>
+            <div class="quick-pills">
+              ${[0, 8, 12, 20].map(sec => `<button class="btn btn-sm ${curHide === sec ? "active" : ""}" onclick="window.__uAnim('autoHideSec',${sec});renderInspector();">${sec === 0 ? "Fijo" : sec + "s"}</button>`).join("")}
+            </div>
+          </div>
           <div class="field"><label>Etiqueta superior (Kicker)</label><input type="text" value="${esc(c.kicker)}" oninput="window.__uContent('kicker',this.value)" /></div>
-          <div class="field"><label>Titulo principal (Predicador)</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
-          <div class="field"><label>Subtitulo (Cargo / Serie)</label><input type="text" value="${esc(c.subtitle)}" oninput="window.__uContent('subtitle',this.value)" /></div>
+          <div class="field"><label>Título principal (Predicador)</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
+          <div class="field"><label>Subtítulo (Cargo / Serie)</label><input type="text" value="${esc(c.subtitle)}" oninput="window.__uContent('subtitle',this.value)" /></div>
           ${assetPickerBlock("Imagen / Foto / Logo", "imageUrl", c.imageUrl)}
         `;
       } else if (it.service === "scripture") {
+        const vDisp = RND.resolveVerseDisplay(c);
         svcFields = `
-          <button class="btn btn-sm btn-amber" onclick="switchBottomTab('bible')">📖 Abrir Buscador Biblico Rapido (F7)</button>
+          <button class="btn btn-sm btn-amber" onclick="switchBottomTab('bible')">📖 Abrir Buscador Bíblico Rápido (F7)</button>
           <div class="row2">
-            <div class="field"><label>Cita biblica</label><input type="text" value="${esc(c.reference)}" oninput="window.__uContent('reference',this.value)" /></div>
-            <div class="field"><label>Version</label><input type="text" value="${esc(c.version)}" oninput="window.__uContent('version',this.value)" /></div>
+            <div class="field"><label>Cita bíblica</label><input type="text" value="${esc(c.reference)}" oninput="window.__uContent('reference',this.value)" /></div>
+            <div class="field"><label>Versión</label><input type="text" value="${esc(c.version)}" oninput="window.__uContent('version',this.value)" /></div>
           </div>
-          <div class="field"><label>Texto del versiculo (Auto-Fit activo en textos largos)</label><textarea style="min-height:115px;" oninput="window.__uContent('verse',this.value)">${esc(c.verse)}</textarea></div>
+          <label class="chk-line"><input type="checkbox" ${c.paginateLong ? "checked" : ""} onchange="window.__uContent('paginateLong',this.checked,true);window.__uContent('pageIndex',0,true);" /> Paginar versículos largos (legible en móvil ≥28px)</label>
+          ${vDisp.totalPages > 1 ? `<div class="box-card" style="flex-direction:row;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:700;color:#7dd3fc;">Página ${vDisp.pageIndex + 1} de ${vDisp.totalPages}</span>
+            <div style="display:flex;gap:5px;">
+              <button class="btn btn-sm" onclick="stepBiblePage(-1)">◀ Ant</button>
+              <button class="btn btn-sm btn-blue" onclick="stepBiblePage(1)">Sig ▶</button>
+            </div>
+          </div>` : ""}
+          <div class="field"><label>Texto del versículo (Auto-Fit activo en textos largos)</label><textarea style="min-height:115px;" oninput="window.__uContent('verse',this.value)">${esc(c.verse)}</textarea></div>
         `;
       } else if (it.service === "countdown") {
         const mins = Math.floor((c.durationSec || 300) / 60), secs = (c.durationSec || 300) % 60;
+        const isTarget = c.countdownMode === "targetTime";
+        const hideAfter = Number(c.autoHideAfterFinishSec || 0);
         svcFields = `
-          <div class="field"><label>Encabezado</label><input type="text" value="${esc(c.heading)}" oninput="window.__uContent('heading',this.value)" /></div>
-          <div class="field"><label>Subtitulo / Invitacion</label><input type="text" value="${esc(c.subheading)}" oninput="window.__uContent('subheading',this.value)" /></div>
-          <div class="field"><label>Mensaje al llegar a 00:00</label><input type="text" value="${esc(c.finishText)}" oninput="window.__uContent('finishText',this.value)" /></div>
-          <div class="row2">
-            <div class="field"><label>Minutos</label><input type="number" min="0" max="180" value="${mins}" onchange="window.__uCdDuration(this.value, ${secs})" /></div>
-            <div class="field"><label>Segundos</label><input type="number" min="0" max="59" value="${secs}" onchange="window.__uCdDuration(${mins}, this.value)" /></div>
+          <div class="field"><label>Modo de Cuenta Regresiva</label>
+            <select onchange="window.__uContent('countdownMode',this.value,true)">
+              <option value="duration" ${!isTarget ? "selected" : ""}>⏱️ Duración fija (minutos / segundos)</option>
+              <option value="targetTime" ${isTarget ? "selected" : ""}>⏰ Hasta hora exacta del culto (ej. 11:00)</option>
+            </select>
           </div>
+          ${isTarget ? `
+            <div class="field"><label>Hora de inicio del culto (24h)</label>
+              <input type="time" value="${esc(c.targetTimeHHMM || "11:00")}" onchange="window.__uContent('targetTimeHHMM',this.value,true)" />
+            </div>
+          ` : `
+            <div class="row2">
+              <div class="field"><label>Minutos</label><input type="number" min="0" max="180" value="${mins}" onchange="window.__uCdDuration(this.value, ${secs})" /></div>
+              <div class="field"><label>Segundos</label><input type="number" min="0" max="59" value="${secs}" onchange="window.__uCdDuration(${mins}, this.value)" /></div>
+            </div>
+          `}
+          <div class="field"><label>Auto-ocultar tras llegar a 00:00</label>
+            <div class="quick-pills">
+              ${[0, 5, 10, 15].map(s => `<button class="btn btn-sm ${hideAfter === s ? "active" : ""}" onclick="window.__uContent('autoHideAfterFinishSec',${s},true)">${s === 0 ? "No ocultar" : "+" + s + "s"}</button>`).join("")}
+            </div>
+          </div>
+          <div class="field"><label>Encabezado</label><input type="text" value="${esc(c.heading)}" oninput="window.__uContent('heading',this.value)" /></div>
+          <div class="field"><label>Subtítulo / Invitación</label><input type="text" value="${esc(c.subheading)}" oninput="window.__uContent('subheading',this.value)" /></div>
+          <div class="field"><label>Mensaje al llegar a 00:00</label><input type="text" value="${esc(c.finishText)}" oninput="window.__uContent('finishText',this.value)" /></div>
         `;
       } else if (it.service === "ticker") {
+        const isRot = c.tickerMode === "rotate";
+        const pxSpeed = Number(c.speedPxPerSec || 85);
+        const rotSec = Number(c.rotateSec || 5);
         svcFields = `
           <div class="row2">
             <div class="field"><label>Etiqueta izquierda</label><input type="text" value="${esc(c.badge)}" oninput="window.__uContent('badge',this.value)" /></div>
             <div class="field"><label>Separador</label><input type="text" value="${esc(c.separator)}" oninput="window.__uContent('separator',this.value)" /></div>
           </div>
-          <div class="field"><label>Anuncios (uno por linea)</label><textarea style="min-height:110px;" oninput="window.__uContent('messages',this.value)">${esc(c.messages)}</textarea></div>
+          <div class="field"><label>Anuncios (uno por línea)</label><textarea style="min-height:110px;" oninput="window.__uContent('messages',this.value)">${esc(c.messages)}</textarea></div>
           <div class="row2">
             <div class="field"><label>Modo</label>
-              <select onchange="window.__uContent('tickerMode',this.value)">
-                <option value="scroll" ${c.tickerMode !== "rotate" ? "selected" : ""}>Desplazamiento continuo</option>
-                <option value="rotate" ${c.tickerMode === "rotate" ? "selected" : ""}>Rotar uno por uno (5s)</option>
+              <select onchange="window.__uContent('tickerMode',this.value,true)">
+                <option value="scroll" ${!isRot ? "selected" : ""}>Desplazamiento continuo</option>
+                <option value="rotate" ${isRot ? "selected" : ""}>Rotar uno por uno</option>
               </select>
             </div>
-            <div class="field"><label>Velocidad <span class="val">${c.speedSec || 28}s</span></label><input type="range" min="10" max="70" value="${c.speedSec || 28}" oninput="window.__uContent('speedSec',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'s'" /></div>
+            ${isRot ? `
+              <div class="field"><label>Cambio cada <span class="val">${rotSec}s</span></label><input type="range" min="3" max="20" value="${rotSec}" oninput="window.__uContent('rotateSec',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'s'" /></div>
+            ` : `
+              <div class="field"><label>Velocidad <span class="val">${pxSpeed} px/s</span></label><input type="range" min="40" max="160" step="5" value="${pxSpeed}" oninput="window.__uContent('speedPxPerSec',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+' px/s'" /></div>
+            `}
           </div>
         `;
       } else if (it.service === "bug") {
         svcFields = `
           <div class="field"><label>Etiqueta principal</label><input type="text" value="${esc(c.label)}" oninput="window.__uContent('label',this.value)" /></div>
           <div class="field"><label>Subtexto opcional</label><input type="text" value="${esc(c.sublabel)}" oninput="window.__uContent('sublabel',this.value)" /></div>
-          <label class="chk-line"><input type="checkbox" ${c.showClock ? "checked" : ""} onchange="window.__uContent('showClock',this.checked)" /> Mostrar reloj real en vivo</label>
+          <div class="row2">
+            <label class="chk-line"><input type="checkbox" ${c.showClock ? "checked" : ""} onchange="window.__uContent('showClock',this.checked,true)" /> Mostrar reloj</label>
+            <div class="field">
+              <select onchange="window.__uContent('clockFormat',this.value)">
+                <option value="24h" ${c.clockFormat !== "12h" ? "selected" : ""}>Formato 24h (14:30)</option>
+                <option value="12h" ${c.clockFormat === "12h" ? "selected" : ""}>Formato 12h (2:30 PM)</option>
+              </select>
+            </div>
+          </div>
+          <label class="chk-line"><input type="checkbox" ${c.showSeconds ? "checked" : ""} onchange="window.__uContent('showSeconds',this.checked)" /> Mostrar segundos en reloj</label>
           <label class="chk-line"><input type="checkbox" ${c.showPulse !== false ? "checked" : ""} onchange="window.__uContent('showPulse',this.checked)" /> Punto rojo parpadeante</label>
+          <label class="chk-line"><input type="checkbox" ${c.autoShowWithObsStream ? "checked" : ""} onchange="window.__uContent('autoShowWithObsStream',this.checked)" /> Encender automáticamente al transmitir en OBS</label>
           ${assetPickerBlock("Logo de iglesia (offline)", "logoUrl", c.logoUrl)}
         `;
       } else {
         svcFields = `
           <div class="field"><label>Etiqueta superior</label><input type="text" value="${esc(c.kicker)}" oninput="window.__uContent('kicker',this.value)" /></div>
-          <div class="field"><label>Titulo</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
+          <div class="field"><label>Título</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
           <div class="field"><label>Datos (Bizum, IBAN, instrucciones)</label><textarea oninput="window.__uContent('details',this.value)">${esc(c.details)}</textarea></div>
           <div class="field"><label>Redes / Web</label><input type="text" value="${esc(c.handle)}" oninput="window.__uContent('handle',this.value)" /></div>
-          ${assetPickerBlock("Imagen de Codigo QR (offline)", "qrImageUrl", c.qrImageUrl)}
+          <div class="box-card">
+            <label style="font-size:11px;font-weight:700;color:#86efac;">✨ Generador QR 100% Offline (SVG nítido)</label>
+            <input type="text" value="${esc(c.qrText || "")}" placeholder="Pega URL (ej. https://tuiglesia.org/ofrendas)..." oninput="window.__uContent('qrText',this.value)" />
+            <span style="font-size:10px;color:#94a3b8;">Genera tu QR localmente sin webs externas ni caducidad. Si subes imagen abajo, la imagen tiene prioridad.</span>
+          </div>
+          ${assetPickerBlock("O subir imagen de Código QR propia (offline)", "qrImageUrl", c.qrImageUrl)}
         `;
       }
 
@@ -2135,19 +2679,19 @@
           <select ${disAttr} onchange="window.__uStyle('surface',this.value)">${surfOpts}</select>
         </div>
         <div class="color-grid">
-          <div class="color-chip"><span>Primario</span><input type="color" ${disAttr} value="${st.primary}" oninput="window.__uStyle('primary',this.value)" /></div>
-          <div class="color-chip"><span>Acento</span><input type="color" ${disAttr} value="${st.accent}" oninput="window.__uStyle('accent',this.value)" /></div>
-          <div class="color-chip"><span>Fondo</span><input type="color" ${disAttr} value="${st.bg}" oninput="window.__uStyle('bg',this.value)" /></div>
-          <div class="color-chip"><span>Borde</span><input type="color" ${disAttr} value="${st.borderColor}" oninput="window.__uStyle('borderColor',this.value)" /></div>
-          <div class="color-chip"><span>Texto 1</span><input type="color" ${disAttr} value="${st.text}" oninput="window.__uStyle('text',this.value)" /></div>
-          <div class="color-chip"><span>Texto 2</span><input type="color" ${disAttr} value="${st.textMuted}" oninput="window.__uStyle('textMuted',this.value)" /></div>
+          <div class="color-chip"><span>Primario</span><input type="color" ${disAttr} value="${safeHexColor(st.primary, "#2563EB")}" oninput="window.__uStyle('primary',this.value)" /></div>
+          <div class="color-chip"><span>Acento</span><input type="color" ${disAttr} value="${safeHexColor(st.accent, "#F59E0B")}" oninput="window.__uStyle('accent',this.value)" /></div>
+          <div class="color-chip"><span>Fondo</span><input type="color" ${disAttr} value="${safeHexColor(st.bg, "#0F172A")}" oninput="window.__uStyle('bg',this.value)" /></div>
+          <div class="color-chip"><span>Borde</span><input type="color" ${disAttr} value="${safeHexColor(st.borderColor, "#334155")}" oninput="window.__uStyle('borderColor',this.value)" /></div>
+          <div class="color-chip"><span>Texto 1</span><input type="color" ${disAttr} value="${safeHexColor(st.text, "#FFFFFF")}" oninput="window.__uStyle('text',this.value)" /></div>
+          <div class="color-chip"><span>Texto 2</span><input type="color" ${disAttr} value="${safeHexColor(st.textMuted, "#CBD5E1")}" oninput="window.__uStyle('textMuted',this.value)" /></div>
         </div>
         ${sliderField("Opacidad fondo", st.bgOpacity ?? 93, 20, 100, "%", "bgOpacity", 1, disAttr)}
         ${sliderField("Redondeo esquinas", st.radius ?? 14, 0, 100, "px", "radius", 1, disAttr)}
         ${sliderField("Grosor borde", st.borderWidth ?? 1, 0, 8, "px", "borderWidth", 1, disAttr)}
         ${sliderField("Sombra", st.shadow ?? 68, 0, 100, "%", "shadow", 1, disAttr)}
         ${sliderField("Espaciado interno", st.padding ?? 20, 6, 48, "px", "padding", 1, disAttr)}
-        <div class="field"><label>Alineacion</label>
+        <div class="field"><label>Alineación</label>
           <div class="row3">
             <button class="btn btn-sm ${st.align === "left" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','left',true)">Izq</button>
             <button class="btn btn-sm ${st.align === "center" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','center',true)">Centro</button>
@@ -2162,18 +2706,18 @@
       const opts = getAllAvailableFonts().map(f => `<option value="${esc(f.value)}" ${st.fontFamily === f.value ? "selected" : ""}>${esc(f.label)}</option>`).join("");
       body.innerHTML = `
         ${lockBannerHtml(it)}
-        <div class="field"><label>Tipografia (6 SIL OFL + Windows + importadas)</label><select ${disAttr} onchange="window.__uStyle('fontFamily',this.value)">${opts}</select></div>
+        <div class="field"><label>Tipografía (6 SIL OFL + Windows + importadas)</label><select ${disAttr} onchange="window.__uStyle('fontFamily',this.value)">${opts}</select></div>
         <button class="btn btn-sm btn-blue" ${disAttr} onclick="window.triggerUpload('font')">+ Importar fuente (.ttf / .otf / .woff2)</button>
-        ${sliderField("Tamano principal", st.titleSize ?? 36, 16, 150, "px", "titleSize", 1, disAttr)}
-        ${sliderField("Tamano subtitulo", st.subtitleSize ?? 22, 14, 56, "px", "subtitleSize", 1, disAttr)}
+        ${sliderField("Tamaño principal", st.titleSize ?? 36, 16, 150, "px", "titleSize", 1, disAttr)}
+        ${sliderField("Tamaño subtítulo", st.subtitleSize ?? 22, 14, 56, "px", "subtitleSize", 1, disAttr)}
         <div class="field"><label>Peso</label>
           <select ${disAttr} onchange="window.__uStyle('fontWeight',Number(this.value))">
             ${[400, 500, 600, 700, 800, 900].map(w => `<option value="${w}" ${(st.fontWeight || 700) === w ? "selected" : ""}>${w}</option>`).join("")}
           </select>
         </div>
         ${sliderField("Espaciado letras", st.letterSpacing ?? 0, -1, 10, "px", "letterSpacing", 0.5, disAttr)}
-        ${sliderField("Altura linea", st.lineHeight ?? 1.25, 0.9, 2.0, "", "lineHeight", 0.05, disAttr)}
-        <label class="chk-line"><input type="checkbox" ${disAttr} ${st.uppercase ? "checked" : ""} onchange="window.__uStyle('uppercase',this.checked)" /> MAYUSCULAS</label>
+        ${sliderField("Altura de línea", st.lineHeight ?? 1.25, 0.9, 2.0, "", "lineHeight", 0.05, disAttr)}
+        <label class="chk-line"><input type="checkbox" ${disAttr} ${st.uppercase ? "checked" : ""} onchange="window.__uStyle('uppercase',this.checked)" /> MAYÚSCULAS</label>
         <label class="chk-line"><input type="checkbox" ${disAttr} ${st.textShadow ? "checked" : ""} onchange="window.__uStyle('textShadow',this.checked)" /> Sombra de legibilidad</label>
       `;
       return;
@@ -2182,7 +2726,7 @@
     const animOpts = (cur) => CAT.ANIMATIONS.map(a => `<option value="${a.id}" ${cur === a.id ? "selected" : ""}>${a.name}</option>`).join("");
     body.innerHTML = `
       ${lockBannerHtml(it)}
-      <div class="field"><label>Anclaje rapido SMPTE (centrado exacto)</label>
+      <div class="field"><label>Anclaje rápido SMPTE (centrado exacto)</label>
         <div class="anchor-grid">
           <button class="btn btn-sm" ${disAttr} onclick="window.__anchor(5,5)">↖ Arr Izq</button>
           <button class="btn btn-sm" ${disAttr} onclick="window.__anchorCenter(5)">↑ Arr Cen</button>
@@ -2196,37 +2740,47 @@
         </div>
       </div>
       <div class="row2">
-        <div class="field"><label>Pos X (%)</label><input id="inpPosX" type="number" step="0.5" ${disAttr} value="${tr.x}" oninput="window.__uTrans('x',Number(this.value))" /></div>
-        <div class="field"><label>Pos Y (%)</label><input id="inpPosY" type="number" step="0.5" ${disAttr} value="${tr.y}" oninput="window.__uTrans('y',Number(this.value))" /></div>
+        <div class="field"><label>Pos X (%)</label><input id="inpPosX" type="number" step="0.5" ${disAttr} value="${safeNum(tr.x, 5)}" oninput="window.__uTrans('x',Number(this.value))" /></div>
+        <div class="field"><label>Pos Y (%)</label><input id="inpPosY" type="number" step="0.5" ${disAttr} value="${safeNum(tr.y, 75)}" oninput="window.__uTrans('y',Number(this.value))" /></div>
       </div>
       ${transSlider("Escala", tr.scale ?? 100, 40, 180, "%", "scale", 1, disAttr)}
       ${transSlider("Ancho tarjeta", tr.maxWidth ?? 820, 240, 1920, "px", "maxWidth", 20, disAttr)}
       ${transSlider("Opacidad", tr.opacity ?? 100, 15, 100, "%", "opacity", 1, disAttr)}
-      ${transSlider("Rotacion", tr.rotation ?? 0, -25, 25, "°", "rotation", 1, disAttr)}
-      <div class="field"><label>Animacion ENTRADA</label><select ${disAttr} onchange="window.__uAnim('in',this.value)">${animOpts(an.in)}</select></div>
-      <div class="field"><label>Animacion SALIDA</label><select ${disAttr} onchange="window.__uAnim('out',this.value)">${animOpts(an.out)}</select></div>
+      ${transSlider("Rotación", tr.rotation ?? 0, -25, 25, "°", "rotation", 1, disAttr)}
+      <div class="field"><label>Animación ENTRADA</label><select ${disAttr} onchange="window.__uAnim('in',this.value)">${animOpts(an.in)}</select></div>
+      <div class="field"><label>Animación SALIDA</label><select ${disAttr} onchange="window.__uAnim('out',this.value)">${animOpts(an.out)}</select></div>
       <div class="row2">
-        <div class="field"><label>Duracion (ms)</label><input type="number" min="150" max="2000" step="50" ${disAttr} value="${an.durationMs ?? 520}" oninput="window.__uAnim('durationMs',Number(this.value))" /></div>
-        <div class="field"><label>Auto-ocultar C++ (s)</label><input type="number" min="0" max="600" ${disAttr} value="${an.autoHideSec ?? 0}" oninput="window.__uAnim('autoHideSec',Number(this.value))" /></div>
+        <div class="field"><label>Duración (ms)</label><input type="number" min="150" max="2000" step="50" ${disAttr} value="${safeNum(an.durationMs, 520)}" oninput="window.__uAnim('durationMs',Number(this.value))" /></div>
+        <div class="field"><label>Auto-ocultar C++ (s)</label><input type="number" min="0" max="600" ${disAttr} value="${safeNum(an.autoHideSec, 0)}" oninput="window.__uAnim('autoHideSec',Number(this.value))" /></div>
       </div>
       <div class="field"><label>CSS Personalizado (sanitizado)</label><textarea ${disAttr} placeholder="Ej: border-style: double;" oninput="window.__uStyle('customCss',this.value)">${esc(st.customCss || "")}</textarea></div>
     `;
   }
 
+  function safeHexColor(val, fallback) {
+    const s = String(val || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : (fallback || "#2563EB");
+  }
+  function safeNum(val, fallback) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : (fallback || 0);
+  }
   function sliderField(label, val, min, max, unit, key, step = 1, disAttr = "") {
-    return `<div class="field"><label>${label} <span class="val">${val}${unit}</span></label>
-      <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" ${disAttr}
-        oninput="window.__uStyle('${key}',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'${unit}'" /></div>`;
+    const v = safeNum(val, min);
+    return `<div class="field"><label>${esc(label)} <span class="val">${v}${esc(unit)}</span></label>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${v}" ${disAttr}
+        oninput="window.__uStyle('${escJsAttr(key)}',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'${escJsAttr(unit)}'" /></div>`;
   }
   function transSlider(label, val, min, max, unit, key, step = 1, disAttr = "") {
-    return `<div class="field"><label>${label} <span class="val">${val}${unit}</span></label>
-      <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" ${disAttr}
-        oninput="window.__uTrans('${key}',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'${unit}'" /></div>`;
+    const v = safeNum(val, min);
+    return `<div class="field"><label>${esc(label)} <span class="val">${v}${esc(unit)}</span></label>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${v}" ${disAttr}
+        oninput="window.__uTrans('${escJsAttr(key)}',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'${escJsAttr(unit)}'" /></div>`;
   }
   function assetPickerBlock(label, contentKey, currentUrl) {
     const imgs = ((appState && appState.assets) || []).filter(a => a.kind === "image");
     const quick = imgs.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${imgs.map(a =>
-      `<button class="btn btn-sm" onclick="window.__uContent('${contentKey}','${esc(a.url)}',true)">🖼 ${esc(a.name.slice(0, 14))}</button>`
+      `<button class="btn btn-sm" onclick="window.__uContent('${escJsAttr(contentKey)}','${escJsAttr(a.url)}',true)">🖼 ${esc(a.name.slice(0, 14))}</button>`
     ).join("")}</div>` : "";
     return `<div class="box-card">
       <label style="font-size:11px;font-weight:700;color:#cbd5e1;">${label}</label>
@@ -2237,7 +2791,51 @@
       </div>${quick}</div>`;
   }
 
-  // MUTATORS
+  // MUTATORS + DIRECTORIO DE PREDICADORES
+  window.__saveCurrentSpeakerPreset = function () {
+    const it = getDisplayItem(selectedLiveItem());
+    if (!it || it.service !== "lower_third") return;
+    const title = (it.content.title || "").trim();
+    if (!title) return;
+    pushUndoSnapshot(true);
+    appState.speakerPresets = appState.speakerPresets || [];
+    const existingIdx = appState.speakerPresets.findIndex(s => s.title.toLowerCase() === title.toLowerCase());
+    const entry = {
+      id: "spk-" + Date.now().toString(36),
+      kicker: it.content.kicker || "",
+      title,
+      subtitle: it.content.subtitle || "",
+      imageUrl: it.content.imageUrl || ""
+    };
+    if (existingIdx >= 0) appState.speakerPresets[existingIdx] = entry;
+    else appState.speakerPresets.push(entry);
+    persistState(true);
+    renderInspector();
+    showToast(`🎤 Predicador "${title}" guardado en Directorio`);
+  };
+
+  window.__applySpeakerPreset = function (idx) {
+    const sp = (appState && appState.speakerPresets || [])[idx];
+    const it = getEditableSelectedItem();
+    if (!sp || !it || it.service !== "lower_third") return;
+    pushUndoSnapshot(true);
+    it.content.kicker = sp.kicker || "";
+    it.content.title = sp.title || "";
+    it.content.subtitle = sp.subtitle || "";
+    if (sp.imageUrl !== undefined) it.content.imageUrl = sp.imageUrl;
+    it.name = `Predicador — ${sp.title}`;
+    afterMutateSelected(true, true);
+    showToast(`🎤 Cargado: ${sp.title}`, "info");
+  };
+
+  window.__delSpeakerPreset = function (idx) {
+    if (!appState || !Array.isArray(appState.speakerPresets)) return;
+    pushUndoSnapshot(true);
+    appState.speakerPresets.splice(idx, 1);
+    persistState(true);
+    renderInspector();
+  };
+
   window.__uName = function (v) { pushUndoSnapshot(false); const it = getEditableSelectedItem(); if (!it) return; it.name = v; afterMutateSelected(false, false); };
   window.__uContent = function (k, v, re) { pushUndoSnapshot(false); const it = getEditableSelectedItem(); if (!it) return; it.content[k] = v; afterMutateSelected(false, re); };
   window.__uCdDuration = function (m, s) {
@@ -2298,8 +2896,18 @@
       if (serverOnline) {
         try {
           const resp = await apiFetch("/api/assets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, kind, dataBase64: base64 }) });
-          if (resp.ok) { const j = await resp.json(); finalUrl = j.url; appState.assets = j.assets || appState.assets; }
-        } catch (_) {}
+          if (!resp.ok) {
+            const errJ = await resp.json().catch(() => ({}));
+            showToast(errJ.error || "No se pudo subir el archivo al servidor local.", "warn");
+            return; // Nunca incrustar Base64 multi-MB en appState si falló la subida al servidor
+          }
+          const j = await resp.json();
+          finalUrl = j.url;
+          appState.assets = j.assets || appState.assets;
+        } catch (_) {
+          showToast("Error de red al subir el archivo local.", "warn");
+          return;
+        }
       } else {
         appState.assets = appState.assets || [];
         appState.assets.push({ name: file.name, family: familyName, kind, url: dataUrl });
@@ -2330,6 +2938,7 @@
       document.getElementById("bkFont").innerHTML = getAllAvailableFonts().map(f => `<option value="${esc(f.value)}" ${b.font === f.value ? "selected" : ""}>${esc(f.label)}</option>`).join("");
     }
     if (id === "bibleManagerModal") renderBibleManagerModal();
+    if (id === "messagesModal" && window.__msgLoad) window.__msgLoad();
     if (id === "connectModal") updateConnectModal();
     if (id === "aboutModal") renderAboutUpdateModal();
     document.getElementById(id).classList.add("open");
@@ -2390,7 +2999,7 @@
       try {
         const parsed = JSON.parse(String(reader.result || "{}"));
         const list = Array.isArray(parsed.userTemplates) ? parsed.userTemplates : [];
-        if (!list.length) { alert("El archivo no contiene plantillas propias validas."); return; }
+        if (!list.length) { showToast("El archivo no contiene plantillas propias válidas", "warn"); return; }
         pushUndoSnapshot(true);
         appState.userTemplates = appState.userTemplates || [];
         let added = 0;
@@ -2408,20 +3017,21 @@
         closeModal("themesModal");
         setTemplateScope("custom");
         switchBottomTab("templates");
-        alert(`Se importaron ${added} plantilla(s) propia(s) sin tocar las 180 oficiales.`);
-      } catch (_) { alert("No se pudo leer el archivo JSON."); }
+        showToast(`✓ Se importaron ${added} plantilla(s) propia(s)`);
+      } catch (_) { showToast("No se pudo leer el archivo JSON", "warn"); }
     };
     reader.readAsText(file);
   };
 
   window.exportFullShow = function () {
     const clean = JSON.parse(JSON.stringify(appState));
-    delete clean.assets; delete clean.biblesInfo;
+    delete clean.assets; delete clean.biblesInfo; delete clean.updateInfo; delete clean.serverNowMs; delete clean.obsStreaming;
     const blob = new Blob([JSON.stringify(clean, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "jvera-overlays-proyecto.json";
     a.click();
+    showToast("⬇ Proyecto exportado (jvera-overlays-proyecto.json)");
   };
 
   window.handleImportJson = function (input) {
@@ -2433,6 +3043,8 @@
         if (Array.isArray(parsed.items)) {
           pushUndoSnapshot(true);
           if (Array.isArray(parsed.userTemplates)) appState.userTemplates = parsed.userTemplates;
+          if (Array.isArray(parsed.bibleQueue)) { appState.bibleQueue = parsed.bibleQueue; bibQueue = parsed.bibleQueue; }
+          if (Array.isArray(parsed.speakerPresets)) appState.speakerPresets = parsed.speakerPresets;
           appState.items = parsed.items.map(x => RND.normalizeItem(x, appState.userTemplates));
           if (parsed.brand) appState.brand = parsed.brand;
           if (parsed.settings) appState.settings = Object.assign(appState.settings, parsed.settings);
@@ -2441,10 +3053,11 @@
           persistState(true);
           renderAll();
           closeModal("themesModal");
+          showToast("✓ Proyecto importado correctamente");
         } else {
-          alert("El archivo JSON no contiene un proyecto valido de JVERA Overlays.");
+          showToast("El archivo JSON no contiene un proyecto válido de JVERA Overlays", "warn");
         }
-      } catch (_) { alert("No se pudo leer el archivo JSON."); }
+      } catch (_) { showToast("No se pudo leer el archivo JSON", "warn"); }
     };
     reader.readAsText(file);
   };
@@ -2472,14 +3085,105 @@
         `Alternar seleccionado:     ${baseLocal}/api/trigger/${selId}/toggle`,
         `Encender seleccionado:     ${baseLocal}/api/trigger/${selId}/on`,
         `Apagar seleccionado:       ${baseLocal}/api/trigger/${selId}/off`,
-        `Ocultar TODOS (Panico):    ${baseLocal}/api/clear`
+        `Ocultar TODOS (Pánico):    ${baseLocal}/api/clear`
       ].join("\n");
+    }
+    if (serverInfo && serverInfo.obsLayer) {
+      updateObsAttachUi(serverInfo.obsLayer);
     }
   }
 
+  function updateObsAttachUi(layer) {
+    if (!layer || !serverOnline) return;
+    const banner = document.getElementById("obsAttachBanner");
+    const bTxt = document.getElementById("obsAttachBannerText");
+    const curBtn = document.getElementById("obsAttachCurBtn");
+    const modalSt = document.getElementById("infoObsLayerStatus");
+    const p = layer.presence || "missing";
+    const sc = layer.currentScene || "actual";
+    const tot = Math.max(1, Number(layer.totalScenes || 1));
+    const cnt = Number(layer.scenesWithLayer || 0);
+
+    if (p === "active") {
+      if (banner) banner.style.display = "none";
+      if (modalSt) {
+        modalSt.style.color = "#86efac";
+        modalSt.textContent = `✓ Conectado y visible en "${sc}" (${cnt}/${tot} escenas).`;
+      }
+    } else if (p === "hidden") {
+      if (banner) banner.style.display = "flex";
+      if (bTxt) bTxt.textContent = `👁 La capa está oculta (ojito apagado) en "${sc}".`;
+      if (curBtn) curBtn.textContent = "👁 Activar y Subir Arriba";
+      if (modalSt) {
+        modalSt.style.color = "#fde68a";
+        modalSt.textContent = `👁 Capa oculta (ojito apagado) en "${sc}". Pulsa Conectar para activarla.`;
+      }
+    } else if (p === "other_scene") {
+      if (banner) banner.style.display = "flex";
+      if (bTxt) bTxt.textContent = `⚠️ Falta la capa en la escena "${sc}" (solo está en ${cnt}/${tot} escenas).`;
+      if (curBtn) curBtn.textContent = "➕ Agregar a esta Escena";
+      if (modalSt) {
+        modalSt.style.color = "#fde68a";
+        modalSt.textContent = `⚠️ Falta en "${sc}" (${cnt}/${tot} escenas conectadas).`;
+      }
+    } else {
+      if (banner) banner.style.display = "flex";
+      if (bTxt) bTxt.textContent = `⚠️ Paso 1 pendiente: conecta la capa transparente en OBS ("${sc}") para ver tus gráficos al aire.`;
+      if (curBtn) curBtn.textContent = "➕ Conectar Escena Actual";
+      if (modalSt) {
+        modalSt.style.color = "#fde68a";
+        modalSt.textContent = `⚠️ Aún no está agregada en OBS. Pulsa '➕ Conectar Escena Actual' (1 clic).`;
+      }
+    }
+  }
+
+  window.attachOverlayInObs = async function (scope) {
+    if (!serverOnline) {
+      showToast("Conecta primero OBS Studio para vincular la capa", "warn");
+      return;
+    }
+    try {
+      const r = await apiFetch("/api/obs/attach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: scope === "all" ? "all" : "current" })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        showToast((d && d.error) || "No se pudo conectar la capa en OBS", "warn");
+        return;
+      }
+      if (d.obsLayer) {
+        if (serverInfo) serverInfo.obsLayer = d.obsLayer;
+        updateObsAttachUi(d.obsLayer);
+      }
+      showToast(
+        scope === "all"
+          ? `🌐 Capa conectada en ${d.updatedScenes} escena(s) de OBS — revisa el aviso verde en tu vista previa`
+          : `✓ Capa conectada arriba de todo en OBS (${d.resolutionLabel || "Auto"}) — revisa el aviso verde`
+      );
+    } catch (_) {
+      showToast("Error de conexión con OBS", "warn");
+    }
+  };
+
+  window.sendObsTestPulse = async function () {
+    if (!serverOnline) return;
+    try {
+      const r = await apiFetch("/api/obs/test-pulse", { method: "POST" });
+      const d = await r.json();
+      if (d && d.obsLayer) updateObsAttachUi(d.obsLayer);
+      showToast("👁 Señal de prueba enviada a OBS (3 segundos)");
+    } catch (_) {
+      showToast("No se pudo enviar la señal de prueba", "warn");
+    }
+  };
+
   window.copyTextById = function (id) {
     const txt = document.getElementById(id).textContent.trim();
-    navigator.clipboard && navigator.clipboard.writeText(txt);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast("📋 Copiado al portapapeles")).catch(() => {});
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -2503,12 +3207,13 @@
         if (k === "y" || (k === "z" && ev.shiftKey)) { ev.preventDefault(); window.redoAction(); return; }
       }
 
-      // 3. ESC seguro: cierra primero cualquier modal abierto (JAMAIS apaga el aire al cerrar un modal!)
+      // 3. ESC seguro: cierra primero cualquier modal abierto (JAMÁS apaga el aire al cerrar un modal!)
       if (ev.key === "Escape") {
         const openModalEl = document.querySelector(".modal-bg.open");
         if (openModalEl) {
           ev.preventDefault();
-          openModalEl.classList.remove("open");
+          if (openModalEl.id === "dialogModal") window.resolveDialogModal(null);
+          else openModalEl.classList.remove("open");
           return;
         }
         if (ev.shiftKey) {
@@ -2529,10 +3234,12 @@
       const tag = (ev.target && ev.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-      // 5. En pestana Biblia: flechas navegan versiculos, Enter/Espacio saca EN AIRE, letras/numeros enfocan buscador!
+      // 5. En pestaña Biblia: flechas ↑/↓ navegan versículos, ←/→ navegan páginas de versículos largos, Enter/Espacio saca EN AIRE
       if (bottomTab === "bible") {
         if (ev.key === "ArrowDown") { ev.preventDefault(); window.stepBibleVerse(1); return; }
         if (ev.key === "ArrowUp") { ev.preventDefault(); window.stepBibleVerse(-1); return; }
+        if (ev.key === "ArrowRight") { ev.preventDefault(); window.stepBiblePage(1); return; }
+        if (ev.key === "ArrowLeft") { ev.preventDefault(); window.stepBiblePage(-1); return; }
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
           const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
@@ -2558,7 +3265,21 @@
   }
 
   function esc(s) {
-    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escJsAttr(s) {
+    return esc(String(s ?? "")
+      .replace(/\\/g, "\\\\")
+      .replace(/'/g, "\\'")
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, ""));
   }
 
   init();

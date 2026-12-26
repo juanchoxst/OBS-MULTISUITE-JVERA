@@ -7,8 +7,10 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QMessageBox>
 #include <QScrollArea>
 #include <QSize>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace iglesia::ui {
@@ -64,10 +66,10 @@ TargetWizardDialog::TargetWizardDialog(const StreamTargetConfig *existing, QWidg
     : QDialog(parent), isEditing_(existing != nullptr)
 {
     setObjectName(QStringLiteral("TargetWizardDialog"));
-    setWindowTitle(isEditing_ ? QStringLiteral("Editar canal de transmision")
-                              : QStringLiteral("Agregar canal de transmision"));
-    setMinimumSize(610, 560);
-    resize(640, 610);
+    setWindowTitle(isEditing_ ? QStringLiteral("JVERA Multi-RTMP • Editar canal de transmisión")
+                              : QStringLiteral("JVERA Multi-RTMP • Agregar canal de transmisión"));
+    setMinimumSize(620, 580);
+    resize(655, 640);
     setStyleSheet(wizardStyleSheet());
 
     if (existing) {
@@ -87,7 +89,20 @@ void TargetWizardDialog::buildUi()
     root->setContentsMargins(18, 16, 18, 16);
     root->setSpacing(12);
 
-    // Barra visual de 3 pasos
+    // Barra visual de marca + 3 pasos
+    auto *brandRow = new QHBoxLayout();
+    brandRow->setSpacing(9);
+    auto *brandIcon = new QLabel(this);
+    brandIcon->setPixmap(loadJveraBrandPixmap(26));
+    brandIcon->setFixedSize(26, 26);
+    auto *brandLbl = new QLabel(
+        QStringLiteral("<b>JVERA OBS MultiSuite</b> <span style='color:#64748B;'>• Asistente Multi-RTMP</span>"),
+        this);
+    brandLbl->setStyleSheet(QStringLiteral("font-size: 12px; color: #E2E8F0;"));
+    brandRow->addWidget(brandIcon);
+    brandRow->addWidget(brandLbl, 1);
+    root->addLayout(brandRow);
+
     auto *stepBar = new QFrame(this);
     stepBar->setObjectName(QStringLiteral("StepBar"));
     auto *stepLayout = new QHBoxLayout(stepBar);
@@ -96,7 +111,7 @@ void TargetWizardDialog::buildUi()
 
     const QString stepNames[3] = {
         QStringLiteral("1. Plataforma"),
-        QStringLiteral("2. Conexion"),
+        QStringLiteral("2. Conexión"),
         QStringLiteral("3. Calidad")
     };
     for (int i = 0; i < 3; ++i) {
@@ -287,7 +302,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     layout->addLayout(platHeader);
 
     // Nombre amigable
-    auto *nameLbl = new QLabel(QStringLiteral("Nombre del canal (como lo veran los voluntarios)"), page);
+    auto *nameLbl = new QLabel(QStringLiteral("Nombre del canal (como lo verán los voluntarios)"), page);
     nameLbl->setStyleSheet(QStringLiteral("font-weight: 600; color: #E2E8F0;"));
     layout->addWidget(nameLbl);
 
@@ -299,8 +314,8 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     });
     layout->addWidget(nameEdit_);
 
-    // Clave de transmision + Mostrar + Pegar
-    auto *keyLbl = new QLabel(QStringLiteral("Clave de transmision (Stream Key)"), page);
+    // Clave de transmisión + Mostrar + Pegar
+    auto *keyLbl = new QLabel(QStringLiteral("Clave de transmisión (Stream Key)"), page);
     keyLbl->setStyleSheet(QStringLiteral("font-weight: 600; color: #E2E8F0;"));
     layout->addWidget(keyLbl);
 
@@ -308,7 +323,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     keyRow->setSpacing(6);
     keyEdit_ = new QLineEdit(page);
     keyEdit_->setEchoMode(QLineEdit::Password);
-    keyEdit_->setPlaceholderText(QStringLiteral("Pega aqui tu clave de transmision..."));
+    keyEdit_->setPlaceholderText(QStringLiteral("Pega aquí tu clave de transmisión..."));
     connect(keyEdit_, &QLineEdit::textChanged, this, &TargetWizardDialog::clearInlineError);
     keyRow->addWidget(keyEdit_, 1);
 
@@ -349,8 +364,8 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     helpLayout->addWidget(helpBodyLabel_);
     layout->addWidget(helpBox);
 
-    // Opciones de servidor RTMP (abierto en personalizado/TikTok, plegado en YouTube/Facebook)
-    advancedServerToggleBtn_ = new QPushButton(QStringLiteral("▸ Opciones de servidor RTMP y contrasena (avanzado)"), page);
+    // Opciones de servidor RTMP (abierto en personalizado/TikTok/Kick, plegado en YouTube/Facebook)
+    advancedServerToggleBtn_ = new QPushButton(QStringLiteral("▸ Opciones de servidor RTMP y contraseña (avanzado)"), page);
     advancedServerToggleBtn_->setCheckable(true);
     advancedServerToggleBtn_->setCursor(Qt::PointingHandCursor);
     advancedServerToggleBtn_->setStyleSheet(QStringLiteral(
@@ -364,7 +379,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     advLayout->setContentsMargins(12, 10, 12, 10);
     advLayout->setSpacing(7);
 
-    auto *srvLbl = new QLabel(QStringLiteral("Direccion del servidor (URL RTMP / RTMPS)"), advancedServerBox_);
+    auto *srvLbl = new QLabel(QStringLiteral("Dirección del servidor (URL RTMP / RTMPS)"), advancedServerBox_);
     srvLbl->setStyleSheet(QStringLiteral("font-weight: 600; color: #CBD5E1;"));
     advLayout->addWidget(srvLbl);
 
@@ -373,7 +388,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     connect(serverUrlEdit_, &QLineEdit::textChanged, this, &TargetWizardDialog::clearInlineError);
     advLayout->addWidget(serverUrlEdit_);
 
-    useAuthCheck_ = new QCheckBox(QStringLiteral("Este servidor requiere usuario y contrasena"), advancedServerBox_);
+    useAuthCheck_ = new QCheckBox(QStringLiteral("Este servidor requiere usuario y contraseña"), advancedServerBox_);
     useAuthCheck_->setStyleSheet(QStringLiteral("color: #CBD5E1;"));
     advLayout->addWidget(useAuthCheck_);
 
@@ -381,7 +396,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     authUserEdit_ = new QLineEdit(advancedServerBox_);
     authUserEdit_->setPlaceholderText(QStringLiteral("Usuario"));
     authPassEdit_ = new QLineEdit(advancedServerBox_);
-    authPassEdit_->setPlaceholderText(QStringLiteral("Contrasena"));
+    authPassEdit_->setPlaceholderText(QStringLiteral("Contraseña"));
     authPassEdit_->setEchoMode(QLineEdit::Password);
     authRow->addWidget(authUserEdit_);
     authRow->addWidget(authPassEdit_);
@@ -399,20 +414,20 @@ QWidget *TargetWizardDialog::buildStep2Connection()
     connect(advancedServerToggleBtn_, &QPushButton::toggled, this, [this](bool open) {
         advancedServerBox_->setVisible(open);
         advancedServerToggleBtn_->setText(
-            open ? QStringLiteral("▾ Opciones de servidor RTMP y contrasena")
-                 : QStringLiteral("▸ Opciones de servidor RTMP y contrasena (ya configurado automaticamente)"));
+            open ? QStringLiteral("▾ Opciones de servidor RTMP y contraseña")
+                 : QStringLiteral("▸ Opciones de servidor RTMP y contraseña (ya configurado automáticamente)"));
     });
 
-    // Comportamiento automatico
+    // Comportamiento automático
     syncObsCheck_ = new QCheckBox(
-        QStringLiteral("Iniciar y detener este canal automaticamente al pulsar 'Iniciar transmision' en OBS"),
+        QStringLiteral("Iniciar y detener este canal automáticamente al pulsar 'Iniciar transmisión' en OBS"),
         page);
     syncObsCheck_->setStyleSheet(QStringLiteral("color: #E2E8F0; font-weight: 600;"));
     connect(syncObsCheck_, &QCheckBox::toggled, this, &TargetWizardDialog::updateSummaryBox);
     layout->addWidget(syncObsCheck_);
 
     autoReconnectCheck_ = new QCheckBox(
-        QStringLiteral("Reconectar automaticamente si hay un microcorte de internet (Recomendado)"),
+        QStringLiteral("Reconectar automáticamente si hay un microcorte de internet (Recomendado)"),
         page);
     autoReconnectCheck_->setStyleSheet(QStringLiteral("color: #CBD5E1;"));
     layout->addWidget(autoReconnectCheck_);
@@ -446,16 +461,16 @@ QWidget *TargetWizardDialog::buildStep3Quality()
         {
             QStringLiteral("⭐ Igual que OBS (Recomendado • 0% CPU extra)"),
             QStringLiteral("Reutiliza exactamente el mismo video y audio que ya procesa OBS. "
-                           "No cansa la computadora. Requiere tener activa la transmision principal de OBS.")
+                           "No cansa la computadora. Requiere tener activa la transmisión principal de OBS.")
         },
         {
             QStringLiteral("📶 Independiente — Ahorro / Facebook (720p • 3.0 Mbps)"),
             QStringLiteral("Ideal para Facebook Live o conexiones con subida moderada. "
-                           "Funciona incluso sin pulsar el boton 'Iniciar transmision' principal de OBS.")
+                           "Funciona incluso sin pulsar el botón 'Iniciar transmisión' principal de OBS.")
         },
         {
-            QStringLiteral("🎬 Independiente — Alta / Personalizada (1080p o a medida)"),
-            QStringLiteral("Te deja elegir resolucion, velocidad (Mbps) y codificador propio. "
+            QStringLiteral("🎬 Independiente — Alta / Personalizada (1080p, Vertical 9:16 o pista propia)"),
+            QStringLiteral("Te deja elegir resolución (incluido Vertical 9:16), velocidad (Mbps), pista de audio OBS y codificador. "
                            "Funciona de forma 100% independiente de OBS.")
         }
     };
@@ -493,10 +508,12 @@ QWidget *TargetWizardDialog::buildStep3Quality()
     custLayout->setContentsMargins(12, 10, 12, 10);
     custLayout->setSpacing(8);
 
-    custLayout->addWidget(new QLabel(QStringLiteral("Resolucion:"), customQualityBox_), 0, 0);
+    custLayout->addWidget(new QLabel(QStringLiteral("Resolución:"), customQualityBox_), 0, 0);
     resolutionCombo_ = new QComboBox(customQualityBox_);
-    resolutionCombo_->addItem(QStringLiteral("1920 x 1080 (Full HD - Recomendado)"), QSize(1920, 1080));
-    resolutionCombo_->addItem(QStringLiteral("1280 x 720 (HD - Ahorro de internet)"), QSize(1280, 720));
+    resolutionCombo_->addItem(QStringLiteral("1920 × 1080 (Full HD 16:9 — Recomendado)"), QSize(1920, 1080));
+    resolutionCombo_->addItem(QStringLiteral("1280 × 720 (HD 16:9 — Ahorro de internet)"), QSize(1280, 720));
+    resolutionCombo_->addItem(QStringLiteral("1080 × 1920 (Vertical 9:16 — Instagram / TikTok)"), QSize(1080, 1920));
+    resolutionCombo_->addItem(QStringLiteral("720 × 1280 (Vertical 9:16 — Ahorro móvil)"), QSize(720, 1280));
     resolutionCombo_->addItem(QStringLiteral("Igual al lienzo/salida de OBS"), QSize(0, 0));
     connect(resolutionCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &TargetWizardDialog::updateSummaryBox);
@@ -511,7 +528,7 @@ QWidget *TargetWizardDialog::buildStep3Quality()
     bitrateSlider_->setValue(4500);
     bitrateValueLabel_ = new QLabel(QStringLiteral("4.5 Mbps"), customQualityBox_);
     bitrateValueLabel_->setMinimumWidth(68);
-    bitrateValueLabel_->setStyleSheet(QStringLiteral("font-weight: 700; color: #60A5FA;"));
+    bitrateValueLabel_->setStyleSheet(QStringLiteral("font-weight: 700; color: #38BDF8;"));
     connect(bitrateSlider_, &QSlider::valueChanged, this, [this](int val) {
         bitrateValueLabel_->setText(QStringLiteral("%1 Mbps").arg(QString::number(val / 1000.0, 'f', 1)));
         updateSummaryBox();
@@ -522,20 +539,37 @@ QWidget *TargetWizardDialog::buildStep3Quality()
 
     custLayout->addWidget(new QLabel(QStringLiteral("Calidad de audio:"), customQualityBox_), 2, 0);
     audioBitrateCombo_ = new QComboBox(customQualityBox_);
-    audioBitrateCombo_->addItem(QStringLiteral("128 kbps (Voz / Predica)"), 128);
-    audioBitrateCombo_->addItem(QStringLiteral("160 kbps (Alabanza y musica - Recomendado)"), 160);
-    audioBitrateCombo_->addItem(QStringLiteral("192 kbps (Maxima fidelidad musical)"), 192);
+    audioBitrateCombo_->addItem(QStringLiteral("128 kbps (Voz / Prédica)"), 128);
+    audioBitrateCombo_->addItem(QStringLiteral("160 kbps (Alabanza y música — Recomendado)"), 160);
+    audioBitrateCombo_->addItem(QStringLiteral("192 kbps (Máxima fidelidad musical)"), 192);
     audioBitrateCombo_->setCurrentIndex(1);
     connect(audioBitrateCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &TargetWizardDialog::updateSummaryBox);
     custLayout->addWidget(audioBitrateCombo_, 2, 1);
 
-    custLayout->addWidget(new QLabel(QStringLiteral("Codificador:"), customQualityBox_), 3, 0);
+    custLayout->addWidget(new QLabel(QStringLiteral("Pista de audio OBS:"), customQualityBox_), 3, 0);
+    audioTrackCombo_ = new QComboBox(customQualityBox_);
+    audioTrackCombo_->addItem(QStringLiteral("Pista 1 (Principal — Recomendado)"), 0);
+    for (int tr = 2; tr <= 6; ++tr) {
+        audioTrackCombo_->addItem(QStringLiteral("Pista %1 (Mezcla dedicada / idioma)").arg(tr), tr - 1);
+    }
+    connect(audioTrackCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &TargetWizardDialog::updateSummaryBox);
+    custLayout->addWidget(audioTrackCombo_, 3, 1);
+
+    custLayout->addWidget(new QLabel(QStringLiteral("Intervalo Keyframe:"), customQualityBox_), 4, 0);
+    keyframeCombo_ = new QComboBox(customQualityBox_);
+    keyframeCombo_->addItem(QStringLiteral("2 segundos (Estándar YouTube / Facebook)"), 2);
+    keyframeCombo_->addItem(QStringLiteral("1 segundo (Baja latencia)"), 1);
+    keyframeCombo_->addItem(QStringLiteral("4 segundos (Servidores privados)"), 4);
+    custLayout->addWidget(keyframeCombo_, 4, 1);
+
+    custLayout->addWidget(new QLabel(QStringLiteral("Codificador:"), customQualityBox_), 5, 0);
     encoderCombo_ = new QComboBox(customQualityBox_);
     for (const auto &enc : StreamTarget::availableVideoEncoders()) {
         encoderCombo_->addItem(enc.second, enc.first);
     }
-    custLayout->addWidget(encoderCombo_, 3, 1);
+    custLayout->addWidget(encoderCombo_, 5, 1);
 
     customQualityBox_->setVisible(false);
     layout->addWidget(customQualityBox_);
@@ -604,6 +638,18 @@ void TargetWizardDialog::populateFromConfig(const StreamTargetConfig &cfg)
             break;
         }
     }
+    for (int i = 0; i < audioTrackCombo_->count(); ++i) {
+        if (audioTrackCombo_->itemData(i).toInt() == cfg.audioTrackIndex) {
+            audioTrackCombo_->setCurrentIndex(i);
+            break;
+        }
+    }
+    for (int i = 0; i < keyframeCombo_->count(); ++i) {
+        if (keyframeCombo_->itemData(i).toInt() == cfg.keyframeIntervalSec) {
+            keyframeCombo_->setCurrentIndex(i);
+            break;
+        }
+    }
     for (int i = 0; i < encoderCombo_->count(); ++i) {
         if (encoderCombo_->itemData(i).toString() == cfg.videoEncoderId) {
             encoderCombo_->setCurrentIndex(i);
@@ -632,7 +678,7 @@ void TargetWizardDialog::applySelectedPlatform(const QString &platformId, bool o
     platformTipLabel_->setText(preset.tipBanner);
     connPlatformIcon_->setPixmap(createPlatformBadgePixmap(preset.id, 32));
     connPlatformTitle_->setText(QStringLiteral("Conectando con %1").arg(preset.name));
-    helpTitleLabel_->setText(QStringLiteral("💡 ¿Donde encuentro mi clave en %1?").arg(preset.name));
+    helpTitleLabel_->setText(QStringLiteral("💡 ¿Dónde encuentro mi clave en %1?").arg(preset.name));
     helpBodyLabel_->setText(preset.keyHelpSteps);
 
     if (overwriteServerAndName) {
@@ -663,14 +709,14 @@ void TargetWizardDialog::goToStep(int index)
     updateStepBar();
 
     if (currentStep_ == 0) {
-        headingLabel_->setText(QStringLiteral("¿Donde quieres transmitir?"));
-        subheadingLabel_->setText(QStringLiteral("Elige la red social o servidor. Configuraremos la direccion oficial por ti."));
+        headingLabel_->setText(QStringLiteral("¿Dónde quieres transmitir?"));
+        subheadingLabel_->setText(QStringLiteral("Elige la red social o servidor. Configuraremos la dirección oficial por ti."));
     } else if (currentStep_ == 1) {
         headingLabel_->setText(QStringLiteral("Conecta tu canal"));
-        subheadingLabel_->setText(QStringLiteral("Ponle un nombre facil de reconocer y pega la clave de transmision."));
+        subheadingLabel_->setText(QStringLiteral("Ponle un nombre fácil de reconocer y pega la clave de transmisión."));
     } else {
         headingLabel_->setText(QStringLiteral("Elige la calidad sin complicaciones"));
-        subheadingLabel_->setText(QStringLiteral("Si no sabes cual elegir, deja 'Igual que OBS' para no consumir recursos extra."));
+        subheadingLabel_->setText(QStringLiteral("Si no sabes cuál elegir, deja 'Igual que OBS' para no consumir recursos extra."));
         updateSummaryBox();
     }
 
@@ -703,7 +749,7 @@ void TargetWizardDialog::updateSummaryBox()
                                .arg(preview.name.isEmpty() ? findPlatformPreset(preview.platformId).name : preview.name));
 
     const QString syncText = preview.syncWithObs
-                                 ? QStringLiteral("Se iniciara automaticamente con OBS")
+                                 ? QStringLiteral("Se iniciará automáticamente con OBS")
                                  : QStringLiteral("Inicio manual desde el panel");
 
     summaryDetails_->setText(QStringLiteral("%1  •  %2\nInternet de subida recomendado: ~%3 Mbps")
@@ -717,22 +763,54 @@ bool TargetWizardDialog::validateStep(int stepIndex)
     clearInlineError();
     if (stepIndex == 1) {
         if (nameEdit_->text().trimmed().isEmpty()) {
+            goToStep(1);
             showInlineError(QStringLiteral("Escribe un nombre para identificar este canal (por ejemplo: 'YouTube Iglesia')."));
             nameEdit_->setFocus();
             return false;
         }
         const QString url = serverUrlEdit_->text().trimmed();
-        if (!url.startsWith(QStringLiteral("rtmp://"), Qt::CaseInsensitive) &&
-            !url.startsWith(QStringLiteral("rtmps://"), Qt::CaseInsensitive)) {
+        const QUrl parsed(url, QUrl::StrictMode);
+        const QString scheme = parsed.scheme().toLower();
+        if (!parsed.isValid() || parsed.host().trimmed().isEmpty() ||
+            (scheme != QStringLiteral("rtmp") && scheme != QStringLiteral("rtmps")) ||
+            url.contains(QLatin1Char(' '))) {
+            goToStep(1);
             advancedServerToggleBtn_->setChecked(true);
-            showInlineError(QStringLiteral("La direccion del servidor debe comenzar con rtmp:// o rtmps://."));
+            showInlineError(QStringLiteral("La dirección del servidor debe ser una URL rtmp:// o rtmps:// válida con dominio o IP (sin espacios)."));
             serverUrlEdit_->setFocus();
             return false;
         }
         if (keyEdit_->text().trimmed().isEmpty() && workingConfig_.platformId != QStringLiteral("church_web")) {
-            showInlineError(QStringLiteral("Pega tu clave de transmision para poder conectarte. Usa la guia azul de arriba si necesitas ubicarla."));
+            goToStep(1);
+            showInlineError(QStringLiteral("Pega tu clave de transmisión para poder conectarte. Usa la guía azul de arriba si necesitas ubicarla."));
             keyEdit_->setFocus();
             return false;
+        }
+        if (useAuthCheck_->isChecked() && authUserEdit_->text().trimmed().isEmpty()) {
+            goToStep(1);
+            advancedServerToggleBtn_->setChecked(true);
+            showInlineError(QStringLiteral("Activaste autenticación RTMP: introduce el usuario del servidor o desmarca esa opción."));
+            authUserEdit_->setFocus();
+            return false;
+        }
+    }
+    if (stepIndex == 2 && qualityCard_[2]->isChecked()) {
+        const QSize sz = resolutionCombo_->currentData().toSize();
+        if (sz.width() > 0 && sz.height() > sz.width()) {
+            obs_video_info ovi{};
+            if (obs_get_video_info(&ovi) && ovi.base_width > ovi.base_height) {
+                const auto ans = QMessageBox::question(
+                    this,
+                    QStringLiteral("Aviso de aspecto Vertical 9:16"),
+                    QStringLiteral("Tu lienzo actual de OBS es horizontal (%1×%2), pero elegiste salida Vertical (%3×%4).\n\n"
+                                   "El reescalado directo de OBS estira la imagen (no recorta los lados). "
+                                   "Para una transmisión vertical sin deformación, configura un Perfil Vertical (1080×1920) en OBS Studio.\n\n"
+                                   "¿Deseas guardar esta resolución Vertical de todas formas?")
+                        .arg(ovi.base_width).arg(ovi.base_height).arg(sz.width()).arg(sz.height()),
+                    QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::No);
+                if (ans != QMessageBox::Yes) return false;
+            }
         }
     }
     return true;
@@ -773,10 +851,14 @@ StreamTargetConfig TargetWizardDialog::resultConfig() const
         cfg.scaleWidth = 1280;
         cfg.scaleHeight = 720;
         cfg.videoEncoderId = QStringLiteral("auto");
+        cfg.audioTrackIndex = 0;
+        cfg.keyframeIntervalSec = 2;
     } else {
         cfg.qualityMode = QualityMode::IndependentCustom;
         cfg.videoBitrateKbps = bitrateSlider_->value();
         cfg.audioBitrateKbps = audioBitrateCombo_->currentData().toInt();
+        cfg.audioTrackIndex = audioTrackCombo_->currentData().toInt();
+        cfg.keyframeIntervalSec = keyframeCombo_->currentData().toInt();
         const QSize sz = resolutionCombo_->currentData().toSize();
         cfg.scaleWidth = sz.width();
         cfg.scaleHeight = sz.height();

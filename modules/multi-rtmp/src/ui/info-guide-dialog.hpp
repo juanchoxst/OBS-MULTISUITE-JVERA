@@ -7,6 +7,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
 
@@ -39,7 +40,7 @@ private:
     QWidget *buildAboutTab();
     void refreshUpdateUi();
 
-    StreamManager *manager_ = nullptr;
+    QPointer<StreamManager> manager_;
     QTabWidget *tabs_ = nullptr;
 
     // Tab Actualizaciones

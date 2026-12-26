@@ -6,6 +6,7 @@
 
 #include <QList>
 #include <QObject>
+#include <cstdint>
 
 namespace iglesia {
 
@@ -13,6 +14,7 @@ struct BroadcastSummary {
     int totalCount = 0;
     int liveCount = 0;
     int connectingCount = 0;
+    int stoppingCount = 0;
     int errorCount = 0;
     double totalBitrateKbps = 0.0;
     qint64 maxUptimeSeconds = 0;
@@ -46,11 +48,14 @@ public:
     UpdateChecker *updateChecker() const { return updateChecker_; }
     bool hasAnyActiveStream() const;
     double totalEstimatedUploadMbps() const;
+    int missingKeyCount() const;
 
     BroadcastSummary summary() const;
 
     StreamTarget *addTarget(const StreamTargetConfig &config);
     void updateTarget(const QString &id, const StreamTargetConfig &config);
+    bool updateStreamKey(const QString &id, const QString &newKey);
+    bool moveTarget(const QString &id, int delta);
     StreamTarget *duplicateTarget(const QString &id);
     void removeTarget(const QString &id);
 
@@ -59,7 +64,7 @@ public:
 
     // Eventos del ciclo de vida de OBS Studio
     void onObsStreamingStarted();
-    void onObsStreamingStopping();
+    void onObsStreamingStopping(bool obsAlreadyStopped = false);
     void onObsShutdown();
 
     bool exportConfig(const QString &filePath, bool includeKeys) const;
@@ -73,7 +78,8 @@ signals:
 private:
     SuiteGlobalConfig buildSnapshot() const;
     void connectTargetSignals(StreamTarget *target);
-    void startSyncedTargetsWithRetry(int attempt);
+    void clearAllTargetsSafely();
+    void startSyncedTargetsWithRetry(int attempt, uint64_t epoch);
 
     QList<StreamTarget *> targets_;
     UpdateChecker *updateChecker_ = nullptr;
@@ -81,6 +87,7 @@ private:
     bool globalSyncWithObs_ = true;
     bool autoCheckUpdates_ = true;
     QString skippedUpdateVersion_;
+    uint64_t syncEpoch_ = 0;
 };
 
 } // namespace iglesia

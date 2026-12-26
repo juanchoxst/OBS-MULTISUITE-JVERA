@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform-presets.hpp"
+#include <jvera/core/brand.hpp>
 
 #include <QColor>
 #include <QFont>
@@ -30,6 +31,12 @@ inline QString formatUptime(qint64 totalSeconds)
     return QStringLiteral("%1:%2")
         .arg(m, 2, 10, QChar('0'))
         .arg(s, 2, 10, QChar('0'));
+}
+
+// Carga el logo oficial JV de JVERA OBS MultiSuite desde el núcleo compartido jvera::core
+inline QPixmap loadJveraBrandPixmap(int size = 36)
+{
+    return jvera::core::loadBrandPixmap("jvera-icon.png", size);
 }
 
 // Dibuja iconos vectoriales nitidos con QPainter (cero dependencia de archivos PNG externos)
@@ -142,15 +149,20 @@ inline QString dockStyleSheet()
 {
     return QStringLiteral(R"(
         QWidget#IglesiaMultiRtmpDock {
-            background-color: #161922;
+            background-color: #111520;
             color: #F1F5F9;
             font-family: "Segoe UI", "Inter", sans-serif;
             font-size: 12px;
         }
+        QFrame#BrandStrip {
+            background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #151E33, stop:1 #1A2236);
+            border: 1px solid #2A3A5C;
+            border-radius: 10px;
+        }
         QFrame#BroadcastHeaderCard {
-            background-color: #1E2330;
-            border: 1px solid #2D3548;
-            border-radius: 12px;
+            background-color: #181E2C;
+            border: 1px solid #2A344B;
+            border-radius: 11px;
         }
         QLabel#HeaderTitle {
             font-size: 13px;
@@ -162,14 +174,14 @@ inline QString dockStyleSheet()
             color: #94A3B8;
         }
         QProgressBar#UploadMeter {
-            background-color: #11141C;
-            border: 1px solid #2A3142;
+            background-color: #0D1119;
+            border: 1px solid #253047;
             border-radius: 5px;
             height: 8px;
             text-align: center;
         }
         QProgressBar#UploadMeter::chunk {
-            background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #22C55E, stop:1 #3B82F6);
+            background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #22C55E, stop:0.65 #38BDF8, stop:1 #2563EB);
             border-radius: 4px;
         }
         QPushButton#BtnStartAll {
@@ -185,7 +197,7 @@ inline QString dockStyleSheet()
             background-color: #15803D;
         }
         QPushButton#BtnStartAll:disabled {
-            background-color: #24332C;
+            background-color: #1F2E28;
             color: #64748B;
         }
         QPushButton#BtnStopAll {
@@ -201,7 +213,7 @@ inline QString dockStyleSheet()
             background-color: #B91C1C;
         }
         QPushButton#BtnStopAll:disabled {
-            background-color: #322429;
+            background-color: #2E2025;
             color: #64748B;
         }
         QPushButton#BtnPrimary {
@@ -216,21 +228,21 @@ inline QString dockStyleSheet()
             background-color: #1D4ED8;
         }
         QPushButton#BtnGhost {
-            background-color: #232938;
+            background-color: #1D2434;
             color: #CBD5E1;
-            border: 1px solid #323B4F;
+            border: 1px solid #2F3B54;
             border-radius: 7px;
             padding: 6px 10px;
             font-weight: 600;
         }
         QPushButton#BtnGhost:hover {
-            background-color: #2C3447;
+            background-color: #273147;
             color: #FFFFFF;
         }
         QPushButton#BtnGhost:checked {
-            background-color: #1E3A5F;
-            border-color: #3B82F6;
-            color: #93C5FD;
+            background-color: #19345C;
+            border-color: #38BDF8;
+            color: #BAE6FD;
         }
         QCheckBox#SyncCheck {
             color: #CBD5E1;
@@ -242,15 +254,15 @@ inline QString dockStyleSheet()
             height: 16px;
             border-radius: 4px;
             border: 1px solid #475569;
-            background-color: #11141C;
+            background-color: #0D1119;
         }
         QCheckBox#SyncCheck::indicator:checked {
             background-color: #2563EB;
-            border-color: #3B82F6;
+            border-color: #38BDF8;
         }
         QFrame#EmptyStateCard {
-            background-color: #1B202C;
-            border: 1px dashed #374158;
+            background-color: #161C29;
+            border: 1px dashed #334566;
             border-radius: 12px;
         }
         QScrollArea#CardScrollArea {
@@ -267,7 +279,7 @@ inline QString wizardStyleSheet()
 {
     return QStringLiteral(R"(
         QDialog#TargetWizardDialog {
-            background-color: #141720;
+            background-color: #111520;
             color: #F1F5F9;
             font-family: "Segoe UI", "Inter", sans-serif;
             font-size: 12px;
@@ -282,27 +294,27 @@ inline QString wizardStyleSheet()
             color: #94A3B8;
         }
         QFrame#StepBar {
-            background-color: #1C212E;
-            border: 1px solid #2B3346;
+            background-color: #181E2C;
+            border: 1px solid #2A344B;
             border-radius: 10px;
         }
         QFrame#HelpBox {
-            background-color: #17253B;
-            border: 1px solid #284673;
+            background-color: #15243D;
+            border: 1px solid #284C80;
             border-radius: 9px;
         }
         QFrame#TipBox {
-            background-color: #1D2330;
-            border: 1px solid #2E384D;
+            background-color: #181F2E;
+            border: 1px solid #2B364E;
             border-radius: 9px;
         }
         QFrame#SummaryBox {
-            background-color: #172A24;
-            border: 1px solid #245746;
+            background-color: #132922;
+            border: 1px solid #205946;
             border-radius: 10px;
         }
         QLineEdit, QComboBox, QSpinBox {
-            background-color: #0F1219;
+            background-color: #0C1018;
             color: #F8FAFC;
             border: 1px solid #334155;
             border-radius: 7px;
@@ -310,7 +322,7 @@ inline QString wizardStyleSheet()
             font-size: 12px;
         }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
-            border-color: #3B82F6;
+            border-color: #38BDF8;
         }
         QPushButton#WizardPrimaryBtn {
             background-color: #2563EB;
@@ -337,7 +349,7 @@ inline QString wizardStyleSheet()
             background-color: #15803D;
         }
         QPushButton#WizardSecondaryBtn {
-            background-color: #232938;
+            background-color: #1E2536;
             color: #E2E8F0;
             border: 1px solid #334155;
             border-radius: 8px;
@@ -345,7 +357,7 @@ inline QString wizardStyleSheet()
             font-weight: 600;
         }
         QPushButton#WizardSecondaryBtn:hover {
-            background-color: #2D3548;
+            background-color: #2A3348;
         }
     )");
 }

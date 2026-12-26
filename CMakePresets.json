@@ -14,6 +14,7 @@
       "cacheVariables": {
         "BUILD_MODULE_MULTI_RTMP": "ON",
         "BUILD_MODULE_OVERLAYS": "ON",
+        "BUILD_MODULE_LYRICS": "ON",
         "OBS_SDK_DIR": "${sourceDir}/.deps/obs-sdk"
       }
     },
@@ -26,7 +27,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_MODULE_MULTI_RTMP": "ON",
-        "BUILD_MODULE_OVERLAYS": "ON"
+        "BUILD_MODULE_OVERLAYS": "ON",
+        "BUILD_MODULE_LYRICS": "ON"
       }
     }
   ],

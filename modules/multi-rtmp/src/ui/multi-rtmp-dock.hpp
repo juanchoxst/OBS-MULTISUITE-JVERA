@@ -5,6 +5,7 @@
 #include <QCheckBox>
 #include <QFrame>
 #include <QLabel>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -26,6 +27,9 @@ private slots:
     void refreshSettings();
 
     void onAddChannelClicked();
+    void onQuickKeyChannel(const QString &id);
+    void onMoveChannelUp(const QString &id);
+    void onMoveChannelDown(const QString &id);
     void onEditChannel(const QString &id);
     void onDuplicateChannel(const QString &id);
     void onDeleteChannel(const QString &id);
@@ -44,7 +48,7 @@ private:
     void refreshUpdateBannerVisibility();
     bool confirmStopAction(const QString &title, const QString &message);
 
-    StreamManager *manager_ = nullptr;
+    QPointer<StreamManager> manager_;
 
     // Header
     QLabel *statusDotLabel_ = nullptr;

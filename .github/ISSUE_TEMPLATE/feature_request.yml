@@ -1,0 +1,28 @@
+name: ✨ Sugerir una mejora o función
+description: Propón una nueva funcionalidad, plantilla o mejora de flujo para iglesias y producción en vivo.
+title: "[Mejora]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: ¿Para qué módulo es la sugerencia?
+      options:
+        - JVERA Multi-RTMP
+        - JVERA Overlays & Biblia Studio
+        - JVERA Letras & Proyección
+        - Nueva utilidad / Toda la suite
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: ¿Qué necesidad o problema resuelve en tu transmisión o culto?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: ¿Cómo te gustaría que funcionara?
+    validations:
+      required: true

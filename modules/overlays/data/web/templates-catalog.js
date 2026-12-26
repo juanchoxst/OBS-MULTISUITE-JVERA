@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JVERA Overlays Studio — Catalogo Oficial de 180 Plantillas Broadcast (v0.2.0)
+   JVERA Overlays Studio — Catalogo Oficial de 180 Plantillas Broadcast (v1.0.0)
    - 6 Servicios x 30 Estilos Distintos = 180 Plantillas 100% Offline
    - Cumplimiento SMPTE ST 2046-1 / EBU R95 (Title Safe 90% y legibilidad movil)
    - 6 Fuentes Broadcast SIL OFL empaquetadas (Inter, Montserrat, Playfair Display,
@@ -13,16 +13,16 @@
 
   const BUNDLED_FONTS = [
     { family: "Inter",            label: "★ Inter (Broadcast Sans)" },
-    { family: "Montserrat",       label: "★ Montserrat (Moderna / Titulos)" },
+    { family: "Montserrat",       label: "★ Montserrat (Moderna / Títulos)" },
     { family: "Playfair Display", label: "★ Playfair Display (Editorial / Biblia)" },
     { family: "Oswald",           label: "★ Oswald (Impacto / Conferencia)" },
-    { family: "Outfit",           label: "★ Outfit (Geometrica Limpia)" },
-    { family: "JetBrains Mono",   label: "★ JetBrains Mono (Reloj / Digitos)" }
+    { family: "Outfit",           label: "★ Outfit (Geométrica Limpia)" },
+    { family: "JetBrains Mono",   label: "★ JetBrains Mono (Reloj / Dígitos)" }
   ];
 
   const SERVICES = [
     { id: "lower_third", name: "Lower Third",     short: "LT",       icon: "🪪", color: "#2563EB", desc: "Predicador, cargo, tema del mensaje e invitados" },
-    { id: "scripture",   name: "Versiculos",      short: "BIBLIA",   icon: "📖", color: "#D97706", desc: "Citas biblicas con buscador rapido offline RV1909 e importador XML" },
+    { id: "scripture",   name: "Versículos",      short: "BIBLIA",   icon: "📖", color: "#D97706", desc: "Citas bíblicas con buscador rápido offline RV1909 e importador XML" },
     { id: "countdown",   name: "Cuenta Reg.",     short: "RELOJ",    icon: "⏱️", color: "#0EA5E9", desc: "Temporizador pre-culto con anillo SVG, tarjetas Flip y controles" },
     { id: "ticker",      name: "Cintillo",        short: "CINTILLO", icon: "📢", color: "#7C3AED", desc: "Franja de avisos en Title Safe sin reinicios ni cortes" },
     { id: "bug",         name: "En Vivo / Logo",  short: "MOSCA",    icon: "🔴", color: "#DC2626", desc: "Indicador EN VIVO, logo de la iglesia y reloj real" },
@@ -35,10 +35,10 @@
     { id: "slide-up",      name: "Subir suave (Broadcast)" },
     { id: "slide-down",    name: "Bajar suave" },
     { id: "fade",          name: "Fundido elegante" },
-    { id: "zoom-soft",     name: "Zoom cinematografico" },
+    { id: "zoom-soft",     name: "Zoom cinematográfico" },
     { id: "wipe-left",     name: "Cortina horizontal (Wipe)" },
     { id: "wipe-center",   name: "Apertura desde el centro" },
-    { id: "elastic",       name: "Rebote elastico moderno" },
+    { id: "elastic",       name: "Rebote elástico moderno" },
     { id: "flip-3d",       name: "Giro 3D Broadcast" },
     { id: "blur-in",       name: "Enfoque suave (Blur)" },
     { id: "broadcast-pop", name: "Impacto TV / Juvenil" }
@@ -515,16 +515,16 @@
       case "lower_third":
         return { title: "Pr. Juan Vera", subtitle: "Serie: Viviendo en Gracia • Culto Dominical", kicker: "MENSAJE DE HOY", imageUrl: "" };
       case "scripture":
-        return { reference: "Salmos 23:1", version: "RV1909", verse: "JEHOVÁ es mi pastor; nada me faltará." };
+        return { reference: "Salmos 23:1", version: "RV1909", verse: "JEHOVÁ es mi pastor; nada me faltará.", paginateLong: true, pageIndex: 0, maxCharsPerPage: 185 };
       case "countdown":
-        return { heading: "COMENZAMOS EN BREVE", subheading: "Prepara tu corazon • Comparte esta transmision", finishText: "¡BIENVENIDOS! YA COMENZAMOS", durationSec: 300, running: false, targetEpochMs: 0, pausedRemainingSec: 300 };
+        return { heading: "COMENZAMOS EN BREVE", subheading: "Prepara tu corazón • Comparte esta transmisión", finishText: "¡BIENVENIDOS! YA COMENZAMOS", countdownMode: "duration", targetTimeHHMM: "11:00", autoHideAfterFinishSec: 0, durationSec: 300, running: false, targetEpochMs: 0, pausedRemainingSec: 300 };
       case "ticker":
-        return { badge: "ANUNCIOS", messages: "Culto de Oracion: Miercoles 19:30h\nReunion de Jovenes: Sabado 18:00h\nEscuela Dominical para ninos: Domingos 11:00h", separator: "✦", speedSec: 28, tickerMode: "scroll" };
+        return { badge: "ANUNCIOS", messages: "Culto de Oración: Miércoles 19:30h\nReunión de Jóvenes: Sábado 18:00h\nEscuela Dominical para niños: Domingos 11:00h", separator: "✦", speedSec: 28, speedPxPerSec: 85, rotateSec: 5, tickerMode: "scroll" };
       case "bug":
-        return { label: "EN VIVO", sublabel: "CULTO DOMINICAL", showClock: true, showPulse: true, logoUrl: "" };
+        return { label: "EN VIVO", sublabel: "CULTO DOMINICAL", showClock: true, clockFormat: "24h", showSeconds: false, showPulse: true, autoShowWithObsStream: false, logoUrl: "" };
       case "giving":
       default:
-        return { kicker: "DIEZMOS Y OFRENDAS", title: "Siembra con alegria", details: "Bizum: 00000 • ES00 0000 0000 0000\nEscanea el QR con tu celular", handle: "@tuiglesia • www.tuiglesia.org", qrImageUrl: "" };
+        return { kicker: "DIEZMOS Y OFRENDAS", title: "Siembra con alegría", details: "Bizum: 00000 • ES00 0000 0000 0000\nEscanea el QR con tu celular", handle: "@tuiglesia • www.tuiglesia.org", qrText: "", qrImageUrl: "" };
     }
   }
 

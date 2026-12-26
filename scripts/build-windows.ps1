@@ -46,7 +46,7 @@ try {
     & cmake @ConfigureArgs
     if ($LASTEXITCODE -ne 0) { throw "CMake configure fallo." }
 
-    Write-Host "[BUILD] Compilando IglesiaStream Multi-RTMP..." -ForegroundColor Cyan
+    Write-Host "[BUILD] Compilando JVERA OBS MultiSuite (Multi-RTMP + Overlays Studio + Letras & Proyeccion)..." -ForegroundColor Cyan
     & cmake --build --preset windows-x64 --config RelWithDebInfo --parallel
     if ($LASTEXITCODE -ne 0) { throw "Compilacion fallo." }
 
@@ -55,11 +55,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cmake --install fallo." }
 
     if ($InstallToObs) {
-        $TargetDir = "C:\ProgramData\obs-studio\plugins\iglesia-multi-rtmp"
-        Write-Host "[INSTALL] Copiando plugin a $TargetDir..." -ForegroundColor Cyan
-        New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
-        Copy-Item -Path "release\windows-x64\iglesia-multi-rtmp\*" -Destination $TargetDir -Recurse -Force
-        Write-Host "[INSTALL] Instalado en OBS Studio! Reinicia OBS y abre Paneles > IglesiaStream • Multi-RTMP." -ForegroundColor Green
+        $Modules = @("iglesia-multi-rtmp", "jvera-overlays", "jvera-lyrics")
+        foreach ($Mod in $Modules) {
+            $SrcDir = Join-Path "release\windows-x64" $Mod
+            if (Test-Path $SrcDir) {
+                $TargetDir = Join-Path $env:ProgramData "obs-studio\plugins\$Mod"
+                Write-Host "[INSTALL] Copiando $Mod a $TargetDir..." -ForegroundColor Cyan
+                New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+                Copy-Item -Path (Join-Path $SrcDir "*") -Destination $TargetDir -Recurse -Force
+            }
+        }
+        Write-Host "[INSTALL] 3 utilidades instaladas en OBS Studio! Reinicia OBS y abre Paneles > JVERA Multi-RTMP, JVERA Overlays • Studio y JVERA Letras • Proyección." -ForegroundColor Green
     }
 
     if ($BuildInstaller) {
@@ -72,8 +78,11 @@ try {
         if (-not $Iscc) {
             Write-Host "Inno Setup 6 no esta instalado. Instalalo con: winget install JRSoftware.InnoSetup" -ForegroundColor Yellow
         } else {
-            Write-Host "[PACKAGE] Generando instalador .exe con Inno Setup..." -ForegroundColor Cyan
-            & $Iscc "installer\IglesiaObsSuite.iss"
+            $Spec = Get-Content (Join-Path $RepoRoot "buildspec.json") | ConvertFrom-Json
+            $AppVer = [string]$Spec.suite.version
+            if (Test-Path "installer\output") { Remove-Item "installer\output\*.exe" -Force -ErrorAction SilentlyContinue }
+            Write-Host "[PACKAGE] Generando instalador .exe v$AppVer con Inno Setup..." -ForegroundColor Cyan
+            & $Iscc "/DAppVersion=$AppVer" "installer\IglesiaObsSuite.iss"
             if ($LASTEXITCODE -ne 0) { throw "ISCC.exe fallo." }
             New-Item -ItemType Directory -Force -Path "dist" | Out-Null
             Copy-Item -Path "installer\output\*.exe" -Destination "dist\" -Force

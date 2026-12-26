@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JVERA Overlays Studio v0.2.2 — Panel Visual & Biblia Offline</title>
+<title>JVERA Overlays Studio v1.0.0 — 180 Plantillas, Biblia Offline & Control Deck</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
 <link rel="stylesheet" href="./fonts.css" />
 <link rel="stylesheet" href="./styles-stage.css" />
 <link rel="stylesheet" href="./styles-studio.css" />
@@ -16,7 +17,7 @@
     <div style="font-size:30px;">🔐</div>
     <h2 style="margin:4px 0 0; font-size:18px;">Acceso Protegido por Wi-Fi</h2>
     <p style="margin:6px 0 12px; color:#94a3b8; font-size:12px; line-height:1.45;">
-      Ingresa el <strong>PIN de 6 digitos</strong> que aparece en el panel <em>JVERA Overlays • Studio</em> dentro de OBS Studio.
+      Ingresa el <strong>PIN de 6 dígitos</strong> que aparece en el panel <em>JVERA Overlays • Studio</em> dentro de OBS Studio.
     </p>
     <input id="pinInput" class="pin-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
     <div id="pinError" style="color:#f87171; font-size:11.5px; min-height:16px; margin-top:4px;"></div>
@@ -27,30 +28,32 @@
 <!-- BARRA SUPERIOR COMPACTA (SIN DESBORDE EN 1280px / 1366px) -->
 <header class="topbar">
   <div class="brand-left">
-    <div class="brand-mark">JV</div>
+    <img src="./favicon.png" class="brand-mark-img" alt="JV" />
     <div class="brand-titles">
       <strong style="font-size:13px;">JVERA Overlays Studio</strong>
-      <div style="font-size:10px; color:#94a3b8;">v0.2.2 • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
+      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.0</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
     </div>
     <span id="connPill" class="conn-pill">● OBS</span>
-    <button id="updatePillBtn" class="upd-pill" onclick="openModal('aboutModal')" title="Nueva version disponible de JVERA OBS MultiSuite"></button>
+    <button id="updatePillBtn" class="upd-pill" onclick="openModal('aboutModal')" title="Nueva versión disponible de JVERA OBS MultiSuite"></button>
   </div>
 
-  <!-- SELECTOR DE MODO (RESUELVE PANTALLAS PEQUENAS EN 1 CLIC) -->
+  <!-- SELECTOR DE MODO (RESUELVE PANTALLAS PEQUEÑAS EN 1 CLIC) -->
   <div class="mode-switch" role="tablist" aria-label="Modo de trabajo">
-    <button id="btnModeWorship" class="mode-btn" onclick="setViewMode('worship')" title="Oculta el editor CSS derecho y maximiza el buscador biblico y la operacion en vivo">🔴 Modo Culto</button>
-    <button id="btnModeDesign" class="mode-btn active" onclick="setViewMode('design')" title="Muestra el Inspector completo para disenar colores, fuentes y animaciones">🎨 Modo Diseno</button>
+    <button id="btnModeWorship" class="mode-btn" onclick="setViewMode('worship')" title="Oculta el editor derecho y maximiza el buscador bíblico y la operación en vivo">🔴 Modo Culto</button>
+    <button id="btnModeDesign" class="mode-btn active" onclick="setViewMode('design')" title="Muestra el Inspector completo para diseñar colores, fuentes y animaciones">🎨 Modo Diseño</button>
   </div>
 
   <div class="top-actions">
     <button id="btnUndo" class="btn btn-sm" onclick="undoAction()" disabled title="Deshacer (Ctrl+Z)">↶</button>
     <button id="btnRedo" class="btn btn-sm" onclick="redoAction()" disabled title="Rehacer (Ctrl+Y)">↷</button>
     <button class="btn btn-sm btn-amber" onclick="openModal('bibleManagerModal')" title="Instalar, descargar o gestionar Biblias offline">📖 Biblias</button>
+    <button class="btn btn-sm" onclick="openModal('messagesModal')" title="Saludos, preguntas y peticiones de oración en pantalla">💬 Mensajes</button>
+    <a class="btn btn-sm" href="./deck" target="_blank" rel="noopener" style="text-decoration:none;" title="Abrir JVERA Control Deck táctil para tablet / celular">🎛 Deck</a>
     <button class="btn btn-sm" onclick="openModal('brandModal')" title="Colores, logo y fuente de tu iglesia">🎨 Marca</button>
     <button class="btn btn-sm" onclick="openModal('themesModal')" title="Importar y exportar proyectos o paquetes de plantillas">📦 Proyecto</button>
     <button class="btn btn-sm" onclick="openModal('connectModal')" title="OBS, Wi-Fi PIN y Stream Deck">📱 OBS / Wi-Fi</button>
     <button class="btn btn-sm" onclick="openModal('aboutModal')" title="Actualizaciones y Acerca de Juan Vera · Juda Services">ℹ</button>
-    <button class="btn btn-sm btn-red" onclick="clearAllLive()" title="Atajo de panico: Shift + ESC">■ OCULTAR TODO</button>
+    <button class="btn btn-sm btn-red" onclick="clearAllLive()" title="Atajo de pánico: Shift + ESC">■ OCULTAR TODO</button>
   </div>
 </header>
 
@@ -73,27 +76,38 @@
       <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
         <select id="bgModeSelect" style="width:auto; padding:4px 7px; font-size:11px;" onchange="setPreviewBg(this.value)">
           <option value="bg-church-dark">Culto Oscuro</option>
-          <option value="bg-church-warm">Alabanza Calido</option>
+          <option value="bg-church-warm">Alabanza Cálido</option>
           <option value="bg-checker">Transparente</option>
           <option value="bg-chroma">Chroma Verde</option>
         </select>
         <button id="btnGuides" class="btn btn-sm active" onclick="toggleGuides()" title="SMPTE ST 2046-1: Action Safe 93% + Title Safe 90%">⊞ SMPTE</button>
-        <button class="btn btn-sm" onclick="centerSelectedHorizontally()" title="Centra horizontalmente el overlay seleccionado al milimetro en 1920px">⫯ Centrar H</button>
-        <button id="btnMobileGuide" class="btn btn-sm" onclick="toggleMobileGuide()" title="Zona de controles YouTube/Instagram movil">📱 Movil</button>
-        <button id="btnPreviewSelected" class="btn btn-sm active" onclick="togglePreviewSelected()" title="Previsualizar el overlay seleccionado aunque este oculto en OBS">👁 Previo</button>
-        <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()" title="Al editar texto de un grafico EN AIRE guarda borrador hasta pulsar Actualizar">🛡 Borrador</button>
-        <button id="btnExclusive" class="btn btn-sm active" onclick="toggleExclusiveChannel()" title="Oculta automaticamente otro Lower Third o Versiculo del mismo canal">⇄ Exclusivo</button>
-        <button id="btnCompactStage" class="btn btn-sm" onclick="toggleCompactStage()" title="Compactar lienzo para dar mas espacio a Biblia y plantillas">⤡ Compacto</button>
+        <button class="btn btn-sm" onclick="centerSelectedHorizontally()" title="Centra horizontalmente el overlay seleccionado al milímetro en 1920px">⫯ Centrar H</button>
+        <button id="btnMobileGuide" class="btn btn-sm" onclick="toggleMobileGuide()" title="Zona de controles YouTube/Instagram móvil">📱 Móvil</button>
+        <button id="btnVerticalGuide" class="btn btn-sm" onclick="toggleVerticalGuide()" title="Zona central 9:16 para TikTok Live / Instagram Reels / Shorts">📐 9:16</button>
+        <button id="btnPreviewSelected" class="btn btn-sm active" onclick="togglePreviewSelected()" title="Previsualizar el overlay seleccionado aunque esté oculto en OBS">👁 Previo</button>
+        <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()" title="Al editar texto de un gráfico EN AIRE guarda borrador hasta pulsar Actualizar">🛡 Borrador</button>
+        <button id="btnExclusive" class="btn btn-sm active" onclick="toggleExclusiveChannel()" title="Oculta automáticamente otro Lower Third o Versículo del mismo canal">⇄ Exclusivo</button>
+        <button id="btnCompactStage" class="btn btn-sm" onclick="toggleCompactStage()" title="Compactar lienzo para dar más espacio a Biblia y plantillas">⤡ Compacto</button>
       </div>
       <div style="display:flex; gap:5px;">
-        <button class="btn btn-sm" onclick="testSelectedAnim()" title="Probar animacion de entrada">▶ Anim</button>
+        <button class="btn btn-sm" onclick="testSelectedAnim()" title="Probar animación de entrada">▶ Anim</button>
         <button id="btnStageLiveToggle" class="btn btn-sm btn-green" onclick="toggleSelectedLive()">▶ PONER EN AIRE</button>
+      </div>
+    </div>
+
+    <!-- BARRA DE CONEXIÓN OBS 1-CLIC (SE OCULTA AUTOMÁTICAMENTE CUANDO LA CAPA ESTÁ ACTIVA EN OBS) -->
+    <div id="obsAttachBanner" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#2b2110; border:1px solid #d97706; border-radius:8px; padding:6px 10px;">
+      <span id="obsAttachBannerText" style="font-size:11.5px; color:#fde68a; font-weight:700;">⚠️ La capa de Overlays aún no está conectada en tu escena actual de OBS.</span>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button id="obsAttachCurBtn" class="btn btn-sm btn-green" onclick="attachOverlayInObs('current')">➕ Conectar Escena Actual</button>
+        <button class="btn btn-sm" onclick="attachOverlayInObs('all')">🌐 Todas las Escenas</button>
+        <button class="btn btn-sm" onclick="sendObsTestPulse()" title="Muestra un aviso verde de 3 segundos en OBS para confirmar señal">👁 Probar</button>
       </div>
     </div>
 
     <!-- BARRA DE BORRADOR PENDIENTE -->
     <div id="draftBar" class="draft-bar">
-      <span style="font-size:11.5px; color:#fde68a; font-weight:700;">✏️ Borrador local activo (OBS sigue mostrando la version anterior):</span>
+      <span style="font-size:11.5px; color:#fde68a; font-weight:700;">✏️ Borrador local activo (OBS sigue mostrando la versión anterior):</span>
       <div style="display:flex; gap:6px;">
         <button class="btn btn-sm btn-amber" onclick="commitSelectedDraft()">🔄 Actualizar en Aire</button>
         <button class="btn btn-sm" onclick="discardSelectedDraft()">Descartar</button>
@@ -109,8 +123,11 @@
           <div class="guide-cy"></div>
         </div>
         <div id="mobileGuides" class="mobile-guides">
-          <div class="mob-top">UI Movil / Titulo Stream</div>
-          <div class="mob-bottom">Controles YouTube / Chat Movil</div>
+          <div class="mob-top">UI Móvil / Título Stream</div>
+          <div class="mob-bottom">Controles YouTube / Chat Móvil</div>
+        </div>
+        <div id="verticalGuides" class="vertical-guides">
+          <div class="v916-box"><span class="v916-lbl">9:16 VERTICAL (TikTok / Reels)</span></div>
         </div>
         <div id="stageScaler" class="stage-scaler">
           <div id="studioStageRoot" class="jvera-stage-root"></div>
@@ -120,23 +137,24 @@
       <!-- Barra de control en vivo para Cuenta Regresiva -->
       <div id="cdLiveBar" class="cd-live-bar">
         <strong style="font-size:11px; color:#38bdf8;">⏱️ Reloj:</strong>
-        <button class="btn btn-sm btn-green" onclick="cdControl('start')">▶ Iniciar</button>
-        <button class="btn btn-sm" onclick="cdControl('pause')">⏸ Pausar</button>
+        <span id="cdLiveReadout" class="cd-live-readout">05:00</span>
+        <button id="btnCdStart" class="btn btn-sm btn-green" onclick="cdControl('start')">▶ Iniciar</button>
+        <button id="btnCdPause" class="btn btn-sm" onclick="cdControl('pause')">⏸ Pausar</button>
         <button class="btn btn-sm" onclick="cdControl('reset')">↺ Reiniciar</button>
         <button class="btn btn-sm" onclick="cdControl('plus60')">+1m</button>
         <button class="btn btn-sm" onclick="cdControl('minus60')">-1m</button>
       </div>
     </div>
 
-    <!-- DOCK INFERIOR CENTRAL CON PESTANAS: PLANTILLAS (OFICIALES vs MIAS) Y BIBLIA RAPIDA -->
+    <!-- DOCK INFERIOR CENTRAL CON PESTAÑAS: PLANTILLAS (OFICIALES vs MÍAS) Y BIBLIA RÁPIDA -->
     <div class="bottom-dock">
       <div class="dock-tabs-bar">
-        <button id="dtab-templates" class="dock-tab active" onclick="switchBottomTab('templates')">🎨 Plantillas (Oficiales / Mias)</button>
+        <button id="dtab-templates" class="dock-tab active" onclick="switchBottomTab('templates')">🎨 Plantillas (Oficiales / Mías)</button>
         <button id="dtab-bible" class="dock-tab" onclick="switchBottomTab('bible')">📖 Biblia en Vivo <span class="kbd-chip">F7</span></button>
         <div id="dockRightInfo" class="dock-right-info"></div>
       </div>
 
-      <!-- PANE 1: GALERIA DE PLANTILLAS (SEPARACION CLARA: OFICIALES PROTEGIDAS vs MIS PLANTILLAS) -->
+      <!-- PANE 1: GALERÍA DE PLANTILLAS (SEPARACIÓN CLARA: OFICIALES PROTEGIDAS vs MIS PLANTILLAS) -->
       <div id="pane-templates" class="dock-pane active">
         <div class="gallery-bar">
           <div class="source-switch">
@@ -151,24 +169,30 @@
               <input type="checkbox" id="chkKeepColors" />
               <span>Mantener colores</span>
             </label>
-            <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda el diseno actual como una plantilla propia aparte de las oficiales">⭐ Guardar como Mi Plantilla</button>
-            <button class="btn btn-sm" onclick="resetSelectedToFactory()" title="Restaura el overlay actual a los valores originales de su plantilla base">↺ Fabrica</button>
+            <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda el diseño actual como una plantilla propia aparte de las oficiales">⭐ Guardar como Mi Plantilla</button>
+            <button class="btn btn-sm" onclick="resetSelectedToFactory()" title="Restaura el overlay actual a los valores originales de su plantilla base">↺ Fábrica</button>
           </div>
         </div>
         <div id="galleryGrid" class="gallery-grid"></div>
       </div>
 
-      <!-- PANE 2: PANEL BIBLICO ULTRARRAPIDO (3 COLUMNAS + DOBLE CLIC EN AIRE) -->
+      <!-- PANE 2: PANEL BÍBLICO ULTRARRÁPIDO (3 COLUMNAS + DOBLE CLIC EN AIRE) -->
       <div id="pane-bible" class="dock-pane">
         <div class="bible-toolbar">
           <div class="bible-search-box">
-            <input id="bibleSearchInput" type="text" placeholder="Escribe rapido: jn3:16, 1co13:4-7, sal 23 o palabra clave... (Enter = Al Aire)" oninput="onBibleQueryInput(this.value)" onkeydown="onBibleKeyDown(event)" />
+            <input id="bibleSearchInput" type="text" placeholder="Escribe rápido: jn3:16, 1co13:4-7, sal 23 o palabra clave... (Enter = Al Aire)" oninput="onBibleQueryInput(this.value)" onkeydown="onBibleKeyDown(event)" />
           </div>
-          <select id="bibleVersionSelect" style="width:160px; padding:5px 7px; font-size:11px;" onchange="onBibleSourceChanged(this.value)" title="Cambiar traduccion al vuelo"></select>
+          <select id="bibleVersionSelect" style="width:160px; padding:5px 7px; font-size:11px;" onchange="onBibleSourceChanged(this.value)" title="Cambiar traducción al vuelo"></select>
           <button id="btnBibleInstant" class="btn btn-sm active" onclick="toggleBibleInstantAir()" title="Doble clic, Enter y Ant/Sig proyectan directo en vivo sin pasar por borrador">⚡ Directo al Aire</button>
-          <button class="btn btn-sm" onclick="stepBibleVerse(-1)" title="Versiculo anterior (Flecha Arriba)">◀ Ant</button>
-          <button class="btn btn-sm" onclick="stepBibleVerse(1)" title="Siguiente versiculo (Flecha Abajo)">Sig ▶</button>
-          <button class="btn btn-sm" onclick="addCurrentVerseToQueue()" title="Guardar cita actual en la Cola de Predica">📌 +Cola</button>
+          <button class="btn btn-sm" onclick="stepBibleVerse(-1)" title="Versículo anterior (Flecha Arriba)">◀ Ant</button>
+          <button class="btn btn-sm" onclick="stepBibleVerse(1)" title="Siguiente versículo (Flecha Abajo)">Sig ▶</button>
+          <span id="biblePageControls" class="bib-page-ctl" style="display:none;">
+            <button class="btn btn-sm" onclick="stepBiblePage(-1)" title="Página anterior (Flecha Izquierda)">‹</button>
+            <span id="biblePageLbl" class="bib-page-lbl">1/2</span>
+            <button class="btn btn-sm" onclick="stepBiblePage(1)" title="Siguiente página (Flecha Derecha)">›</button>
+          </span>
+          <button id="btnBibleClearAir" class="btn btn-sm btn-red" onclick="hideScriptureAir()" title="Quitar versículo del aire inmediatamente" style="display:none;">■ Quitar Biblia</button>
+          <button class="btn btn-sm" onclick="addCurrentVerseToQueue()" title="Guardar cita actual en la Cola de Prédica">📌 +Cola</button>
           <button class="btn btn-sm btn-blue" onclick="openModal('bibleManagerModal')">📥 Instalar</button>
         </div>
 
@@ -232,10 +256,10 @@
       <button class="btn btn-sm" onclick="closeModal('saveTplModal')">✕</button>
     </div>
     <div style="font-size:11.5px; color:#94a3b8; line-height:1.45;">
-      Guarda el diseno completo actual (estructura, colores, material, tipografia, posicion y animacion) en tu coleccion separada <strong>⭐ Mis Plantillas</strong> sin modificar las 180 plantillas oficiales protegidas.
+      Guarda el diseño completo actual (estructura, colores, material, tipografía, posición y animación) en tu colección separada <strong>⭐ Mis Plantillas</strong> sin modificar las 180 plantillas oficiales protegidas.
     </div>
-    <div class="field"><label>Nombre de tu plantilla</label><input id="ctName" type="text" placeholder="Ej: Domingo Predica Iglesia, Jovenes 2026..." /></div>
-    <div class="field"><label>Etiqueta / Categoria</label><input id="ctTag" type="text" value="Iglesia" placeholder="Ej: Iglesia, Jovenes, Conferencia..." /></div>
+    <div class="field"><label>Nombre de tu plantilla</label><input id="ctName" type="text" placeholder="Ej: Domingo Prédica Iglesia, Jóvenes 2026..." /></div>
+    <div class="field"><label>Etiqueta / Categoría</label><input id="ctTag" type="text" value="Iglesia" placeholder="Ej: Iglesia, Jóvenes, Conferencia..." /></div>
     <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
       <button class="btn" onclick="closeModal('saveTplModal')">Cancelar</button>
       <button class="btn btn-amber" onclick="confirmSaveCustomTemplate()">⭐ Guardar Plantilla Propia</button>
@@ -261,7 +285,7 @@
     <div class="box-card">
       <strong style="font-size:12px;">Instalar Biblia desde archivo en tu PC (RVR1960, NVI, NTV, LBLA, etc.)</strong>
       <div style="font-size:11px; color:#94a3b8; line-height:1.45;">
-        Compatible con <strong>6 formatos estandar</strong>: <code>Zefania XML</code>, <code>OpenSong XML</code>, <code>OSIS XML</code>, <code>USFX XML</code>, <code>Beblia XML</code>, <code>JSON / .fsb</code> y <code>CSV</code>. Se convierte y guarda localmente para operar 100% sin internet.
+        Compatible con <strong>6 formatos estándar</strong>: <code>Zefania XML</code>, <code>OpenSong XML</code>, <code>OSIS XML</code>, <code>USFX XML</code>, <code>Beblia XML</code>, <code>JSON / .fsb</code> y <code>CSV</code>. Se convierte y guarda localmente para operar 100% sin internet.
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <button class="btn btn-blue" onclick="document.getElementById('fileBibleInput').click()">📂 Seleccionar archivo de Biblia (.xml / .json / .fsb / .csv)</button>
@@ -281,10 +305,10 @@
       </div>
     </div>
 
-    <!-- 3. CATALOGO DE BIBLIAS LIBRES 1-CLIC -->
+    <!-- 3. CATÁLOGO DE BIBLIAS LIBRES 1-CLIC -->
     <div class="box-card">
-      <strong style="font-size:12px;">Catalogo de Biblias con Licencia Abierta (Instalar en 1 clic — quedan offline)</strong>
-      <div style="font-size:11px; color:#94a3b8;">Solo requiere internet durante la descarga inicial; despues funcionan 100% offline incluso en tablets Wi-Fi.</div>
+      <strong style="font-size:12px;">Catálogo de Biblias con Licencia Abierta (Instalar en 1 clic — quedan offline)</strong>
+      <div style="font-size:11px; color:#94a3b8;">Solo requiere internet durante la descarga inicial; después funcionan 100% offline incluso en tablets Wi-Fi.</div>
       <div id="catalogBiblesList" style="display:flex; flex-direction:column; gap:6px;"></div>
     </div>
   </div>
@@ -305,7 +329,7 @@
       <div class="color-chip"><span>Texto Principal</span><input id="bkText" type="color" /></div>
     </div>
     <div class="field">
-      <label>Tipografia Principal de la Iglesia</label>
+      <label>Tipografía Principal de la Iglesia</label>
       <select id="bkFont"></select>
     </div>
     <div class="field">
@@ -357,12 +381,19 @@
       <button class="btn btn-sm" onclick="closeModal('connectModal')">✕</button>
     </div>
     <div class="field">
-      <label>1. URL de Salida Transparente para OBS (Fuente de Navegador 1920x1080)</label>
+      <label>1. Conectar Capa Transparente en OBS (1 clic automático o URL manual 1920×1080)</label>
+      <div id="infoObsLayerStatus" style="font-size:11.5px; color:#fde68a; margin-bottom:4px; font-weight:700;"></div>
       <div id="infoStageUrl" class="url-box">http://127.0.0.1:4480/stage</div>
-      <button class="btn btn-sm btn-blue" style="align-self:flex-start;" onclick="copyTextById('infoStageUrl')">📋 Copiar URL OBS</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-green" onclick="attachOverlayInObs('current')">➕ Conectar Escena Actual</button>
+        <button class="btn btn-sm" onclick="attachOverlayInObs('all')">🌐 Todas las Escenas</button>
+        <button class="btn btn-sm" onclick="sendObsTestPulse()">👁 Probar señal (3s)</button>
+        <button class="btn btn-sm btn-blue" onclick="copyTextById('infoStageUrl')">📋 Copiar URL OBS</button>
+        <a class="btn btn-sm" href="./deck" target="_blank" rel="noopener" style="text-decoration:none;">🎛 Abrir Control Deck</a>
+      </div>
     </div>
     <div class="field">
-      <label>2. URL Wi-Fi para Tablet / Otra Laptop (protegida por PIN de 6 digitos)</label>
+      <label>2. URL Wi-Fi para Tablet / Otra Laptop (protegida por PIN de 6 dígitos)</label>
       <div id="infoLanUrl" class="url-box">Activa "Permitir control por Wi-Fi" en el Dock de OBS</div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <button class="btn btn-sm btn-green" onclick="copyTextById('infoLanUrl')">📋 Copiar Enlace Tablet</button>
@@ -370,12 +401,12 @@
       </div>
     </div>
     <div class="box-card">
-      <strong style="font-size:12px;">3. Integracion Stream Deck / Bitfocus Companion (HTTP GET/POST local)</strong>
+      <strong style="font-size:12px;">3. Integración Stream Deck / Bitfocus Companion (HTTP POST local)</strong>
       <div id="infoCompanionBox" class="url-box" style="font-size:11px; line-height:1.55;"></div>
       <button class="btn btn-sm" style="align-self:flex-start;" onclick="copyTextById('infoCompanionBox')">📋 Copiar endpoints Companion</button>
     </div>
     <div style="font-size:11.5px; color:#94a3b8; line-height:1.45;">
-      <strong>Atajos en Estudio:</strong> <code>F7</code> / <code>Ctrl+B</code> abre Biblia y enfoca el buscador • <code>Doble clic</code> o <code>Enter</code> saca versiculo EN AIRE • <code>Shift+ESC</code> oculta todo • <code>Alt+1..9</code> dispara escaleta desde cualquier pestana.
+      <strong>Atajos en Estudio:</strong> <code>F7</code> / <code>Ctrl+B</code> abre Biblia y enfoca el buscador • <code>Doble clic</code> o <code>Enter</code> saca versículo EN AIRE • <code>Shift+ESC</code> oculta todo • <code>Alt+1..9</code> dispara escaleta desde cualquier pestaña.
     </div>
   </div>
 </div>
@@ -392,10 +423,10 @@
     <div class="box-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <strong style="font-size:12.5px;">🔄 Actualizaciones de JVERA OBS MultiSuite</strong>
-        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v0.2.2</span>
+        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.0</span>
       </div>
       <div id="updMsgModal" style="font-size:11.5px;color:#cbd5e1;line-height:1.45;">
-        Comprueba si hay una nueva version oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.
+        Comprueba si hay una nueva versión oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.
       </div>
       <div id="updReleaseCard" style="display:none;background:#13261e;border:1px solid #22c55e;border-radius:9px;padding:10px;flex-direction:column;gap:7px;">
         <strong id="updRelTitle" style="color:#86efac;font-size:13px;"></strong>
@@ -403,7 +434,7 @@
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
           <a id="updDownloadLink" class="btn btn-sm btn-green" href="#" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Descargar Instalador (.exe)</a>
           <a id="updGithubLink" class="btn btn-sm" href="#" target="_blank" rel="noopener" style="text-decoration:none;">Ver en GitHub ↗</a>
-          <button class="btn btn-sm" onclick="skipLatestUpdate()" style="margin-left:auto;">Omitir version</button>
+          <button class="btn btn-sm" onclick="skipLatestUpdate()" style="margin-left:auto;">Omitir versión</button>
         </div>
       </div>
       <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
@@ -415,15 +446,15 @@
     <!-- TARJETA PROFESIONAL: JUAN VERA · JUDA SERVICES -->
     <div class="author-card">
       <div style="display:flex;align-items:center;gap:12px;">
-        <div class="brand-mark" style="width:44px;height:44px;font-size:18px;border-radius:12px;">JV</div>
+        <img src="./favicon.png" class="brand-mark-img" style="width:46px;height:46px;border-radius:11px;" alt="JV" />
         <div>
           <strong style="font-size:15px;color:#ffffff;">Juan Vera — Desarrollador & Fundador de Juda Services</strong>
-          <div style="font-size:11.5px;color:#93c5fd;margin-top:2px;">Software a medida • Plugins OBS • Automatizaciones con IA • Produccion Audiovisual</div>
+          <div style="font-size:11.5px;color:#93c5fd;margin-top:2px;">Software a medida • Plugins OBS • Automatizaciones con IA • Producción Audiovisual</div>
         </div>
       </div>
       <p style="margin:0;font-size:11.5px;color:#cbd5e1;line-height:1.5;">
-        <strong>JVERA OBS MultiSuite</strong> es una iniciativa de codigo abierto creada por <strong>Juan Vera</strong> en <strong>Juda Services</strong> para equipar a iglesias y equipos creativos con herramientas reales, nativas y sin anuncios.
-        Si necesitas un plugin personalizado para OBS, web profesional, automatizacion con IA o soporte tecnico para tu iglesia o empresa, visita nuestra web oficial:
+        <strong>JVERA OBS MultiSuite</strong> es una iniciativa de código abierto creada por <strong>Juan Vera</strong> en <strong>Juda Services</strong> para equipar a iglesias y equipos creativos con herramientas reales, nativas y sin anuncios.
+        Si necesitas un plugin personalizado para OBS, web profesional, automatización con IA o soporte técnico para tu iglesia o empresa, visita nuestra web oficial:
       </p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <a class="btn btn-blue" href="https://judaservices.com" target="_blank" rel="noopener" style="text-decoration:none;">🌐 Visitar judaservices.com ↗</a>
@@ -433,14 +464,72 @@
   </div>
 </div>
 
+<!-- MODAL: MENSAJES, SALUDOS Y PETICIONES DE ORACIÓN EN PANTALLA -->
+<div id="messagesModal" class="modal-bg">
+  <div class="modal-card" style="max-width:600px;">
+    <div class="modal-hdr">
+      <h3>💬 Mensajes, Saludos & Peticiones en Pantalla</h3>
+      <button class="btn btn-sm" onclick="closeModal('messagesModal')">✕</button>
+    </div>
+    <div class="box-card">
+      <div class="row2">
+        <div class="field"><label>Nombre / Persona</label><input id="msgAuthor" type="text" placeholder="Ej: Familia Gómez / Hno. Carlos" /></div>
+        <div class="field">
+          <label>Plataforma y Tipo</label>
+          <div style="display:flex;gap:6px;">
+            <select id="msgPlatform"><option>YouTube</option><option>Facebook</option><option>Instagram</option><option>TikTok</option><option>WhatsApp</option><option>Iglesia</option></select>
+            <select id="msgCategory"><option>Saludo</option><option>Oración</option><option>Pregunta</option><option>Testimonio</option></select>
+          </div>
+        </div>
+      </div>
+      <div class="field"><label>Mensaje o petición</label><textarea id="msgText" rows="2" placeholder="Escribe o pega el comentario de la transmisión..."></textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-sm btn-blue" onclick="window.__msgAdd(false)">+ Guardar en lista</button>
+        <button class="btn btn-sm btn-green" onclick="window.__msgAdd(true)">▶ Guardar y Poner EN AIRE</button>
+      </div>
+    </div>
+    <div id="liveMessagesList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;"></div>
+  </div>
+</div>
+
 <!-- INPUTS OCULTOS PARA SUBIDA LOCAL OFFLINE -->
 <input id="fileImageInput" type="file" accept="image/*" style="display:none;" onchange="handleAssetFilePicked(this, 'image')" />
 <input id="fileFontInput" type="file" accept=".ttf,.otf,.woff,.woff2" style="display:none;" onchange="handleAssetFilePicked(this, 'font')" />
 <input id="fileBibleInput" type="file" accept=".xml,.json,.fsb,.csv,.txt,.sqlite,.bblx" style="display:none;" onchange="handleBibleFilePicked(this)" />
 
+<!-- MODAL GENÉRICO NO BLOQUEANTE (REEMPLAZA alert/confirm/prompt NATIVOS) -->
+<div id="dialogModal" class="modal-bg">
+  <div class="modal-card" style="max-width:440px;">
+    <div class="modal-hdr">
+      <h3 id="dlgTitle">Confirmación</h3>
+      <button class="btn btn-sm" onclick="resolveDialogModal(null)">✕</button>
+    </div>
+    <div id="dlgMsg" style="font-size:12px; color:#cbd5e1; line-height:1.5; white-space:pre-line;"></div>
+    <div id="dlgInputWrap" class="field" style="display:none;">
+      <input id="dlgInput" type="text" />
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+      <button id="dlgCancelBtn" class="btn" onclick="resolveDialogModal(null)">Cancelar</button>
+      <button id="dlgOkBtn" class="btn btn-blue" onclick="confirmDialogModal()">Aceptar</button>
+    </div>
+  </div>
+</div>
+
+<!-- BARRA TÁCTIL INFERIOR PARA TABLETS / MÓVILES (<=1024px) -->
+<nav id="mobileTabBar" class="mobile-tab-bar" aria-label="Control rápido móvil">
+  <button class="mob-nav-btn active" data-mob-view="rundown" onclick="setMobilePane('rundown')">📋 Escaleta</button>
+  <button class="mob-nav-btn" data-mob-view="stage" onclick="setMobilePane('stage')">📺 Lienzo</button>
+  <button class="mob-nav-btn" data-mob-view="bible" onclick="setMobilePane('bible')">📖 Biblia</button>
+  <button class="mob-nav-btn mob-panic" onclick="clearAllLive()">■ Pánico</button>
+</nav>
+
+<div id="jvToastWrap" class="jv-toast-wrap" aria-live="polite"></div>
+
+<script src="./qr-svg.js"></script>
 <script src="./templates-catalog.js"></script>
 <script src="./renderer.js"></script>
 <script src="./bible-engine.js"></script>
+<script src="./messages-ui.js"></script>
 <script src="./studio-app.js"></script>
 </body>
 </html>

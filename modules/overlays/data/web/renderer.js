@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JVERA Overlays Studio — Motor de Renderizado Compartido (v0.2.0 Pro)
+   JVERA Overlays Studio — Motor de Renderizado Compartido (v1.0.0 Pro)
    - Fidelidad 1:1 entre /stage (OBS), /studio (lienzo) y galeria de 180 plantillas
    - Sanitizacion estricta de customCss (0% riesgo XSS / inyeccion HTML)
    - Motor de diffing por item (computeItemRenderKey) + patchLiveNodes sin
@@ -12,9 +12,9 @@
   const SURFACES = [
     { id: "satin-grad",      name: "Satinado Broadcast (Recomendado)" },
     { id: "matte",           name: "Mate Estudio" },
-    { id: "frosted-grain",   name: "Acrilico Texturizado (Frosted)" },
-    { id: "luminous-edge",   name: "Borde Luminoso (Adoracion)" },
-    { id: "solid-tv",        name: "Solido TV (Alto Contraste)" },
+    { id: "frosted-grain",   name: "Acrílico Texturizado (Frosted)" },
+    { id: "luminous-edge",   name: "Borde Luminoso (Adoración)" },
+    { id: "solid-tv",        name: "Sólido TV (Alto Contraste)" },
     { id: "outline-minimal", name: "Contorno Minimalista" }
   ];
 
@@ -55,28 +55,41 @@
     return String(val || "Inter").replace(/[^a-zA-Z0-9 _\-]/g, "").trim() || "Inter";
   }
 
+  function activeLanPin() {
+    try {
+      if (typeof window !== "undefined" && window.location && window.location.search) {
+        const qp = new URLSearchParams(window.location.search).get("pin");
+        if (qp) return qp.trim();
+      }
+      if (typeof sessionStorage !== "undefined") {
+        return (sessionStorage.getItem("jvera_lan_pin") || "").trim();
+      }
+    } catch (_) {}
+    return "";
+  }
+
   function sanitizeAssetUrl(url) {
     const s = String(url || "").trim();
-    if (!s) return "";
-    if (/^(\/assets\/|\.\/|data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,)/i.test(s)) {
+    if (!s || /["'()<>\r\n\\]/.test(s)) return "";
+    if (/^\/assets\/[a-zA-Z0-9._-]+(\?pin=[0-9A-Za-z._-]+)?$/.test(s)) {
+      if (!s.includes("pin=")) {
+        const p = activeLanPin();
+        if (p && /^[0-9A-Za-z._-]+$/.test(p)) return s + "?pin=" + encodeURIComponent(p);
+      }
+      return s;
+    }
+    if (s === "./favicon.png" || /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) {
       return s;
     }
     return "";
   }
 
-  // Sanitiza declaraciones CSS personalizadas de forma estricta (anti-XSS)
+  // Sanitiza declaraciones CSS personalizadas de forma estricta (anti-XSS y anti-exfiltración)
   function sanitizeCustomCss(rawCss) {
     if (!rawCss || typeof rawCss !== "string") return "";
-    // Rechazar intentos de romper el bloque <style> o ejecutar expresiones/imports
     const cleaned = rawCss
       .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/[<>"{}]/g, "")
-      .replace(/@import/gi, "")
-      .replace(/expression\s*\(/gi, "")
-      .replace(/javascript\s*:/gi, "")
-      .replace(/behavior\s*:/gi, "")
-      .replace(/-moz-binding\s*:/gi, "")
-      .replace(/url\s*\([^)]*\)/gi, "");
+      .replace(/[<>"{}]/g, "");
 
     const safeDecls = [];
     const parts = cleaned.split(";");
@@ -87,7 +100,15 @@
       const val = part.slice(idx + 1).trim();
       if (!/^[a-z-]{2,40}$/.test(prop)) continue;
       if (!val || val.length > 160) continue;
-      if (/backdrop-filter/i.test(prop)) continue; // Bloqueado en CEF por rendimiento
+      if (/backdrop-filter|behavior|-moz-binding/i.test(prop)) continue;
+      // Rechazar la declaración entera si contiene escapes (\), esquemas externos, url(), image-set(), expression() o @
+      if (/[\\@]|https?:|data:|javascript:|url\s*\(|image-set\s*\(|expression\s*\(|onerror|onload/i.test(val)) continue;
+      // Si usa funciones CSS "(", permitir solo funciones visuales seguras (rgb/rgba/hsl/gradient/calc/drop-shadow/var)
+      const fnMatches = val.match(/[a-z0-9_-]+\s*\(/gi);
+      if (fnMatches) {
+        const allowedFns = /^(rgb|rgba|hsl|hsla|linear-gradient|radial-gradient|calc|drop-shadow|var)\s*\($/i;
+        if (!fnMatches.every(fn => allowedFns.test(fn))) continue;
+      }
       safeDecls.push(`${prop}: ${val}`);
     }
     return safeDecls.join("; ");
@@ -129,11 +150,37 @@
     return "surf-satin-grad";
   }
 
+  let serverClockOffsetMs = 0;
+
+  function setServerClockOffsetMs(offsetMs) {
+    if (typeof offsetMs === "number" && Number.isFinite(offsetMs)) {
+      serverClockOffsetMs = offsetMs;
+    }
+  }
+
+  function syncedNowMs() {
+    return Date.now() + serverClockOffsetMs;
+  }
+
   function computeRemainingSec(content) {
     const c = content || {};
+    if (c.countdownMode === "targetTime" && c.targetTimeHHMM) {
+      const m = String(c.targetTimeHHMM).trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (m) {
+        const hh = Math.max(0, Math.min(23, parseInt(m[1], 10)));
+        const mm = Math.max(0, Math.min(59, parseInt(m[2], 10)));
+        const now = new Date(syncedNowMs());
+        const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+        // Soporte vigilias de medianoche (ej. 23:55 contando hacia 00:00)
+        if (target.getTime() <= now.getTime() && (now.getTime() - target.getTime()) > 6 * 3600 * 1000) {
+          target.setDate(target.getDate() + 1);
+        }
+        return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 1000));
+      }
+    }
     const dur = Math.max(1, Number(c.durationSec ?? 300));
     if (c.running && Number(c.targetEpochMs) > 0) {
-      return Math.max(0, Math.ceil((Number(c.targetEpochMs) - Date.now()) / 1000));
+      return Math.max(0, Math.ceil((Number(c.targetEpochMs) - syncedNowMs()) / 1000));
     }
     if (typeof c.pausedRemainingSec === "number") {
       return Math.max(0, Math.min(dur * 2, Math.floor(c.pausedRemainingSec)));
@@ -149,9 +196,71 @@
     return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
   }
 
-  function formatCurrentClock() {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  function formatCurrentClock(clockFormat, showSeconds) {
+    const d = new Date(syncedNowMs());
+    const pad = n => String(n).padStart(2, "0");
+    const mins = pad(d.getMinutes());
+    const secs = showSeconds ? `:${pad(d.getSeconds())}` : "";
+    if (clockFormat === "12h") {
+      const h24 = d.getHours();
+      const suffix = h24 >= 12 ? "PM" : "AM";
+      const h12 = (h24 % 12) || 12;
+      return `${h12}:${mins}${secs} ${suffix}`;
+    }
+    return `${pad(d.getHours())}:${mins}${secs}`;
+  }
+
+  // Divide versículos largos o rangos multiversículo en páginas legibles en móvil (>=28px)
+  function splitVersePages(verseText, maxChars) {
+    const text = String(verseText || "").trim();
+    const limit = Math.max(90, Number(maxChars || 185));
+    if (!text || text.length <= limit) return [text];
+
+    const pages = [];
+    let rest = text;
+    while (rest.length > limit) {
+      let cut = -1;
+      // Preferir cortes naturales: punto, punto y coma, dos puntos, coma, espacio
+      const windowStr = rest.slice(0, limit + 1);
+      for (const sep of [". ", "; ", ": ", "! ", "? ", ", "]) {
+        const idx = windowStr.lastIndexOf(sep);
+        if (idx >= Math.floor(limit * 0.45)) {
+          cut = idx + sep.length;
+          break;
+        }
+      }
+      if (cut < 0) {
+        const sp = windowStr.lastIndexOf(" ");
+        cut = sp >= Math.floor(limit * 0.4) ? sp + 1 : limit;
+      }
+      pages.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) pages.push(rest);
+    return pages.length ? pages : [text];
+  }
+
+  function resolveVerseDisplay(content) {
+    const c = content || {};
+    const rawVerse = String(c.verse || "");
+    if (c.paginateLong) {
+      const pages = splitVersePages(rawVerse, c.maxCharsPerPage || 185);
+      const totalPages = pages.length;
+      const idx = Math.max(0, Math.min(totalPages - 1, Number(c.pageIndex || 0)));
+      return { text: pages[idx], pageIndex: idx, totalPages };
+    }
+    return { text: rawVerse, pageIndex: 0, totalPages: 1 };
+  }
+
+  function computeTickerDurationSec(lines, content) {
+    const c = content || {};
+    const pxPerSec = Number(c.speedPxPerSec || 0);
+    if (pxPerSec > 0) {
+      const chars = lines.reduce((acc, s) => acc + s.length + 5, 0);
+      const estWidthPx = Math.max(700, chars * 14.5);
+      return Math.max(6, Math.min(180, Math.round(estWidthPx / Math.max(30, Math.min(200, pxPerSec)))));
+    }
+    return Math.max(8, Number(c.speedSec ?? 28));
   }
 
   // Calcula la coordenada X (%) exacta para centrar horizontalmente en 1920px segun maxWidth y escala
@@ -182,7 +291,7 @@
     const maxw = tr.maxWidth ? `${Math.max(160, Math.min(1920, Number(tr.maxWidth)))}px` : "auto";
     const align = ["left", "center", "right"].includes(st.align) ? st.align : "left";
     const autoFit = item.service === "scripture"
-      ? computeAutoFitVerseScale(item.content && item.content.verse)
+      ? computeAutoFitVerseScale(resolveVerseDisplay(item.content).text)
       : 1.0;
 
     return [
@@ -197,7 +306,7 @@
       `--jv-shadow:${(Math.max(0, Math.min(100, Number(st.shadow ?? 65))) / 100).toFixed(2)}`,
       `--jv-pad:${Math.max(4, Math.min(64, Number(st.padding ?? 20)))}px`,
       `--jv-align:${align}`,
-      `--jv-font:"${sanitizeFontName(st.fontFamily)}"`,
+      `--jv-font:'${sanitizeFontName(st.fontFamily)}'`,
       `--jv-tsize:${Math.max(14, Math.min(180, Number(st.titleSize ?? 36)))}px`,
       `--jv-ssize:${Math.max(12, Math.min(72, Number(st.subtitleSize ?? 22)))}px`,
       `--jv-fw:${Math.max(300, Math.min(900, Number(st.fontWeight ?? 800)))}`,
@@ -208,7 +317,7 @@
       `--jv-maxw:${maxw}`,
       `--jv-autofit:${autoFit.toFixed(2)}`,
       `--jv-dur:${Math.max(150, Math.min(2000, Number(anim.durationMs ?? 520)))}ms`
-    ].join(";");
+    ].join(";").replace(/"/g, "'");
   }
 
   // Llave determinista para diffing real: si no cambia, NO reconstruimos el DOM
@@ -230,15 +339,20 @@
     });
   }
 
+  function sanitizeCssToken(val, fallback) {
+    const s = String(val || "").trim().toLowerCase();
+    return /^[a-z0-9-]+$/.test(s) ? s : (fallback || "");
+  }
+
   function renderInnerCardHtml(item, brand, rotateIdx, userTemplates) {
     const tpl = global.JVERA_CATALOG.getTemplateById(item.templateId, item.service, userTemplates);
-    const variant = tpl ? tpl.variant : "";
-    const motif = tpl ? tpl.motif : "accent-bar";
+    const variant = sanitizeCssToken(tpl ? tpl.variant : "", "");
+    const motif = sanitizeCssToken(tpl ? tpl.motif : "accent-bar", "accent-bar");
     const c = item.content || {};
     const st = item.style || {};
     const alignClass = `align-${["left", "center", "right"].includes(st.align) ? st.align : "left"}`;
     const surfClass = resolveSurfaceClass(st);
-    const cls = `jv-card ${surfClass} var-${variant} motif-${motif} ${alignClass}`;
+    const cls = escHtml(`jv-card ${surfClass} var-${variant} motif-${motif} ${alignClass}`);
     const styleAttr = buildCardCssVars(item);
     const logoSrc = sanitizeAssetUrl(c.imageUrl || c.logoUrl || (brand && brand.logoUrl) || "");
 
@@ -353,8 +467,10 @@
     // 2. SCRIPTURE / VERSICULOS (10 geometrias reales)
     // ========================================================================
     if (item.service === "scripture") {
-      const refHtml = `<div class="jv-sc-ref jv-layer-kicker">${escHtml(c.reference || "Salmos 23:1")}${c.version ? `<span class="jv-sc-ver">${escHtml(c.version)}</span>` : ""}</div>`;
-      const verseHtml = `<div class="jv-sc-verse jv-layer-title">${escHtml(c.verse || "")}</div>`;
+      const disp = resolveVerseDisplay(c);
+      const pagePill = disp.totalPages > 1 ? `<span class="jv-sc-page">${disp.pageIndex + 1}/${disp.totalPages}</span>` : "";
+      const refHtml = `<div class="jv-sc-ref jv-layer-kicker">${escHtml(c.reference || "Salmos 23:1")}${c.version ? `<span class="jv-sc-ver">${escHtml(c.version)}</span>` : ""}${pagePill}</div>`;
+      const verseHtml = `<div class="jv-sc-verse jv-layer-title">${escHtml(disp.text)}</div>`;
 
       if (variant === "sc-bottom-wide") {
         return `<div class="${cls}" style="${styleAttr}">
@@ -371,7 +487,7 @@
           <div class="jv-sc-diamond jv-layer-anchor"></div>
           ${verseHtml}
           <div class="jv-sc-foot-pill jv-layer-sub">
-            <span class="jv-sc-ref" style="margin:0;">${escHtml(c.reference || "Salmos 23:1")}${c.version ? `<span class="jv-sc-ver">${escHtml(c.version)}</span>` : ""}</span>
+            <span class="jv-sc-ref" style="margin:0;">${escHtml(c.reference || "Salmos 23:1")}${c.version ? `<span class="jv-sc-ver">${escHtml(c.version)}</span>` : ""}${pagePill}</span>
           </div>
         </div>`;
       }
@@ -380,9 +496,9 @@
           <div class="jv-sc-flex">
             <div class="jv-sc-refbox jv-layer-anchor">
               <div style="font-size:var(--jv-ssize,23px);font-weight:800;line-height:1.15;">${escHtml(c.reference || "Salmos 23:1")}</div>
-              ${c.version ? `<div style="font-size:15px;opacity:0.88;margin-top:6px;letter-spacing:1.2px;font-weight:700;">${escHtml(c.version)}</div>` : ""}
+              ${c.version ? `<div style="font-size:15px;opacity:0.88;margin-top:6px;letter-spacing:1.2px;font-weight:700;">${escHtml(c.version)}${disp.totalPages > 1 ? ` · ${disp.pageIndex + 1}/${disp.totalPages}` : ""}</div>` : ""}
             </div>
-            <div class="jv-sc-verse jv-layer-title" style="margin:0;">${escHtml(c.verse || "")}</div>
+            <div class="jv-sc-verse jv-layer-title" style="margin:0;">${escHtml(disp.text)}</div>
           </div>
         </div>`;
       }
@@ -390,9 +506,12 @@
         return `<div class="${cls}" style="${styleAttr}">
           <div class="jv-sc-hdrbar jv-layer-anchor">
             <strong>📖 ${escHtml(c.reference || "Salmos 23:1")}</strong>
-            ${c.version ? `<span class="jv-sc-ver" style="background:rgba(255,255,255,0.2);border-color:rgba(255,255,255,0.4);color:#fff;">${escHtml(c.version)}</span>` : ""}
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              ${c.version ? `<span class="jv-sc-ver" style="background:rgba(255,255,255,0.2);border-color:rgba(255,255,255,0.4);color:#fff;">${escHtml(c.version)}</span>` : ""}
+              ${pagePill}
+            </span>
           </div>
-          <div class="jv-sc-body"><div class="jv-sc-verse jv-layer-title" style="margin:0;">${escHtml(c.verse || "")}</div></div>
+          <div class="jv-sc-body"><div class="jv-sc-verse jv-layer-title" style="margin:0;">${escHtml(disp.text)}</div></div>
         </div>`;
       }
       if (variant === "sc-editorial-quote") {
@@ -534,19 +653,21 @@
     // 4. TICKER / CINTILLO (9 geometrias reales)
     // ========================================================================
     if (item.service === "ticker") {
-      const lines = String(c.messages || "Bienvenidos a nuestra transmision en vivo")
+      const lines = String(c.messages || "Bienvenidos a nuestra transmisión en vivo")
         .split(/\r?\n/).map(x => x.trim()).filter(Boolean);
       const sep = escHtml(c.separator || "✦");
-      const speed = Math.max(8, Number(c.speedSec ?? 28));
+      const speed = computeTickerDurationSec(lines, c);
       const mode = c.tickerMode || "scroll";
+      const rotInterval = Math.max(2, Math.min(30, Number(c.rotateSec || 5)));
+      const effectiveRotIdx = Math.floor(syncedNowMs() / (rotInterval * 1000));
 
       let bodyHtml = "";
       if (mode === "rotate") {
-        const msg = lines.length ? lines[(rotateIdx || 0) % lines.length] : "";
+        const msg = lines.length ? lines[(rotateIdx !== undefined ? effectiveRotIdx : 0) % lines.length] : "";
         bodyHtml = `<div class="jv-tk-rotate" data-jv-live="tk-rotate">${escHtml(msg)}</div>`;
       } else {
         const joined = lines.map(m => `<span>${escHtml(m)}</span><span class="jv-tk-sep">${sep}</span>`).join("");
-        bodyHtml = `<div class="jv-tk-track" style="--jv-tk-speed:${speed}s;">${joined}${joined}</div>`;
+        bodyHtml = `<div class="jv-tk-track" style="--jv-tk-speed:${speed}s;"><span class="jv-tk-half">${joined}</span><span class="jv-tk-half" aria-hidden="true">${joined}</span></div>`;
       }
 
       if (variant === "tk-split-badge") {
@@ -602,7 +723,7 @@
     // ========================================================================
     if (item.service === "bug") {
       const dotCls = c.showPulse === false ? "jv-bug-dot" : "jv-bug-dot pulsing";
-      const nowClock = formatCurrentClock();
+      const nowClock = formatCurrentClock(c.clockFormat, Boolean(c.showSeconds));
       const clockHtml = c.showClock ? `<span class="jv-bug-clock" data-jv-live="clock">${nowClock}</span>` : "";
       const logoHtml = logoSrc ? `<img class="jv-bug-logo jv-layer-anchor" src="${escHtml(logoSrc)}" alt="">` : "";
 
@@ -667,10 +788,13 @@
     // 6. GIVING / OFRENDAS / QR / REDES (9 geometrias reales)
     // ========================================================================
     const safeQr = sanitizeAssetUrl(c.qrImageUrl);
+    const offlineQrSvg = (!safeQr && c.qrText && global.JVERA_QR)
+      ? global.JVERA_QR.generateSvg(c.qrText)
+      : "";
     const qrHtml = `<div class="jv-gv-qrbox jv-layer-anchor">${
       safeQr
         ? `<img src="${escHtml(safeQr)}" alt="QR">`
-        : `<div class="jv-gv-qrplaceholder">SUBE TU QR<br>EN ESTUDIO</div>`
+        : (offlineQrSvg || `<div class="jv-gv-qrplaceholder">PEGA URL O<br>SUBE TU QR</div>`)
     }</div>`;
 
     if (variant === "gv-compact-qr" || variant === "gv-vertical-side") {
@@ -690,7 +814,7 @@
           <div class="jv-gv-sc-left">${qrHtml}</div>
           <div class="jv-gv-sc-right">
             ${c.kicker ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.kicker)}</div>` : ""}
-            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegria")}</div>
+            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegría")}</div>
             ${c.details ? `<div class="jv-sub jv-layer-sub">${escHtml(c.details)}</div>` : ""}
             ${c.handle ? `<div class="jv-gv-handle jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
           </div>
@@ -700,7 +824,7 @@
     if (variant === "gv-header-band") {
       return `<div class="${cls}" style="${styleAttr}">
         <div class="jv-gv-hb-top jv-layer-anchor">
-          <strong style="font-size:var(--jv-tsize,25px);">${escHtml(c.title || "Siembra con alegria")}</strong>
+          <strong style="font-size:var(--jv-tsize,25px);">${escHtml(c.title || "Siembra con alegría")}</strong>
           ${c.kicker ? `<span style="font-size:15px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;opacity:0.9;">${escHtml(c.kicker)}</span>` : ""}
         </div>
         <div class="jv-gv-hb-body">
@@ -720,7 +844,7 @@
           ${qrHtml}
           <div style="flex:1;min-width:0;">
             ${c.kicker ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.kicker)}</div>` : ""}
-            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegria")}</div>
+            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegría")}</div>
             ${c.details ? `<div class="jv-sub jv-layer-sub">${escHtml(c.details)}</div>` : ""}
           </div>
           ${c.handle ? `<div class="jv-gv-cta jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
@@ -745,7 +869,7 @@
         <div class="jv-gv-hbar">
           <div style="min-width:0;">
             ${c.kicker ? `<div class="jv-kicker jv-layer-kicker" style="margin-bottom:2px;">${escHtml(c.kicker)}</div>` : ""}
-            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siguenos en redes")}</div>
+            <div class="jv-title jv-layer-title">${escHtml(c.title || "Síguenos en redes")}</div>
             ${c.details ? `<div class="jv-sub jv-layer-sub" style="margin-top:3px;">${escHtml(c.details)}</div>` : ""}
           </div>
           ${c.handle ? `<div class="jv-gv-handle jv-layer-anchor" style="margin:0;white-space:nowrap;">${escHtml(c.handle)}</div>` : ""}
@@ -783,6 +907,9 @@
         const isRing = timeEl.classList.contains("jv-cd-ring-val");
         const nextTxt = finished ? (isRing ? "EN VIVO" : (c.finishText || "¡YA COMENZAMOS!")) : formatMMSS(rem);
         if (timeEl.textContent !== nextTxt) timeEl.textContent = nextTxt;
+        if (!isRing) {
+          timeEl.style.fontSize = finished ? "calc(var(--jv-tsize, 90px) * 0.55)" : "";
+        }
       }
 
       const flipRow = containerEl.querySelector('[data-jv-live="cd-flip-row"]');
@@ -814,7 +941,7 @@
 
     if (item.service === "bug" && c.showClock) {
       const clockEl = containerEl.querySelector('[data-jv-live="clock"]');
-      const nowStr = formatCurrentClock();
+      const nowStr = formatCurrentClock(c.clockFormat, Boolean(c.showSeconds));
       if (clockEl && clockEl.textContent !== nowStr) clockEl.textContent = nowStr;
       return;
     }
@@ -823,7 +950,9 @@
       const rotEl = containerEl.querySelector('[data-jv-live="tk-rotate"]');
       if (rotEl) {
         const lines = String(c.messages || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-        const nextMsg = lines.length ? lines[(rotateIdx || 0) % lines.length] : "";
+        const rotInterval = Math.max(2, Math.min(30, Number(c.rotateSec || 5)));
+        const idx = Math.floor(syncedNowMs() / (rotInterval * 1000));
+        const nextMsg = lines.length ? lines[idx % lines.length] : "";
         if (rotEl.textContent !== nextMsg) {
           rotEl.textContent = nextMsg;
           rotEl.style.animation = "none";
@@ -888,8 +1017,14 @@
 
   global.JVERA_RENDERER = {
     SURFACES,
+    setServerClockOffsetMs,
+    syncedNowMs,
     computeCenteredX,
     computeAutoFitVerseScale,
+    splitVersePages,
+    resolveVerseDisplay,
+    computeTickerDurationSec,
+    formatCurrentClock,
     normalizeItem,
     buildCardCssVars,
     computeItemRenderKey,

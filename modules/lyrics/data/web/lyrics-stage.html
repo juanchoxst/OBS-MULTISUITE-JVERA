@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JVERA Letras — Proyector / Pantalla del Templo</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="stylesheet" href="./fonts.css" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+    background: #04070f;
+    color: #ffffff;
+    font-family: 'Montserrat', 'Inter', sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.hide-cursor { cursor: none; }
+
+  /* Capas de fondo cinematográficas */
+  .bg-layer, .bg-canvas, .bg-video, .bg-dim, .bg-vignette {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+  }
+  .bg-layer {
+    z-index: 0;
+    background-size: cover;
+    background-position: center;
+    transition: background 500ms ease, opacity 400ms ease;
+  }
+  .bg-canvas {
+    z-index: 1;
+    display: none;
+    object-fit: cover;
+  }
+  .bg-video {
+    z-index: 1;
+    display: none;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  .bg-dim {
+    z-index: 2;
+    background: rgba(4, 7, 15, 0.26);
+    pointer-events: none;
+    transition: background 280ms ease;
+  }
+  .bg-vignette {
+    z-index: 3;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 35%, rgba(0,0,0,0.58) 100%);
+    pointer-events: none;
+    transition: opacity 300ms ease;
+  }
+
+  /* Contenedor principal de letras */
+  .stage-wrap {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 7vh 8vw;
+    transition: padding 240ms ease;
+  }
+  .stage-wrap.valign-top    { justify-content: flex-start; padding-top: 10vh; }
+  .stage-wrap.valign-center { justify-content: center; }
+  .stage-wrap.valign-bottom { justify-content: flex-end; padding-bottom: 11vh; }
+
+  .lyric-card {
+    max-width: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    opacity: 0;
+    will-change: opacity, transform;
+    transition: opacity var(--st-dur, 280ms) cubic-bezier(.22,.9,.32,1),
+                transform var(--st-dur, 280ms) cubic-bezier(.22,.9,.32,1);
+  }
+  .lyric-card.tr-fade     { transform: translateY(0) scale(1); }
+  .lyric-card.tr-slide-up { transform: translateY(34px); }
+  .lyric-card.tr-zoom     { transform: scale(0.93); }
+  .lyric-card.tr-cut      { transition: none !important; transform: none; }
+  .lyric-card.show        { opacity: 1; transform: translateY(0) scale(1); }
+
+  .lyric-card.align-left   { align-items: flex-start; text-align: left; }
+  .lyric-card.align-center { align-items: center; text-align: center; }
+  .lyric-card.align-right  { align-items: flex-end; text-align: right; }
+
+  .lyric-kicker {
+    display: none;
+    margin-bottom: 1.8vh;
+    padding: 0.65vh 1.8vw;
+    border-radius: 999px;
+    background: var(--st-accent, #f59e0b);
+    color: #090d16;
+    font-size: clamp(14px, 1.55vw, 28px);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+  }
+  .lyric-main {
+    white-space: pre-line;
+    text-wrap: balance;
+    max-width: 100%;
+    font-weight: var(--st-weight, 800);
+    line-height: var(--st-lh, 1.32);
+    letter-spacing: var(--st-ls, 0px);
+    font-size: clamp(28px, var(--st-vw, 4.5vw), 116px);
+    color: var(--st-text, #ffffff);
+    border-radius: 22px;
+    transition: padding 200ms ease, background 200ms ease;
+  }
+  .lyric-main.sh-broadcast {
+    text-shadow: 0 6px 28px rgba(0,0,0,0.88), 0 2px 8px rgba(0,0,0,0.96), 0 0 42px rgba(0,0,0,0.45);
+  }
+  .lyric-main.sh-outline {
+    -webkit-text-stroke: 2px rgba(0,0,0,0.9);
+    paint-order: stroke fill;
+    text-shadow: 0 5px 18px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.95);
+  }
+  .lyric-main.sh-box {
+    background: rgba(7, 11, 22, var(--st-box-alpha, 0.58));
+    border: 1px solid rgba(255,255,255,0.16);
+    padding: 3.2vh 4.2vw;
+    box-shadow: 0 20px 52px rgba(0,0,0,0.58);
+    text-shadow: 0 2px 10px rgba(0,0,0,0.75);
+  }
+  .lyric-main.sh-none {
+    text-shadow: none;
+  }
+
+  /* Pantalla de Logo / Bienvenida */
+  .logo-overlay {
+    position: fixed; inset: 0; z-index: 8;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2.8vh;
+    padding: 6vh 8vw;
+    opacity: 0; transform: scale(0.96); pointer-events: none;
+    transition: opacity 420ms ease, transform 420ms ease;
+  }
+  .logo-overlay.show { opacity: 1; transform: scale(1); }
+  .logo-img {
+    max-width: var(--logo-w, 30vw);
+    max-height: 48vh;
+    object-fit: contain;
+    filter: drop-shadow(0 18px 42px rgba(0,0,0,0.68));
+    border-radius: 18px;
+  }
+  .logo-caption {
+    font-size: clamp(22px, 3vw, 56px);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f8fafc;
+    text-shadow: 0 4px 24px rgba(0,0,0,0.85);
+    text-align: center;
+  }
+
+  /* Avisos Urgentes en pantalla (sin interrumpir la alabanza) */
+  .alert-wrap {
+    position: fixed; left: 0; right: 0; z-index: 14;
+    display: flex; justify-content: center;
+    padding: 2.2vh 3.5vw;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity 280ms ease, transform 280ms ease;
+  }
+  .alert-wrap.pos-top { top: 0; bottom: auto; transform: translateY(-18px); }
+  .alert-wrap.pos-bottom { bottom: 0; top: auto; transform: translateY(18px); }
+  .alert-wrap.show { opacity: 1; transform: translateY(0); }
+
+  .alert-box {
+    display: inline-flex; align-items: center; gap: 1vw;
+    max-width: 92vw;
+    padding: 1.5vh 2.6vw;
+    border-radius: 14px;
+    background: rgba(9, 13, 24, 0.94);
+    border: 2px solid var(--al-color, #f59e0b);
+    box-shadow: 0 14px 40px rgba(0,0,0,0.72);
+    color: #ffffff;
+    font-size: clamp(18px, 2.2vw, 38px);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  .alert-box.st-ticker {
+    width: 100%; max-width: 100%; border-radius: 0; border-left: none; border-right: none;
+    justify-content: center;
+    background: rgba(9, 13, 24, 0.96);
+  }
+  .alert-box.st-badge {
+    border-radius: 999px;
+    background: var(--al-color, #f59e0b);
+    color: #090d16;
+  }
+  .alert-dot {
+    width: 0.85em; height: 0.85em; border-radius: 999px; flex-shrink: 0;
+    background: var(--al-color, #f59e0b);
+    box-shadow: 0 0 14px var(--al-color, #f59e0b);
+  }
+  .alert-box.st-badge .alert-dot { background: #090d16; box-shadow: none; }
+
+  /* Metadatos y barra de progreso */
+  .stage-meta {
+    position: fixed;
+    bottom: 2.4vh; left: 3.5vw; right: 3.5vw;
+    z-index: 6;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: clamp(12px, 1.25vw, 22px);
+    font-weight: 600;
+    color: rgba(255,255,255,0.52);
+    letter-spacing: 0.04em;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+    transition: opacity 260ms ease;
+    pointer-events: none;
+  }
+  .progress-track {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 4px; z-index: 7;
+    background: rgba(255,255,255,0.1);
+    transition: opacity 260ms ease;
+    pointer-events: none;
+  }
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: var(--st-accent, #f59e0b);
+    transition: width 320ms cubic-bezier(.22,.9,.32,1);
+  }
+
+  /* Cortina Blackout */
+  .blackout-curtain {
+    position: fixed; inset: 0; z-index: 25;
+    background: #000000;
+    opacity: 0; pointer-events: none;
+    transition: opacity 320ms ease;
+  }
+  .blackout-curtain.on { opacity: 1; }
+
+  /* Botón flotante de pantalla completa */
+  .fs-hint {
+    position: fixed; top: 16px; right: 18px; z-index: 30;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #e2e8f0;
+    font-size: 12px; font-weight: 700;
+    padding: 7px 14px; border-radius: 9px;
+    opacity: 0; transition: opacity 220ms;
+    cursor: pointer; font-family: 'Inter', sans-serif;
+  }
+  body:not(.hide-cursor) .fs-hint { opacity: 0.92; }
+  #jvTestPulse {
+    position: fixed;
+    top: 32px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-18px);
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 28px;
+    border-radius: 14px;
+    background: rgba(6, 28, 19, 0.96);
+    border: 2px solid #22c55e;
+    color: #dcfce7;
+    font-family: 'Montserrat', 'Segoe UI', sans-serif;
+    font-size: clamp(16px, 1.8vw, 26px);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease, transform 240ms ease;
+  }
+  #jvTestPulse.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #jvTestPulse .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #22c55e;
+    box-shadow: 0 0 12px #22c55e;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  <div id="jvTestPulse" role="status"><span class="dot"></span><span id="jvTestPulseText">JVERA LETRAS CONECTADO EN OBS</span></div>
+  <div id="bgLayer" class="bg-layer"></div>
+  <canvas id="bgCanvas" class="bg-canvas"></canvas>
+  <video id="bgVideo" class="bg-video" autoplay loop muted playsinline></video>
+  <div id="bgDim" class="bg-dim"></div>
+  <div id="bgVig" class="bg-vignette"></div>
+
+  <div id="stageWrap" class="stage-wrap valign-center">
+    <div id="lyricCard" class="lyric-card align-center tr-fade">
+      <div id="lyricKicker" class="lyric-kicker"></div>
+      <div id="lyricMain" class="lyric-main sh-broadcast"></div>
+    </div>
+  </div>
+
+  <div id="logoOverlay" class="logo-overlay">
+    <img id="logoImg" class="logo-img" src="./favicon.png" alt="Logo" />
+    <div id="logoCaption" class="logo-caption"></div>
+  </div>
+
+  <div id="alertWrap" class="alert-wrap pos-bottom">
+    <div id="alertBox" class="alert-box">
+      <span class="alert-dot"></span>
+      <span id="alertText"></span>
+    </div>
+  </div>
+
+  <div id="stageMeta" class="stage-meta">
+    <span id="metaLeft"></span>
+    <span id="metaRight"></span>
+  </div>
+  <div id="progressTrack" class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+  <div id="blackout" class="blackout-curtain"></div>
+  <button class="fs-hint" onclick="toggleFullscreen()">⛶ Pantalla Completa (F)</button>
+
+<script src="./lyrics-engine.js"></script>
+<script src="./lyrics-motion.js"></script>
+<script>
+(function () {
+  const qs = new URLSearchParams(location.search);
+  const pin = qs.get("pin") || "";
+  const pinQ = pin ? ("?pin=" + encodeURIComponent(pin)) : "";
+  const withPin = (u) => {
+    const s = String(u || "").trim();
+    if (!s || !pin || !s.startsWith("/")) return s;
+    return s + (s.includes("?") ? "&" : "?") + "pin=" + encodeURIComponent(pin);
+  };
+
+  const bgLayer = document.getElementById("bgLayer");
+  const bgCanvas = document.getElementById("bgCanvas");
+  const bgVideo = document.getElementById("bgVideo");
+  const bgDim = document.getElementById("bgDim");
+  const bgVig = document.getElementById("bgVig");
+  const stageWrap = document.getElementById("stageWrap");
+  const lyricCard = document.getElementById("lyricCard");
+  const lyricKicker = document.getElementById("lyricKicker");
+  const lyricMain = document.getElementById("lyricMain");
+  const logoOverlay = document.getElementById("logoOverlay");
+  const logoImg = document.getElementById("logoImg");
+  const logoCaption = document.getElementById("logoCaption");
+  const alertWrap = document.getElementById("alertWrap");
+  const alertBox = document.getElementById("alertBox");
+  const alertText = document.getElementById("alertText");
+  const metaEl = document.getElementById("stageMeta");
+  const metaLeft = document.getElementById("metaLeft");
+  const metaRight = document.getElementById("metaRight");
+  const progressTrack = document.getElementById("progressTrack");
+  const progressFill = document.getElementById("progressFill");
+  const blackoutEl = document.getElementById("blackout");
+
+  const motion = new window.JVERA_MOTION.MotionBackgroundRenderer(bgCanvas);
+  let lastRenderKey = "";
+  let currentVideoUrl = "";
+  let swapTimer = null;
+  let cursorTimer = null;
+  let lastState = null;
+
+  function bumpCursor() {
+    document.body.classList.remove("hide-cursor");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 2200);
+  }
+  document.addEventListener("mousemove", bumpCursor);
+  bumpCursor();
+
+  window.toggleFullscreen = function () {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  };
+  document.addEventListener("dblclick", () => window.toggleFullscreen());
+  document.addEventListener("keydown", e => {
+    if (e.key === "f" || e.key === "F") window.toggleFullscreen();
+  });
+
+  let serverOffsetMs = 0;
+  let lastLogoSrc = "";
+
+  function sanitizeLocalMedia(u) {
+    const s = String(u || "").trim();
+    return /^\/media\/[A-Za-z0-9._-]+$/.test(s) ? withPin(s).replace(/["'()<>\r\n\\]/g, "") : "";
+  }
+  function pickEnum(val, allowed, fallback) {
+    const s = String(val || "").trim();
+    return allowed.includes(s) ? s : fallback;
+  }
+
+  function applyBackground(st, blackout) {
+    const mode = st.bgMode || (st.bgImageUrl ? "image" : "motion");
+    const dim = Math.max(0, Math.min(90, Number(st.dimOpacity ?? 26)));
+    bgDim.style.background = `rgba(4, 7, 15, ${(dim / 100).toFixed(2)})`;
+    bgVig.style.opacity = st.vignette === false ? "0" : "1";
+
+    if (blackout || document.hidden) {
+      motion.stop();
+      if (!bgVideo.paused) bgVideo.pause();
+      return;
+    }
+
+    if (mode === "motion") {
+      bgCanvas.style.display = "block";
+      bgVideo.style.display = "none";
+      if (!bgVideo.paused) bgVideo.pause();
+      motion.setTheme(st.motionTheme || "golden-particles");
+      motion.start();
+    } else if (mode === "video" && st.bgVideoUrl) {
+      const src = sanitizeLocalMedia(st.bgVideoUrl);
+      if (!src) { motion.stop(); return; }
+      motion.stop();
+      bgCanvas.style.display = "none";
+      bgVideo.style.display = "block";
+      if (currentVideoUrl !== src) {
+        currentVideoUrl = src;
+        bgVideo.src = src;
+        bgVideo.load();
+      }
+      bgVideo.play().catch(() => {});
+    } else {
+      motion.stop();
+      bgCanvas.style.display = "none";
+      bgVideo.style.display = "none";
+      if (!bgVideo.paused) bgVideo.pause();
+      const imgSafe = mode === "image" ? sanitizeLocalMedia(st.bgImageUrl) : "";
+      if (mode === "image" && imgSafe) {
+        bgLayer.style.background = `#04070f url("${imgSafe}") center/cover no-repeat`;
+      } else if (mode === "solid") {
+        const col = /^#[0-9a-fA-F]{3,8}$/.test(String(st.solidColor || "").trim()) ? st.solidColor.trim() : "#000000";
+        bgLayer.style.background = col;
+      } else {
+        const themeObj = (window.JVERA_LYRICS.STAGE_THEMES || []).find(t => t.id === st.theme) || window.JVERA_LYRICS.STAGE_THEMES[0];
+        bgLayer.style.background = themeObj.bg;
+      }
+    }
+  }
+
+  function applyAlert(alertObj, blackout) {
+    const al = alertObj || {};
+    const exp = Number(al.expiresAtMs || 0);
+    const expired = exp > 0 && (Date.now() + serverOffsetMs) >= exp;
+    const active = Boolean(al.active) && !expired && !blackout && Boolean(String(al.text || "").trim());
+    alertWrap.className = "alert-wrap pos-" + (al.position === "top" ? "top" : "bottom") + (active ? " show" : "");
+    alertBox.className = "alert-box st-" + pickEnum(al.style, ["banner", "pill", "urgent"], "banner");
+    const alCol = /^#[0-9a-fA-F]{3,8}$/.test(String(al.color || "").trim()) ? al.color.trim() : "#F59E0B";
+    alertBox.style.setProperty("--al-color", alCol);
+    alertText.textContent = String(al.text || "").trim();
+  }
+
+  function applyLyrics(data) {
+    if (!data) return;
+    if (typeof data.serverNowMs === "number") {
+      serverOffsetMs = Number(data.serverNowMs) - Date.now();
+    }
+    lastState = data;
+    const st = data.stageStyle || {};
+    applyBackground(st, Boolean(data.blackout));
+
+    const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(st.accentColor || "").trim()) ? st.accentColor.trim() : "#F59E0B";
+    document.documentElement.style.setProperty("--st-accent", accent);
+    const padX = Math.max(3, Math.min(18, Number(st.paddingX ?? 8)));
+    stageWrap.style.paddingLeft = padX + "vw";
+    stageWrap.style.paddingRight = padX + "vw";
+    stageWrap.className = "stage-wrap valign-" + pickEnum(st.valign, ["top", "center", "bottom"], "center");
+
+    const tr = pickEnum(st.transition, ["fade", "slide-up", "zoom", "cut"], "fade");
+    const align = pickEnum(st.align, ["left", "center", "right"], "center");
+    const dur = Math.max(80, Math.min(800, Number(st.transitionMs ?? 280)));
+    lyricCard.style.setProperty("--st-dur", dur + "ms");
+    lyricCard.classList.remove("align-left", "align-center", "align-right", "tr-fade", "tr-slide-up", "tr-zoom", "tr-cut");
+    lyricCard.classList.add("align-" + align, "tr-" + tr);
+
+    const qsObj = data.quickSlide || {};
+    const usingQuick = Boolean(qsObj.active) && Boolean(String(qsObj.text || "").trim());
+    const nextKicker = usingQuick ? String(qsObj.title || "").trim() : "";
+    const nextText = usingQuick ? String(qsObj.text || "").trim() : String(data.currentText || "");
+
+    const fitScale = window.JVERA_LYRICS.computeAutoFitScale(nextText);
+    const sizePx = Math.max(32, Math.min(120, Number(st.fontSize) || 68)) * fitScale;
+    lyricMain.style.fontFamily = `'${String(st.fontFamily || "Montserrat").replace(/[^a-zA-Z0-9 -]/g, "")}', sans-serif`;
+    lyricMain.style.setProperty("--st-vw", (sizePx / 15.8).toFixed(2) + "vw");
+    lyricMain.style.setProperty("--st-weight", String(st.fontWeight || 800));
+    lyricMain.style.setProperty("--st-lh", String(st.lineHeight || 1.32));
+    lyricMain.style.setProperty("--st-ls", `${Number(st.letterSpacing || 0)}px`);
+    lyricMain.style.setProperty("--st-text", /^#[0-9a-fA-F]{3,8}$/.test(String(st.textColor || "").trim()) ? st.textColor.trim() : "#FFFFFF");
+    lyricMain.style.setProperty("--st-box-alpha", (Math.max(15, Math.min(95, Number(st.boxOpacity ?? 56))) / 100).toFixed(2));
+    lyricMain.style.textTransform = st.uppercase ? "uppercase" : "none";
+    lyricMain.className = "lyric-main sh-" + pickEnum(st.shadowMode, ["broadcast", "box", "outline", "none"], "broadcast");
+
+    // Logo de Iglesia (cacheado para evitar recargas de red en cada cambio de estrofa)
+    const showLogo = Boolean(data.showLogo) && !data.blackout;
+    const nextLogoSrc = sanitizeLocalMedia(st.logoUrl) || "./favicon.png";
+    if (lastLogoSrc !== nextLogoSrc) {
+      lastLogoSrc = nextLogoSrc;
+      logoImg.src = nextLogoSrc;
+    }
+    logoImg.style.setProperty("--logo-w", `${Math.max(12, Math.min(60, Number(st.logoSize ?? 30)))}vw`);
+    logoCaption.textContent = st.logoCaption || "";
+    logoCaption.style.display = (st.logoCaption || "").trim() ? "block" : "none";
+    logoOverlay.classList.toggle("show", showLogo);
+
+    // Blackout y contenido activo (Quick Slide o Estrofa)
+    blackoutEl.classList.toggle("on", Boolean(data.blackout));
+    const showText = !showLogo && !data.blackout && !data.clearText &&
+                     (usingQuick || Boolean(data.live)) && Boolean(nextText.trim());
+
+    // Siempre cancelar swapTimer previo para impedir que letras ocultas reaparezcan 150ms después
+    clearTimeout(swapTimer);
+    const renderKey = nextKicker + "\n---\n" + nextText;
+    if (renderKey !== lastRenderKey) {
+      if (showText && lyricCard.classList.contains("show") && tr !== "cut") {
+        lyricCard.classList.remove("show");
+        swapTimer = setTimeout(() => {
+          if (!lastState || lastState.blackout || lastState.clearText || lastState.showLogo) return;
+          lyricKicker.textContent = nextKicker;
+          lyricKicker.style.display = nextKicker ? "inline-block" : "none";
+          lyricMain.textContent = nextText;
+          lyricCard.classList.add("show");
+        }, Math.min(180, Math.round(dur * 0.55)));
+      } else {
+        lyricKicker.textContent = nextKicker;
+        lyricKicker.style.display = nextKicker ? "inline-block" : "none";
+        lyricMain.textContent = nextText;
+        lyricCard.classList.toggle("show", showText);
+      }
+      lastRenderKey = renderKey;
+    } else {
+      lyricCard.classList.toggle("show", showText);
+    }
+
+    // Metadatos y barra de progreso (ocultar título inferior si hay un aviso abajo para evitar solapamiento)
+    const al = data.alert || {};
+    const alExp = Number(al.expiresAtMs || 0);
+    const hasBottomAlert = Boolean(al.active) && (!alExp || Date.now() < alExp) && !data.blackout &&
+                           Boolean(String(al.text || "").trim()) && al.position !== "top";
+    const showMeta = st.showMeta !== false && showText && !usingQuick && !hasBottomAlert;
+    metaEl.style.opacity = showMeta ? "1" : "0";
+    metaLeft.textContent = data.songTitle ? `${data.songTitle}${data.songAuthor ? " — " + data.songAuthor : ""}` : "";
+    metaRight.textContent = data.totalSlides > 0 ? `${(data.slideIndex || 0) + 1} / ${data.totalSlides}` : "";
+
+    const showProg = st.showProgress !== false && showText && !usingQuick && data.totalSlides > 0;
+    progressTrack.style.opacity = showProg ? "1" : "0";
+    const pct = data.totalSlides > 0 ? (((data.slideIndex || 0) + 1) / data.totalSlides) * 100 : 0;
+    progressFill.style.width = pct.toFixed(1) + "%";
+
+    applyAlert(data.alert, Boolean(data.blackout));
+  }
+
+  // Verificar expiración de alertas cada segundo sin depender de eventos SSE
+  setInterval(() => {
+    if (lastState && lastState.alert && lastState.alert.active && lastState.alert.expiresAtMs > 0) {
+      applyAlert(lastState.alert, Boolean(lastState.blackout));
+    }
+  }, 1000);
+
+  let pulseTimer = null;
+  function showTestPulse(msg) {
+    const el = document.getElementById("jvTestPulse");
+    const txt = document.getElementById("jvTestPulseText");
+    if (!el || !txt) return;
+    txt.textContent = String(msg || "JVERA LETRAS CONECTADO EN OBS");
+    el.classList.add("show");
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  function connect() {
+    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
+    const es = new EventSource("/events" + pinQ);
+    es.addEventListener("lyrics", ev => {
+      try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}
+    });
+    es.addEventListener("test_pulse", ev => {
+      try {
+        const d = JSON.parse(ev.data);
+        showTestPulse(d && d.message);
+      } catch (_) {
+        showTestPulse();
+      }
+    });
+    es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

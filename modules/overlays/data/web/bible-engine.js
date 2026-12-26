@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JVERA Overlays Studio — Motor Biblico Pro 100% Offline (v0.2.2)
+   JVERA Overlays Studio — Motor Biblico Pro 100% Offline (v1.0.0)
    - Soporta 6 formatos estandar de Biblia:
      1) Zefania XML (.xml)
      2) OpenSong XML (.xml)
@@ -164,8 +164,8 @@
     const cleaned = String(query || "").trim().replace(/[—–]/g, "-");
     if (!cleaned) return null;
 
-    // Soporta opcionalmente cero espacios entre libro y capitulo (ej. "jn3:16", "1co13:4-7", "sal23 1")
-    const m = cleaned.match(/^((?:[123]|i{1,3})?\s*[a-zA-Z\u00C0-\u017F][a-zA-Z\u00C0-\u017F. ]*?)\s*(\d+)(?:\s*[:., ]\s*(\d+)(?:\s*-\s*(\d+))?)?$/i);
+    // Soporta cero espacios ("jn3:16", "1co13:4-7", "sal23 1") y rangos en libros de 1 capítulo ("Judas 24-25", "Filemón 4-6")
+    const m = cleaned.match(/^((?:[123]|i{1,3})?\s*[a-zA-Z\u00C0-\u017F][a-zA-Z\u00C0-\u017F. ]*?)\s*(\d+)(?:\s*-\s*(\d+)|\s*[:., ]\s*(\d+)(?:\s*-\s*(\d+))?)?$/i);
     if (!m) return null;
 
     const bookRaw = m[1].trim();
@@ -177,22 +177,26 @@
     if (!chapters.length) return null;
 
     let chapNum = parseInt(m[2], 10);
-    let vStart = m[3] ? parseInt(m[3], 10) : 1;
-    let vEnd = m[4] ? parseInt(m[4], 10) : vStart;
+    let vStart = m[4] ? parseInt(m[4], 10) : 1;
+    let vEnd = m[5] ? parseInt(m[5], 10) : vStart;
 
-    // Libros de 1 solo capitulo (ej. "Judas 24" -> Judas 1:24)
-    if (chapters.length === 1 && !m[3] && chapNum > 1) {
+    // Libros de 1 solo capitulo (ej. "Judas 24" -> Judas 1:24, "Judas 24-25" -> Judas 1:24-25)
+    if (chapters.length === 1 && !m[4] && (chapNum > 1 || m[3])) {
       vStart = chapNum;
-      vEnd = chapNum;
+      vEnd = m[3] ? parseInt(m[3], 10) : chapNum;
       chapNum = 1;
+    } else if (m[3] && chapters.length > 1) {
+      return null; // Rango de capítulos sin versículo no soportado directamente
     }
 
     if (chapNum < 1 || chapNum > chapters.length) return null;
     const verses = chapters[chapNum - 1] || [];
     if (!verses.length) return null;
 
-    vStart = Math.max(1, Math.min(verses.length, vStart));
-    vEnd = Math.max(vStart, Math.min(verses.length, vEnd));
+    // Rechazar versículos inexistentes en lugar de proyectar silenciosamente otro versículo
+    if (vStart < 1 || vStart > verses.length || vEnd < vStart || vEnd > verses.length) {
+      return null;
+    }
     if (vEnd - vStart > 7) vEnd = vStart + 7;
 
     const textParts = [];
@@ -211,7 +215,7 @@
       chapter: chapNum,
       verseStart: vStart,
       verseEnd: vEnd,
-      hasExplicitVerse: Boolean(m[3]),
+      hasExplicitVerse: Boolean(m[4] || (chapters.length === 1 && (m[3] || parseInt(m[2], 10) > 1))),
       reference: refLabel,
       version: bible.version || "RV1909",
       text: textParts.join(" ")
@@ -320,6 +324,28 @@
     };
   }
 
+  function ensureNormalizedSearchIndex(bible) {
+    if (bible && Array.isArray(bible._normIndex)) return bible._normIndex;
+    const flat = [];
+    for (let bi = 0; bi < bible.books.length; bi++) {
+      const book = bible.books[bi];
+      const chs = book.c || [];
+      for (let ci = 0; ci < chs.length; ci++) {
+        const vs = chs[ci] || [];
+        for (let vi = 0; vi < vs.length; vi++) {
+          const raw = vs[vi];
+          if (raw) {
+            flat.push({ bi, ci, vi, raw, norm: normalizeText(raw) });
+          }
+        }
+      }
+    }
+    try {
+      Object.defineProperty(bible, "_normIndex", { value: flat, enumerable: false, configurable: true });
+    } catch (_) {}
+    return flat;
+  }
+
   function searchText(bible, query, maxResults) {
     if (!bible || !Array.isArray(bible.books)) return [];
     const limit = maxResults || 35;
@@ -328,48 +354,48 @@
     const tokens = qNorm.split(" ").filter(t => t.length >= 2);
     if (!tokens.length) return [];
 
+    const idx = ensureNormalizedSearchIndex(bible);
     const results = [];
-    for (let bi = 0; bi < bible.books.length; bi++) {
-      const book = bible.books[bi];
-      const chs = book.c || [];
-      for (let ci = 0; ci < chs.length; ci++) {
-        const vs = chs[ci] || [];
-        for (let vi = 0; vi < vs.length; vi++) {
-          const raw = vs[vi];
-          if (!raw) continue;
-          const norm = normalizeText(raw);
-          let allMatch = true;
-          for (let k = 0; k < tokens.length; k++) {
-            if (!norm.includes(tokens[k])) { allMatch = false; break; }
-          }
-          if (allMatch) {
-            results.push({
-              bookIdx: bi,
-              bookName: book.n,
-              chapter: ci + 1,
-              verseStart: vi + 1,
-              verseEnd: vi + 1,
-              reference: `${book.n} ${ci + 1}:${vi + 1}`,
-              version: bible.version || "RV1909",
-              text: raw
-            });
-            if (results.length >= limit) return results;
-          }
-        }
+    for (let i = 0; i < idx.length; i++) {
+      const entry = idx[i];
+      let allMatch = true;
+      for (let k = 0; k < tokens.length; k++) {
+        if (!entry.norm.includes(tokens[k])) { allMatch = false; break; }
+      }
+      if (allMatch) {
+        const book = bible.books[entry.bi];
+        results.push({
+          bookIdx: entry.bi,
+          bookName: book.n,
+          chapter: entry.ci + 1,
+          verseStart: entry.vi + 1,
+          verseEnd: entry.vi + 1,
+          reference: `${book.n} ${entry.ci + 1}:${entry.vi + 1}`,
+          version: bible.version || "RV1909",
+          text: entry.raw
+        });
+        if (results.length >= limit) return results;
       }
     }
     return results;
   }
 
   function decodeXmlEntities(str) {
+    // Decodificar &amp; al FINAL para evitar doble decodificación (&amp;lt; -> <)
     return String(str || "")
-      .replace(/&amp;/g, "&")
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
-      .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
-      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => {
+        const cp = parseInt(h, 16);
+        return (cp > 0 && cp <= 0x10FFFF) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&#(\d+);/g, (_, n) => {
+        const cp = Number(n);
+        return (cp > 0 && cp <= 0x10FFFF) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&amp;/g, "&")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -412,10 +438,12 @@
       let tm;
       while ((tm = tokenRe.exec(body)) !== null) {
         if (tm[1]) {
-          curChap = parseInt(tm[1], 10);
-          if (!chaptersMap.has(curChap)) chaptersMap.set(curChap, []);
+          const parsedChap = parseInt(tm[1], 10);
+          curChap = (parsedChap >= 1 && parsedChap <= 200) ? parsedChap : 0;
+          if (curChap > 0 && !chaptersMap.has(curChap)) chaptersMap.set(curChap, []);
         } else if (tm[2] && curChap > 0) {
           const vNum = parseInt(tm[2], 10);
+          if (vNum < 1 || vNum > 250) continue;
           const vText = stripInlineXmlNoise(tm[3]);
           if (vText) {
             const arr = chaptersMap.get(curChap);
@@ -425,7 +453,8 @@
         }
       }
 
-      const maxChap = Math.max(0, ...Array.from(chaptersMap.keys()));
+      let maxChap = 0;
+      for (const k of chaptersMap.keys()) { if (k > maxChap) maxChap = k; }
       const cArr = [];
       for (let c = 1; c <= maxChap; c++) {
         cArr.push(chaptersMap.get(c) || []);

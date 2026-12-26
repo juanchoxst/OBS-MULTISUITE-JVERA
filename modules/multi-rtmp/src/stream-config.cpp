@@ -2,6 +2,9 @@
 #include "platform-presets.hpp"
 #include "plugin-macros.hpp"
 
+#include <jvera/core/atomic-json.hpp>
+#include <jvera/core/config-migration.hpp>
+#include <jvera/core/secret-store.hpp>
 #include <obs-module.h>
 #include <util/bmem.h>
 
@@ -12,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QUuid>
 
 namespace iglesia {
@@ -44,17 +48,28 @@ QualityMode qualityModeFromString(const QString &value)
     return QualityMode::SameAsObs;
 }
 
-QJsonObject targetToJson(const StreamTargetConfig &t, bool includeSecrets)
+QJsonObject targetToJson(const StreamTargetConfig &t, bool includeSecrets, bool encryptLocalSecrets)
 {
     QJsonObject obj;
     obj[QStringLiteral("id")] = t.id;
     obj[QStringLiteral("name")] = t.name;
     obj[QStringLiteral("platformId")] = t.platformId;
     obj[QStringLiteral("serverUrl")] = t.serverUrl;
-    obj[QStringLiteral("streamKey")] = includeSecrets ? t.streamKey : QString();
+    bool keyEncOk = true;
+    bool passEncOk = true;
+    const QString keyVal = includeSecrets
+                               ? (encryptLocalSecrets ? jvera::core::protectSecretForLocalDisk(t.streamKey, &keyEncOk) : t.streamKey)
+                               : QString();
+    const QString passVal = includeSecrets
+                                ? (encryptLocalSecrets ? jvera::core::protectSecretForLocalDisk(t.password, &passEncOk) : t.password)
+                                : QString();
+    if (encryptLocalSecrets && (!keyEncOk || !passEncOk)) {
+        logWarn("Aviso: DPAPI no pudo cifrar un secreto local para '" + t.name.toStdString() + "'.");
+    }
+    obj[QStringLiteral("streamKey")] = keyVal;
     obj[QStringLiteral("useAuth")] = t.useAuth;
     obj[QStringLiteral("username")] = includeSecrets ? t.username : QString();
-    obj[QStringLiteral("password")] = includeSecrets ? t.password : QString();
+    obj[QStringLiteral("password")] = passVal;
     obj[QStringLiteral("syncWithObs")] = t.syncWithObs;
     obj[QStringLiteral("autoReconnect")] = t.autoReconnect;
     obj[QStringLiteral("reconnectDelaySec")] = t.reconnectDelaySec;
@@ -73,7 +88,7 @@ QJsonObject targetToJson(const StreamTargetConfig &t, bool includeSecrets)
 StreamTargetConfig targetFromJson(const QJsonObject &obj)
 {
     StreamTargetConfig t;
-    t.id = obj.value(QStringLiteral("id")).toString();
+    t.id = obj.value(QStringLiteral("id")).toString().trimmed();
     if (t.id.isEmpty()) {
         t.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
@@ -81,23 +96,60 @@ StreamTargetConfig targetFromJson(const QJsonObject &obj)
     const auto preset = findPlatformPreset(t.platformId);
     t.name = obj.value(QStringLiteral("name")).toString(preset.name);
     t.serverUrl = obj.value(QStringLiteral("serverUrl")).toString(preset.defaultServerUrl);
-    t.streamKey = obj.value(QStringLiteral("streamKey")).toString();
+    bool keyOk = true;
+    t.streamKey = jvera::core::unprotectSecretFromDisk(obj.value(QStringLiteral("streamKey")).toString(), &keyOk);
+    if (!keyOk) {
+        logWarn("No se pudo descifrar con DPAPI la clave de transmisión del canal '" + t.name.toStdString() +
+                "' (puede haber sido copiado de otro usuario Windows). Deberás pegarla de nuevo.");
+    }
     t.useAuth = obj.value(QStringLiteral("useAuth")).toBool(false);
     t.username = obj.value(QStringLiteral("username")).toString();
-    t.password = obj.value(QStringLiteral("password")).toString();
+    bool passOk = true;
+    t.password = jvera::core::unprotectSecretFromDisk(obj.value(QStringLiteral("password")).toString(), &passOk);
+    if (!passOk) {
+        logWarn("No se pudo descifrar con DPAPI la contraseña RTMP del canal '" + t.name.toStdString() + "'.");
+    }
     t.syncWithObs = obj.value(QStringLiteral("syncWithObs")).toBool(true);
     t.autoReconnect = obj.value(QStringLiteral("autoReconnect")).toBool(true);
     t.reconnectDelaySec = qBound(2, obj.value(QStringLiteral("reconnectDelaySec")).toInt(5), 60);
-    t.maxReconnectRetries = qBound(0, obj.value(QStringLiteral("maxReconnectRetries")).toInt(20), 100);
+    t.maxReconnectRetries = qBound(1, obj.value(QStringLiteral("maxReconnectRetries")).toInt(20), 100);
     t.qualityMode = qualityModeFromString(obj.value(QStringLiteral("qualityMode")).toString());
     t.videoBitrateKbps = qBound(500, obj.value(QStringLiteral("videoBitrateKbps")).toInt(preset.recommendedBitrateKbps), 25000);
     t.audioBitrateKbps = qBound(64, obj.value(QStringLiteral("audioBitrateKbps")).toInt(160), 320);
-    t.scaleWidth = qMax(0, obj.value(QStringLiteral("scaleWidth")).toInt(0));
-    t.scaleHeight = qMax(0, obj.value(QStringLiteral("scaleHeight")).toInt(0));
+    t.scaleWidth = qBound(0, obj.value(QStringLiteral("scaleWidth")).toInt(0), 7680) & ~1;
+    t.scaleHeight = qBound(0, obj.value(QStringLiteral("scaleHeight")).toInt(0), 7680) & ~1;
     t.videoEncoderId = obj.value(QStringLiteral("videoEncoderId")).toString(QStringLiteral("auto"));
     t.audioTrackIndex = qBound(0, obj.value(QStringLiteral("audioTrackIndex")).toInt(0), 5);
     t.keyframeIntervalSec = qBound(1, obj.value(QStringLiteral("keyframeIntervalSec")).toInt(2), 10);
     return t;
+}
+
+bool writeConfigFile(const SuiteGlobalConfig &config,
+                     const QString &filePath,
+                     bool includeStreamKeys,
+                     bool encryptLocalSecrets,
+                     bool keepBackup)
+{
+    QJsonObject root;
+    jvera::core::stampConfigMetadata(root, 1, QString::fromUtf8(IGLESIA_PLUGIN_VERSION));
+    root[QStringLiteral("suite")] = QStringLiteral("jvera-obs-multisuite");
+    root[QStringLiteral("module")] = QStringLiteral("iglesia-multi-rtmp");
+    root[QStringLiteral("safeModeEnabled")] = config.safeModeEnabled;
+    root[QStringLiteral("globalSyncWithObs")] = config.globalSyncWithObs;
+    root[QStringLiteral("autoCheckUpdates")] = config.autoCheckUpdates;
+    root[QStringLiteral("skippedUpdateVersion")] = config.skippedUpdateVersion;
+
+    QJsonArray arr;
+    for (const auto &target : config.targets) {
+        arr.append(targetToJson(target, includeStreamKeys, encryptLocalSecrets));
+    }
+    root[QStringLiteral("targets")] = arr;
+
+    if (!jvera::core::atomicWriteJson(filePath, root, keepBackup)) {
+        logError("Error al confirmar escritura atomica en: " + filePath.toStdString());
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -121,28 +173,35 @@ QString StreamTargetConfig::humanQualitySummary() const
 {
     switch (qualityMode) {
     case QualityMode::SameAsObs:
-        return QStringLiteral("Misma senal de OBS (0% CPU extra)");
+        return QStringLiteral("Misma señal de OBS (0% CPU extra)");
     case QualityMode::IndependentBalanced:
         return QStringLiteral("Independiente • 720p • 3.0 Mbps");
     case QualityMode::IndependentHigh:
         return QStringLiteral("Independiente • 1080p • 4.5 Mbps");
     case QualityMode::IndependentCustom: {
-        QString res = (scaleWidth > 0 && scaleHeight > 0)
-                          ? QStringLiteral("%1p").arg(scaleHeight)
-                          : QStringLiteral("Resolucion OBS");
-        return QStringLiteral("Independiente • %1 • %2 Mbps")
-            .arg(res)
-            .arg(QString::number(videoBitrateKbps / 1000.0, 'f', 1));
+        QString res;
+        if (scaleWidth > 0 && scaleHeight > 0) {
+            res = (scaleWidth < scaleHeight)
+                      ? QStringLiteral("Vertical %1×%2").arg(scaleWidth).arg(scaleHeight)
+                      : QStringLiteral("%1p").arg(scaleHeight);
+        } else {
+            res = QStringLiteral("Resolución OBS");
+        }
+        QString trackTag = (audioTrackIndex > 0)
+                               ? QStringLiteral(" • Pista %1").arg(audioTrackIndex + 1)
+                               : QString();
+        return QStringLiteral("Independiente • %1 • %2 Mbps%3")
+            .arg(res, QString::number(videoBitrateKbps / 1000.0, 'f', 1), trackTag);
     }
     }
-    return QStringLiteral("Misma senal de OBS");
+    return QStringLiteral("Misma señal de OBS");
 }
 
 double StreamTargetConfig::estimatedUploadMbps() const
 {
     switch (qualityMode) {
     case QualityMode::SameAsObs:
-        return 5.0; // Referencia estimada cuando sigue la configuracion de OBS
+        return 5.0;
     case QualityMode::IndependentBalanced:
         return 3.2;
     case QualityMode::IndependentHigh:
@@ -167,108 +226,68 @@ QString ConfigStore::defaultConfigFilePath()
 SuiteGlobalConfig ConfigStore::load()
 {
     SuiteGlobalConfig config;
-    QString err;
     const QString path = defaultConfigFilePath();
-    if (QFile::exists(path) && importFromFile(path, config, err)) {
-        return config;
-    }
-
-    // Respaldo automatico .bak si un corte de luz dano el JSON principal
-    const QString bakPath = path + QStringLiteral(".bak");
-    if (QFile::exists(bakPath)) {
-        QString bakErr;
-        if (importFromFile(bakPath, config, bakErr)) {
+    QJsonObject rawObj;
+    bool recovered = false;
+    if (jvera::core::readJsonWithBackupFallback(path, rawObj, &recovered)) {
+        if (recovered) {
             logWarn("Archivo principal danado; configuracion recuperada automaticamente desde .bak.");
-            save(config);
+        }
+        QString err;
+        if (importFromFile(path, config, err)) {
+            if (jvera::core::createPreUpgradeSnapshot(path, QString::fromUtf8(IGLESIA_PLUGIN_VERSION), rawObj)) {
+                save(config);
+            }
             return config;
         }
-    }
-
-    if (!err.isEmpty()) {
-        logWarn("No se pudo cargar configuracion guardada: " + err.toStdString());
     }
     return config;
 }
 
 bool ConfigStore::save(const SuiteGlobalConfig &config)
 {
-    const QString path = defaultConfigFilePath();
-    if (QFile::exists(path)) {
-        const QString bakPath = path + QStringLiteral(".bak");
-        QFile::remove(bakPath);
-        QFile::copy(path, bakPath);
-    }
-    return exportToFile(config, path, true);
+    return writeConfigFile(config, defaultConfigFilePath(), true, /*encryptLocalSecrets=*/true, /*keepBackup=*/true);
 }
 
 bool ConfigStore::exportToFile(const SuiteGlobalConfig &config,
                                const QString &filePath,
                                bool includeStreamKeys)
 {
-    QFileInfo info(filePath);
-    QDir().mkpath(info.absolutePath());
-
-    QJsonObject root;
-    root[QStringLiteral("schemaVersion")] = 1;
-    root[QStringLiteral("suite")] = QStringLiteral("jvera-obs-multisuite");
-    root[QStringLiteral("module")] = QStringLiteral("iglesia-multi-rtmp");
-    root[QStringLiteral("safeModeEnabled")] = config.safeModeEnabled;
-    root[QStringLiteral("globalSyncWithObs")] = config.globalSyncWithObs;
-    root[QStringLiteral("autoCheckUpdates")] = config.autoCheckUpdates;
-    root[QStringLiteral("skippedUpdateVersion")] = config.skippedUpdateVersion;
-
-    QJsonArray arr;
-    for (const auto &target : config.targets) {
-        arr.append(targetToJson(target, includeStreamKeys));
-    }
-    root[QStringLiteral("targets")] = arr;
-
-    // Escritura atomica con QSaveFile (previene corrupcion de 0 bytes ante cortes de energia)
-    QSaveFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        logError("No se pudo abrir el archivo atomico para guardar: " + filePath.toStdString());
-        return false;
-    }
-
-    const QJsonDocument doc(root);
-    const QByteArray payload = doc.toJson(QJsonDocument::Indented);
-    if (file.write(payload) != payload.size() || !file.commit()) {
-        logError("Error al confirmar escritura atomica en: " + filePath.toStdString());
-        return false;
-    }
-    return true;
+    // Nunca cifrar con DPAPI local al exportar un archivo portable para otra PC
+    return writeConfigFile(config, filePath, includeStreamKeys, /*encryptLocalSecrets=*/false, /*keepBackup=*/false);
 }
 
 bool ConfigStore::importFromFile(const QString &filePath,
                                  SuiteGlobalConfig &outConfig,
                                  QString &outError)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
+    QJsonObject root;
+    const auto status = jvera::core::readJsonObjectWithStatus(filePath, root);
+    if (status == jvera::core::JsonReadStatus::NotFound || status == jvera::core::JsonReadStatus::OpenError) {
         outError = QStringLiteral("No se pudo abrir el archivo seleccionado.");
         return false;
     }
-
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
-    file.close();
-
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        outError = QStringLiteral("El archivo no tiene un formato JSON valido.");
+    if (status != jvera::core::JsonReadStatus::Ok) {
+        outError = QStringLiteral("El archivo no tiene un formato JSON válido.");
         return false;
     }
 
-    const QJsonObject root = doc.object();
     SuiteGlobalConfig loaded;
     loaded.safeModeEnabled = root.value(QStringLiteral("safeModeEnabled")).toBool(true);
     loaded.globalSyncWithObs = root.value(QStringLiteral("globalSyncWithObs")).toBool(true);
     loaded.autoCheckUpdates = root.value(QStringLiteral("autoCheckUpdates")).toBool(true);
     loaded.skippedUpdateVersion = root.value(QStringLiteral("skippedUpdateVersion")).toString();
 
+    QSet<QString> seenIds;
     const QJsonArray arr = root.value(QStringLiteral("targets")).toArray();
     for (const auto &val : arr) {
         if (val.isObject()) {
-            loaded.targets.append(targetFromJson(val.toObject()));
+            StreamTargetConfig t = targetFromJson(val.toObject());
+            if (seenIds.contains(t.id)) {
+                t.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            }
+            seenIds.insert(t.id);
+            loaded.targets.append(t);
         }
     }
 

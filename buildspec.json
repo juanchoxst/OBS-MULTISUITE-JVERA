@@ -2,40 +2,52 @@
   "suite": {
     "name": "jvera-obs-multisuite",
     "displayName": "JVERA OBS MultiSuite",
-    "version": "0.2.2",
-    "author": "JVERA Media",
-    "description": "Suite modular de plugins nativos para OBS Studio disenada para iglesias y equipos de voluntarios."
+    "version": "1.0.0",
+    "license": "GPL-3.0-or-later",
+    "author": "Juan Vera — Juda Services",
+    "website": "https://judaservices.com",
+    "repository": "https://github.com/juanchoxst/OBS-MULTISUITE-JVERA",
+    "description": "Suite modular de 3 utilidades nativas independientes en C++20/Qt6 para OBS Studio: Multi-RTMP, Overlays & Biblia Studio y Letras & Proyección."
   },
   "targetObsVersion": "32.2.2",
   "recommendedQtVersion": "6.11.1",
+  "core": {
+    "id": "jvera-core",
+    "path": "core",
+    "provides": [
+      "brand-assets",
+      "atomic-json",
+      "config-migration",
+      "display-manager",
+      "http-security",
+      "obs-scene-helper",
+      "suite-meta",
+      "suite-backup"
+    ]
+  },
   "modules": [
     {
       "id": "iglesia-multi-rtmp",
-      "displayName": "IglesiaStream Multi-RTMP",
+      "displayName": "JVERA Multi-RTMP",
       "path": "modules/multi-rtmp",
       "enabledByDefault": true,
       "status": "ready"
     },
     {
       "id": "jvera-overlays",
-      "displayName": "JVERA Overlays Studio (180 Plantillas Offline)",
+      "displayName": "JVERA Overlays & Biblia Studio (180 Plantillas + Biblia + Mensajes + Control Deck)",
       "path": "modules/overlays",
+      "port": 4480,
       "enabledByDefault": true,
       "status": "ready"
     },
     {
-      "id": "iglesia-smart-framing",
-      "displayName": "Encuadres y Zooms (PTZ Virtual)",
-      "path": "modules/smart-framing",
-      "enabledByDefault": false,
-      "status": "planned"
-    },
-    {
-      "id": "iglesia-transitions",
-      "displayName": "Pack de Transiciones Limpias",
-      "path": "modules/transitions",
-      "enabledByDefault": false,
-      "status": "planned"
+      "id": "jvera-lyrics",
+      "displayName": "JVERA Letras & Proyección (Cancionero Offline + Triple Salida)",
+      "path": "modules/lyrics",
+      "port": 4490,
+      "enabledByDefault": true,
+      "status": "ready"
     }
   ]
 }

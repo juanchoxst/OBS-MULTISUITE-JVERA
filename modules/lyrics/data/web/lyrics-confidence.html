@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JVERA Letras — Monitor de Confianza (Escenario / Cantantes)</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="stylesheet" href="./fonts.css" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+    background: #050810;
+    color: #f8fafc;
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  body.high-contrast { background: #000000; }
+
+  .conf-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 26px;
+    background: #0c1220;
+    border-bottom: 2px solid #1e293b;
+    gap: 16px; flex-shrink: 0;
+  }
+  .conf-title-group { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+  .conf-song { font-size: clamp(18px, 2.2vw, 30px); font-weight: 800; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conf-chip {
+    background: #1e3a8a; color: #bae6fd; border: 1px solid #38bdf8;
+    border-radius: 8px; padding: 4px 12px; font-weight: 800; font-size: clamp(13px, 1.4vw, 20px); flex-shrink: 0;
+  }
+  .conf-chip.bpm { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+  .conf-counter { color: #94a3b8; font-weight: 800; font-size: clamp(14px, 1.5vw, 21px); flex-shrink: 0; }
+
+  .conf-right { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+  .conf-status {
+    padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: 13.5px; letter-spacing: 0.08em;
+  }
+  .st-live { background: #14532d; color: #4ade80; border: 1px solid #22c55e; }
+  .st-logo { background: #172554; color: #93c5fd; border: 1px solid #3b82f6; }
+  .st-off  { background: #1e293b; color: #94a3b8; border: 1px solid #475569; }
+  .st-blk  { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+
+  .conf-timer {
+    display: none; align-items: center; gap: 8px;
+    padding: 5px 14px; border-radius: 10px;
+    background: #111b30; border: 2px solid #38bdf8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(20px, 2.5vw, 36px); font-weight: 800; color: #e0f2fe;
+  }
+  .conf-timer.show { display: inline-flex; }
+  .conf-timer.warn { border-color: #f59e0b; background: #3b2307; color: #fde68a; }
+  .conf-timer.over { border-color: #ef4444; background: #5a1212; color: #fecaca; animation: pulseBorder 1s infinite; }
+  .conf-timer-lbl { font-family: 'Inter', sans-serif; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; }
+
+  .conf-clock {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(19px, 2.2vw, 32px);
+    font-weight: 800; color: #38bdf8;
+  }
+
+  .progress-bar { height: 5px; width: 100%; background: #111827; flex-shrink: 0; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #38bdf8); transition: width 260ms ease; }
+
+  /* Mensaje privado de dirección solo para los cantantes/escenario */
+  .stage-msg {
+    display: none; align-items: center; justify-content: center; gap: 12px;
+    padding: 14px 28px;
+    background: linear-gradient(90deg, #92400e, #d97706, #92400e);
+    color: #fffbeb;
+    font-size: clamp(20px, 2.7vw, 42px);
+    font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; text-align: center;
+    border-bottom: 2px solid #fbbf24;
+    flex-shrink: 0;
+  }
+  .stage-msg.show { display: flex; }
+  .stage-msg.urgent {
+    background: linear-gradient(90deg, #991b1b, #dc2626, #991b1b);
+    border-bottom-color: #fca5a5;
+    animation: pulseBorder 1.1s infinite;
+  }
+  @keyframes pulseBorder { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+
+  .conf-current {
+    flex: 1; min-height: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    padding: 20px 5vw; text-align: center;
+  }
+  .conf-meta-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; justify-content: center; }
+  .conf-tag {
+    font-size: clamp(14px, 1.5vw, 22px);
+    font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase;
+    padding: 4px 16px; border-radius: 999px;
+    background: #422006; color: #fcd34d; border: 1px solid #f59e0b;
+  }
+  .conf-notes {
+    font-size: clamp(13px, 1.3vw, 18px); font-weight: 700; color: #38bdf8;
+    background: #0f213d; border: 1px solid #1d4ed8; padding: 4px 14px; border-radius: 999px;
+  }
+  .conf-text {
+    white-space: pre-line;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: 800;
+    font-size: clamp(28px, var(--cf-vw, 4.8vw), 84px);
+    line-height: 1.24;
+    color: #ffffff;
+    max-width: 92vw;
+  }
+  body.high-contrast .conf-text { color: #fef08a; }
+
+  .conf-next {
+    height: 28vh; min-height: 145px;
+    background: #0b1324;
+    border-top: 3px solid #2563eb;
+    padding: 14px 5vw;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    flex-shrink: 0;
+  }
+  .conf-next.is-next-song {
+    background: #0f1b14;
+    border-top-color: #22c55e;
+  }
+  .conf-next-lbl {
+    font-size: clamp(12px, 1.25vw, 17px);
+    font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+    color: #60a5fa; margin-bottom: 8px;
+  }
+  .conf-next.is-next-song .conf-next-lbl { color: #4ade80; }
+  .conf-next-text {
+    white-space: pre-line;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: 700;
+    font-size: clamp(18px, var(--cf-next-vw, 2.5vw), 42px);
+    line-height: 1.24; color: #cbd5e1; max-width: 90vw;
+  }
+</style>
+</head>
+<body>
+  <header class="conf-top">
+    <div class="conf-title-group">
+      <span id="songTitle" class="conf-song">Monitor de Confianza — JVERA</span>
+      <span id="songKey" class="conf-chip" style="display:none;"></span>
+      <span id="songBpm" class="conf-chip bpm" style="display:none;"></span>
+      <span id="slideCounter" class="conf-counter"></span>
+    </div>
+    <div class="conf-right">
+      <span id="statusBadge" class="conf-status st-off">OCULTO</span>
+      <div id="timerBox" class="conf-timer">
+        <span id="timerLbl" class="conf-timer-lbl"></span>
+        <span id="timerVal">05:00</span>
+      </div>
+      <span id="clock" class="conf-clock">00:00:00</span>
+    </div>
+  </header>
+  <div id="progBar" class="progress-bar"><div id="progFill" class="progress-fill"></div></div>
+  <div id="stageMsg" class="stage-msg"></div>
+
+  <main class="conf-current">
+    <div class="conf-meta-row">
+      <div id="curTag" class="conf-tag">ESPERANDO LETRA</div>
+      <div id="songNotes" class="conf-notes" style="display:none;"></div>
+    </div>
+    <div id="curText" class="conf-text">Selecciona una canción en JVERA Letras Studio</div>
+  </main>
+
+  <footer id="nextPanel" class="conf-next">
+    <div id="nextLbl" class="conf-next-lbl">SIGUIENTE ESTROFA</div>
+    <div id="nextText" class="conf-next-text">—</div>
+  </footer>
+
+<script src="./lyrics-engine.js"></script>
+<script>
+(function () {
+  const qs = new URLSearchParams(location.search);
+  const pin = qs.get("pin") || "";
+  const pinQ = pin ? ("?pin=" + encodeURIComponent(pin)) : "";
+
+  const songTitle = document.getElementById("songTitle");
+  const songKey = document.getElementById("songKey");
+  const songBpm = document.getElementById("songBpm");
+  const slideCounter = document.getElementById("slideCounter");
+  const statusBadge = document.getElementById("statusBadge");
+  const timerBox = document.getElementById("timerBox");
+  const timerLbl = document.getElementById("timerLbl");
+  const timerVal = document.getElementById("timerVal");
+  const clockEl = document.getElementById("clock");
+  const progBar = document.getElementById("progBar");
+  const progFill = document.getElementById("progFill");
+  const stageMsg = document.getElementById("stageMsg");
+  const curTag = document.getElementById("curTag");
+  const songNotes = document.getElementById("songNotes");
+  const curText = document.getElementById("curText");
+  const nextPanel = document.getElementById("nextPanel");
+  const nextLbl = document.getElementById("nextLbl");
+  const nextText = document.getElementById("nextText");
+
+  let serverOffsetMs = 0;
+  let timerState = null;
+
+  function renderTimer() {
+    if (!timerState) { timerBox.classList.remove("show"); return; }
+    const running = Boolean(timerState.running);
+    const dur = Number(timerState.durationSec || 0);
+    let rem = Number(timerState.remainingSec || 0);
+    if (running && timerState.targetEpochMs) {
+      rem = Math.max(0, Math.ceil((Number(timerState.targetEpochMs) - (Date.now() + serverOffsetMs)) / 1000));
+    }
+    const visible = running || (dur > 0 && rem !== dur);
+    timerBox.classList.toggle("show", visible);
+    if (!visible) return;
+    timerLbl.textContent = timerState.label ? (timerState.label + ":") : "";
+    timerVal.textContent = window.JVERA_LYRICS.formatTimerMMSS(rem);
+    timerBox.classList.toggle("warn", rem > 30 && rem <= 120);
+    timerBox.classList.toggle("over", rem <= 30);
+  }
+
+  function tick() {
+    const d = new Date();
+    const p = n => String(n).padStart(2, "0");
+    clockEl.textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    renderTimer();
+  }
+  tick();
+  setInterval(tick, 500);
+
+  document.addEventListener("dblclick", () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "f" || e.key === "F") {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else document.exitFullscreen().catch(() => {});
+    }
+  });
+
+  function applyLyrics(data) {
+    if (!data) return;
+    if (data.serverNowMs) serverOffsetMs = Number(data.serverNowMs) - Date.now();
+    timerState = data.stageTimer || null;
+    renderTimer();
+
+    const qsObj = data.quickSlide || {};
+    const usingQuick = Boolean(qsObj.active) && Boolean(String(qsObj.text || "").trim());
+    const shownCurText = usingQuick ? String(qsObj.text).trim() : (data.currentText || "—");
+    const fitScale = window.JVERA_LYRICS.computeAutoFitScale(shownCurText);
+
+    const cf = data.confidenceStyle || {};
+    document.body.classList.toggle("high-contrast", Boolean(cf.highContrast));
+    curText.style.setProperty("--cf-vw", (((Number(cf.fontSize) || 58) * fitScale) / 12.6).toFixed(2) + "vw");
+    nextText.style.setProperty("--cf-next-vw", ((Number(cf.nextSize) || 30) / 12.4).toFixed(2) + "vw");
+    clockEl.style.display = cf.showClock === false ? "none" : "inline";
+    progBar.style.display = cf.showProgress === false ? "none" : "block";
+
+    songTitle.textContent = data.songTitle || "Sin canción activa";
+    if (data.songKey) { songKey.style.display = "inline-block"; songKey.textContent = "Tono: " + data.songKey; }
+    else songKey.style.display = "none";
+
+    if (data.songBpm) { songBpm.style.display = "inline-block"; songBpm.textContent = data.songBpm + " BPM"; }
+    else songBpm.style.display = "none";
+
+    if (data.songNotes) { songNotes.style.display = "inline-block"; songNotes.textContent = "💡 " + data.songNotes; }
+    else songNotes.style.display = "none";
+
+    const total = Number(data.totalSlides || 0);
+    const idx = Number(data.slideIndex || 0);
+    slideCounter.textContent = total > 0 ? `${idx + 1} / ${total}` : "";
+    progFill.style.width = total > 0 ? (((idx + 1) / total) * 100).toFixed(1) + "%" : "0%";
+
+    if (data.blackout) {
+      statusBadge.className = "conf-status st-blk"; statusBadge.textContent = "⬛ NEGRO";
+    } else if (data.showLogo) {
+      statusBadge.className = "conf-status st-logo"; statusBadge.textContent = "🏷 LOGO";
+    } else if (data.clearText) {
+      statusBadge.className = "conf-status st-off"; statusBadge.textContent = "🖼 SOLO FONDO";
+    } else if (data.live) {
+      statusBadge.className = "conf-status st-live"; statusBadge.textContent = "● EN AIRE";
+    } else {
+      statusBadge.className = "conf-status st-off"; statusBadge.textContent = "● PREVIO";
+    }
+
+    // Mensaje privado de dirección
+    const sm = data.stageMessage || {};
+    const msgOn = Boolean(sm.active) && Boolean(String(sm.text || "").trim());
+    stageMsg.className = "stage-msg" + (msgOn ? " show" : "") + (sm.urgent ? " urgent" : "");
+    stageMsg.textContent = msgOn ? ("📣 DIRECCIÓN: " + String(sm.text).trim()) : "";
+
+    curTag.textContent = usingQuick ? (qsObj.title || "TEXTO RÁPIDO") : (data.currentTag || "ACTUAL");
+    curText.textContent = shownCurText;
+
+    const isLast = total > 0 && idx + 1 >= total;
+    const hasNextSong = isLast && cf.showNextSong !== false && Boolean(data.nextSongTitle);
+    nextPanel.classList.toggle("is-next-song", hasNextSong);
+    if (hasNextSong) {
+      nextLbl.textContent = "🎵 PRÓXIMA CANCIÓN EN SETLIST";
+      nextText.textContent = data.nextSongKey ? `${data.nextSongTitle}   [${data.nextSongKey}]` : data.nextSongTitle;
+    } else {
+      nextLbl.textContent = data.nextTag ? `SIGUIENTE → ${data.nextTag}` : "SIGUIENTE ESTROFA";
+      nextText.textContent = data.nextText || "(Fin de la canción)";
+    }
+  }
+
+  function connect() {
+    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
+    const es = new EventSource("/events" + pinQ);
+    es.addEventListener("lyrics", ev => {
+      try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}
+    });
+    es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

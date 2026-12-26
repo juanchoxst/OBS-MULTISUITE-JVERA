@@ -1,0 +1,58 @@
+name: 🐞 Reportar un fallo (Bug)
+description: Reporta un error, cierre inesperado o fallo visual en cualquiera de los 3 módulos de JVERA OBS MultiSuite.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por ayudar a mejorar **JVERA OBS MultiSuite**. Completa estos datos para poder reproducir y corregir el fallo rápidamente.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo afectado
+      options:
+        - JVERA Multi-RTMP
+        - JVERA Overlays & Biblia Studio
+        - JVERA Letras & Proyección
+        - Instalador / Desinstalador (.exe / .zip)
+        - Otro / General
+    validations:
+      required: true
+  - type: input
+    id: suite_version
+    attributes:
+      label: Versión de JVERA OBS MultiSuite
+      placeholder: "Ej: v1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: obs_version
+    attributes:
+      label: Versión de OBS Studio y Windows
+      placeholder: "Ej: OBS 32.0.2 en Windows 11 24H2 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: ¿Qué ocurrió?
+      description: Describe el problema con claridad y qué esperabas que sucediera.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Abrir OBS y el panel '...'
+        2. Pulsar en '...'
+        3. Observar el error...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log de OBS Studio (opcional pero muy útil)
+      description: En OBS → Ayuda → Archivos de registro → Ver registro actual. (Borra cualquier clave RTMP antes de pegarlo).
+      render: text

@@ -5,6 +5,7 @@
 
 #include <QFrame>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 
 namespace iglesia::ui {
@@ -13,7 +14,10 @@ class StreamCardWidget : public QFrame {
     Q_OBJECT
 
 public:
-    explicit StreamCardWidget(StreamTarget *target, QWidget *parent = nullptr);
+    explicit StreamCardWidget(StreamTarget *target,
+                              bool canMoveUp = false,
+                              bool canMoveDown = false,
+                              QWidget *parent = nullptr);
 
     StreamTarget *target() const { return target_; }
     void refreshFromTarget();
@@ -21,7 +25,10 @@ public:
 signals:
     void startRequested(const QString &targetId);
     void stopRequested(const QString &targetId);
+    void quickKeyRequested(const QString &targetId);
     void editRequested(const QString &targetId);
+    void moveUpRequested(const QString &targetId);
+    void moveDownRequested(const QString &targetId);
     void duplicateRequested(const QString &targetId);
     void deleteRequested(const QString &targetId);
 
@@ -29,7 +36,15 @@ private:
     void buildUi();
     void applyPlatformAccent();
 
-    StreamTarget *target_ = nullptr;
+    QPointer<StreamTarget> target_;
+    bool canMoveUp_ = false;
+    bool canMoveDown_ = false;
+    QString cachedPlatformId_;
+    int cachedAccentLive_ = -1;
+    int cachedStateKey_ = -1;
+    int cachedHealthKey_ = -1;
+    int cachedRunBtnKey_ = -1;
+    int cachedQuickBtnKey_ = -1;
 
     QLabel *iconLabel_ = nullptr;
     QLabel *nameLabel_ = nullptr;
@@ -49,6 +64,9 @@ private:
     QPushButton *fixBtn_ = nullptr;
 
     QPushButton *toggleStreamBtn_ = nullptr;
+    QPushButton *quickKeyBtn_ = nullptr;
+    QPushButton *moveUpBtn_ = nullptr;
+    QPushButton *moveDownBtn_ = nullptr;
     QPushButton *editBtn_ = nullptr;
     QPushButton *duplicateBtn_ = nullptr;
     QPushButton *deleteBtn_ = nullptr;

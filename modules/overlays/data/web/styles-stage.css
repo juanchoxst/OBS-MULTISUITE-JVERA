@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JVERA Overlays Studio — Motor Visual Broadcast 1920x1080 (v0.2.0 Pro)
+   JVERA Overlays Studio — Motor Visual Broadcast Multi-Resolucion (v1.0.0 Pro)
    - 0% backdrop-filter (rendimiento nativo 60fps en OBS CEF sin lag de GPU)
    - 6 Materiales Broadcast reales (matte, satin-grad, frosted-grain,
      luminous-edge, solid-tv, outline-minimal)
@@ -41,6 +41,25 @@
 .jv-slot.studio-draft::after {
   border-color: #F59E0B;
 }
+.jv-slot-badge {
+  position: absolute;
+  top: -28px;
+  left: 0;
+  z-index: 40;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.jv-slot-badge.is-live    { background: #16A34A; color: #FFFFFF; border: 1px solid #4ADE80; }
+.jv-slot-badge.is-preview { background: #1D4ED8; color: #EFF6FF; border: 1px solid #60A5FA; }
+.jv-slot-badge.is-draft   { background: #D97706; color: #FFFBEB; border: 1px solid #FCD34D; }
 
 /* ==========================================================================
    CONTENEDOR ANIMADO + COREOGRAFIA MULTI-CAPA (CHYRON / VIZRT STYLE)
@@ -141,6 +160,26 @@
   text-align: var(--jv-align, left);
   overflow: hidden;
   line-height: var(--jv-lh, 1.25);
+}
+.jv-card *,
+.jv-card *::before,
+.jv-card *::after {
+  box-sizing: border-box;
+}
+
+/* Variantes compactas que deben ceñirse a su contenido en lugar de forzar ancho fijo */
+.jv-card.var-lt-double-ribbon,
+.jv-card[class*="var-bg-"] {
+  width: fit-content;
+  max-width: var(--jv-maxw, 820px);
+}
+.jv-card.var-lt-floating-pill {
+  width: fit-content;
+  min-width: min(440px, var(--jv-maxw, 820px));
+  max-width: var(--jv-maxw, 820px);
+}
+.jv-card.var-bg-stacked-badge {
+  min-width: 210px;
 }
 
 /* 1. Mate Broadcast (limpio, sin brillo excesivo) */
@@ -506,6 +545,14 @@
   border: 1px solid color-mix(in srgb, var(--jv-primary) 72%, transparent);
   font-weight: 800;
 }
+.jv-sc-page {
+  font-size: 0.68em; padding: 2px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--jv-accent) 28%, rgba(0, 0, 0, 0.35));
+  color: var(--jv-text);
+  border: 1px solid color-mix(in srgb, var(--jv-accent) 65%, transparent);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 .jv-sc-verse {
   font-size: calc(var(--jv-tsize, 36px) * var(--jv-autofit, 1));
   font-weight: var(--jv-fw, 600);
@@ -696,10 +743,14 @@
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 2.5%, #000 97.5%, transparent 100%);
 }
 .jv-tk-track {
-  display: inline-flex; align-items: center; gap: 30px;
+  display: inline-flex; align-items: center; gap: 0;
   font-size: var(--jv-tsize, 23px); font-weight: var(--jv-fw, 700);
   color: var(--jv-text); letter-spacing: var(--jv-ls, 0.3px);
   animation: jvMarquee var(--jv-tk-speed, 28s) linear infinite;
+}
+.jv-tk-half {
+  display: inline-flex; align-items: center; gap: 30px;
+  padding-right: 30px; flex-shrink: 0;
 }
 .jv-tk-sep { color: var(--jv-accent); font-weight: 900; }
 .jv-tk-rotate {
@@ -865,7 +916,8 @@
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
   border: 2px solid color-mix(in srgb, var(--jv-primary) 50%, #ffffff);
 }
-.jv-gv-qrbox img { width: 100%; height: 100%; object-fit: contain; }
+.jv-gv-qrbox img,
+.jv-gv-qrbox svg { width: 100%; height: 100%; object-fit: contain; display: block; }
 .jv-gv-qrplaceholder {
   width: 100%; height: 100%; border: 2px dashed #94a3b8; border-radius: 8px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;

@@ -32,6 +32,7 @@ target_include_directories(${PLUGIN_NAME} PRIVATE
 )
 
 target_link_libraries(${PLUGIN_NAME} PRIVATE
+    jvera::core
     OBS::libobs
     OBS::obs-frontend-api
     Qt6::Core
@@ -53,6 +54,7 @@ set_target_properties(${PLUGIN_NAME} PROPERTIES
 )
 
 if(WIN32)
+    target_link_libraries(${PLUGIN_NAME} PRIVATE crypt32)
     install(TARGETS ${PLUGIN_NAME}
         RUNTIME DESTINATION "${PLUGIN_NAME}/bin/64bit"
         LIBRARY DESTINATION "${PLUGIN_NAME}/bin/64bit"

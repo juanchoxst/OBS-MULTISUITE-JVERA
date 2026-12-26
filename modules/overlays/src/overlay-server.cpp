@@ -1,6 +1,10 @@
 #include "overlay-server.hpp"
 #include "plugin-macros.hpp"
 
+#include <jvera/core/atomic-json.hpp>
+#include <jvera/core/config-migration.hpp>
+#include <jvera/core/obs-scene-helper.hpp>
+#include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <util/bmem.h>
 
@@ -21,6 +25,7 @@
 #include <QSaveFile>
 #include <QUrl>
 #include <QUrlQuery>
+#include <utility>
 
 namespace jvera::overlays {
 
@@ -31,38 +36,12 @@ constexpr qint64 kIdleSocketTimeoutMs = 90000;        // 90 s para evitar socket
 
 bool atomicWriteJson(const QString &filePath, const QJsonObject &obj, bool keepBackup)
 {
-    QDir().mkpath(QFileInfo(filePath).absolutePath());
-    if (keepBackup && QFile::exists(filePath)) {
-        const QString bak = filePath + QStringLiteral(".bak");
-        QFile::remove(bak);
-        QFile::copy(filePath, bak);
-    }
-
-    QSaveFile f(filePath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return false;
-    }
-    const QByteArray bytes = QJsonDocument(obj).toJson(QJsonDocument::Indented);
-    if (f.write(bytes) != bytes.size()) {
-        return false;
-    }
-    return f.commit();
+    return jvera::core::atomicWriteJson(filePath, obj, keepBackup);
 }
 
 bool readJsonObjectFromFile(const QString &filePath, QJsonObject &out)
 {
-    QFile f(filePath);
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    QJsonParseError err{};
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
-    f.close();
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        return false;
-    }
-    out = doc.object();
-    return true;
+    return jvera::core::readJsonObjectFromFile(filePath, out);
 }
 
 } // namespace
@@ -74,6 +53,7 @@ OverlayServer::OverlayServer(QObject *parent) : QObject(parent)
     loadServerConfig();
     loadBiblesIndex();
     loadStateFromDisk();
+    loadLiveMessagesFromDisk();
 
     connect(&server_, &QTcpServer::newConnection, this, &OverlayServer::onNewConnection);
 
@@ -95,13 +75,16 @@ OverlayServer::OverlayServer(QObject *parent) : QObject(parent)
         {QStringLiteral("skippedVersion"), skippedUpdateVersion_},
         {QStringLiteral("autoCheck"), autoCheckUpdates_}
     };
-    if (autoCheckUpdates_) {
-        QTimer::singleShot(6000, this, [this]() { checkForUpdates(false); });
+    if (autoCheckUpdates_ && serverEnabled_) {
+        QTimer::singleShot(6000, this, [this]() {
+            if (serverEnabled_) checkForUpdates(false);
+        });
     }
 }
 
 OverlayServer::~OverlayServer()
 {
+    destroying_ = true;
     stop();
 }
 
@@ -133,6 +116,7 @@ void OverlayServer::resolveDirectories()
     assetsDir_ = configDir_ + QStringLiteral("/assets");
     biblesDir_ = configDir_ + QStringLiteral("/bibles");
     biblesIndexPath_ = biblesDir_ + QStringLiteral("/bibles-index.json");
+    liveMessagesPath_ = configDir_ + QStringLiteral("/live-messages.json");
     QDir().mkpath(configDir_);
     QDir().mkpath(assetsDir_);
     QDir().mkpath(biblesDir_);
@@ -146,6 +130,7 @@ void OverlayServer::loadServerConfig()
     QJsonObject cfg;
     if (readJsonObjectFromFile(serverConfigPath_, cfg)) {
         preferredPort_ = static_cast<quint16>(qBound(1024, cfg.value(QStringLiteral("port")).toInt(4480), 65000));
+        serverEnabled_ = cfg.value(QStringLiteral("serverEnabled")).toBool(true);
         allowLan_ = cfg.value(QStringLiteral("allowLan")).toBool(false);
         accessPin_ = cfg.value(QStringLiteral("pin")).toString().trimmed();
         autoCheckUpdates_ = cfg.value(QStringLiteral("autoCheckUpdates")).toBool(true);
@@ -160,12 +145,28 @@ void OverlayServer::loadServerConfig()
 void OverlayServer::saveServerConfig() const
 {
     QJsonObject cfg;
+    jvera::core::stampConfigMetadata(cfg, 1, QString::fromUtf8(JVERA_OVERLAYS_VERSION));
     cfg[QStringLiteral("port")] = static_cast<int>(preferredPort_);
+    cfg[QStringLiteral("serverEnabled")] = serverEnabled_;
     cfg[QStringLiteral("allowLan")] = allowLan_;
     cfg[QStringLiteral("pin")] = accessPin_;
     cfg[QStringLiteral("autoCheckUpdates")] = autoCheckUpdates_;
     cfg[QStringLiteral("skippedUpdateVersion")] = skippedUpdateVersion_;
     atomicWriteJson(serverConfigPath_, cfg, false);
+}
+
+void OverlayServer::setServerEnabled(bool enabled)
+{
+    if (serverEnabled_ == enabled && server_.isListening() == enabled)
+        return;
+    serverEnabled_ = enabled;
+    saveServerConfig();
+    if (enabled) {
+        start();
+    } else {
+        stop();
+        logInfo("Servidor JVERA Overlays detenido por el usuario (modo ahorro de RAM/puerto).");
+    }
 }
 
 void OverlayServer::setAutoCheckUpdates(bool enabled)
@@ -300,13 +301,26 @@ void OverlayServer::setLanAccess(bool enabled)
         return;
     allowLan_ = enabled;
     saveServerConfig();
-    start();
+    if (serverEnabled_) {
+        start();
+    } else {
+        emit serverStatusChanged();
+    }
 }
 
 QString OverlayServer::regeneratePin()
 {
     accessPin_ = generateSixDigitPin();
+    sessionStore_.revokeAll();
     saveServerConfig();
+
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s && !isPeerLoopback(s)) {
+            s->disconnectFromHost();
+        }
+    }
+
     emit serverStatusChanged();
     return accessPin_;
 }
@@ -324,9 +338,10 @@ QJsonObject OverlayServer::buildDefaultState() const
     brand[QStringLiteral("logoUrl")] = QString();
 
     QJsonObject settings;
-    settings[QStringLiteral("exclusiveByService")] = true; // Reemplaza automaticamente otro LT/Versiculo activo
-    settings[QStringLiteral("safeEditMode")] = true;       // No filtra teclas en vivo mientras editas un item EN AIRE
-    settings[QStringLiteral("bibleInstantAir")] = true;    // Doble clic / Enter / Sig proyecta versiculos directo en vivo
+    settings[QStringLiteral("exclusiveByService")] = true;     // Reemplaza automaticamente otro LT/Versiculo activo
+    settings[QStringLiteral("exclusiveCrossService")] = true;  // Evita colision entre Lower Third y Versiculo en la misma zona
+    settings[QStringLiteral("safeEditMode")] = true;           // No filtra teclas en vivo mientras editas un item EN AIRE
+    settings[QStringLiteral("bibleInstantAir")] = true;        // Doble clic / Enter / Sig proyecta versiculos directo en vivo
 
     QJsonArray items;
 
@@ -390,7 +405,7 @@ QJsonObject OverlayServer::buildDefaultState() const
         QJsonObject item;
         item[QStringLiteral("id")] = QStringLiteral("ov-sc-1");
         item[QStringLiteral("service")] = QStringLiteral("scripture");
-        item[QStringLiteral("name")] = QStringLiteral("Versiculo — Salmos 23:1");
+        item[QStringLiteral("name")] = QStringLiteral("Versículo — Salmos 23:1");
         item[QStringLiteral("templateId")] = QStringLiteral("sc-01");
         item[QStringLiteral("visible")] = false;
         item[QStringLiteral("content")] = QJsonObject{
@@ -449,7 +464,7 @@ QJsonObject OverlayServer::buildDefaultState() const
         item[QStringLiteral("visible")] = false;
         item[QStringLiteral("content")] = QJsonObject{
             {QStringLiteral("heading"), QStringLiteral("COMENZAMOS EN BREVE")},
-            {QStringLiteral("subheading"), QStringLiteral("Prepara tu corazon • Comparte esta transmision")},
+            {QStringLiteral("subheading"), QStringLiteral("Prepara tu corazón • Comparte esta transmisión")},
             {QStringLiteral("finishText"), QStringLiteral("¡BIENVENIDOS! YA COMENZAMOS")},
             {QStringLiteral("durationSec"), 300},
             {QStringLiteral("running"), false},
@@ -507,7 +522,7 @@ QJsonObject OverlayServer::buildDefaultState() const
         item[QStringLiteral("visible")] = false;
         item[QStringLiteral("content")] = QJsonObject{
             {QStringLiteral("badge"), QStringLiteral("ANUNCIOS")},
-            {QStringLiteral("messages"), QStringLiteral("Culto de Oracion: Miercoles 19:30h\nReunion de Jovenes: Sabado 18:00h\nEscuela Dominical para ninos todos los domingos 11:00h\nSiguenos en nuestras redes sociales")},
+            {QStringLiteral("messages"), QStringLiteral("Culto de Oración: Miércoles 19:30h\nReunión de Jóvenes: Sábado 18:00h\nEscuela Dominical para niños todos los domingos 11:00h\nSíguenos en nuestras redes sociales")},
             {QStringLiteral("separator"), QStringLiteral("✦")},
             {QStringLiteral("speedSec"), 28},
             {QStringLiteral("tickerMode"), QStringLiteral("scroll")}
@@ -619,7 +634,7 @@ QJsonObject OverlayServer::buildDefaultState() const
         item[QStringLiteral("visible")] = false;
         item[QStringLiteral("content")] = QJsonObject{
             {QStringLiteral("kicker"), QStringLiteral("DIEZMOS Y OFRENDAS")},
-            {QStringLiteral("title"), QStringLiteral("Siembra con alegria")},
+            {QStringLiteral("title"), QStringLiteral("Siembra con alegría")},
             {QStringLiteral("details"), QStringLiteral("Bizum: 00000 • ES00 0000 0000 0000\nEscanea el QR con tu celular")},
             {QStringLiteral("handle"), QStringLiteral("@tuiglesia • www.tuiglesia.org")},
             {QStringLiteral("qrImageUrl"), QString()}
@@ -673,6 +688,16 @@ QJsonObject OverlayServer::buildDefaultState() const
     root[QStringLiteral("items")] = items;
     root[QStringLiteral("userTemplates")] = QJsonArray();
     root[QStringLiteral("customThemes")] = QJsonArray();
+    root[QStringLiteral("bibleQueue")] = QJsonArray();
+    root[QStringLiteral("speakerPresets")] = QJsonArray{
+        QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("spk-1")},
+            {QStringLiteral("kicker"), QStringLiteral("MENSAJE DE HOY")},
+            {QStringLiteral("title"), QStringLiteral("Pr. Juan Vera")},
+            {QStringLiteral("subtitle"), QStringLiteral("Pastor Principal • Culto Dominical")},
+            {QStringLiteral("imageUrl"), QString()}
+        }
+    };
     return root;
 }
 
@@ -697,12 +722,15 @@ void OverlayServer::saveBiblesIndex() const
 
 void OverlayServer::loadStateFromDisk()
 {
+    const QString curVer = QString::fromUtf8(JVERA_OVERLAYS_VERSION);
     QJsonObject loaded;
     if (readJsonObjectFromFile(stateFilePath_, loaded) && loaded.contains(QStringLiteral("items"))) {
+        jvera::core::createPreUpgradeSnapshot(stateFilePath_, curVer, loaded);
         state_ = loaded;
         if (!state_.contains(QStringLiteral("settings"))) {
             state_[QStringLiteral("settings")] = QJsonObject{
                 {QStringLiteral("exclusiveByService"), true},
+                {QStringLiteral("exclusiveCrossService"), true},
                 {QStringLiteral("safeEditMode"), true},
                 {QStringLiteral("bibleInstantAir"), true}
             };
@@ -710,6 +738,13 @@ void OverlayServer::loadStateFromDisk()
         if (!state_.contains(QStringLiteral("userTemplates"))) {
             state_[QStringLiteral("userTemplates")] = QJsonArray();
         }
+        if (!state_.contains(QStringLiteral("bibleQueue"))) {
+            state_[QStringLiteral("bibleQueue")] = QJsonArray();
+        }
+        if (!state_.contains(QStringLiteral("speakerPresets"))) {
+            state_[QStringLiteral("speakerPresets")] = QJsonArray();
+        }
+        jvera::core::stampConfigMetadata(state_, 3, curVer);
         return;
     }
 
@@ -721,19 +756,332 @@ void OverlayServer::loadStateFromDisk()
         if (!state_.contains(QStringLiteral("userTemplates"))) {
             state_[QStringLiteral("userTemplates")] = QJsonArray();
         }
+        jvera::core::stampConfigMetadata(state_, 3, curVer);
         saveStateToDisk();
         return;
     }
 
     state_ = buildDefaultState();
+    jvera::core::stampConfigMetadata(state_, 3, curVer);
     saveStateToDisk();
 }
 
 void OverlayServer::saveStateToDisk() const
 {
-    if (!atomicWriteJson(stateFilePath_, state_, true)) {
+    QJsonObject copy = state_;
+    jvera::core::stampConfigMetadata(copy, 3, QString::fromUtf8(JVERA_OVERLAYS_VERSION));
+    if (!atomicWriteJson(stateFilePath_, copy, true)) {
         logError("No se pudo guardar atomicamente overlays-state.json");
     }
+}
+
+void OverlayServer::broadcastObsSse()
+{
+    if (sseClients_.isEmpty())
+        return;
+    const QByteArray msg = "event: obs\ndata: " + QJsonDocument(buildObsStatusPayload()).toJson(QJsonDocument::Compact) + "\n\n";
+    constexpr qint64 kMaxSsePendingBytes = 2 * 1024 * 1024;
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s->state() != QAbstractSocket::ConnectedState || s->bytesToWrite() > kMaxSsePendingBytes) {
+            s->disconnectFromHost();
+            continue;
+        }
+        s->write(msg);
+        s->flush();
+    }
+}
+
+void OverlayServer::onObsFrontendStateChanged()
+{
+    obsStreaming_ = obs_frontend_streaming_active();
+    broadcastObsSse();
+    emit obsSceneChanged();
+}
+
+QJsonObject OverlayServer::buildObsLayerStatusJson() const
+{
+    const auto st = jvera::core::inspectBrowserLayerInObs("JVERA Overlays (Capa en Vivo)", QStringLiteral("/stage"));
+    return jvera::core::obsLayerStatusToJson(st);
+}
+
+QJsonObject OverlayServer::attachOverlaySourceToObs(bool allScenes)
+{
+    if (!isRunning()) {
+        return QJsonObject{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("El servidor local de Overlays está detenido. Enciéndelo primero.")}
+        };
+    }
+    const auto res = jvera::core::attachBrowserLayerToObs(
+        "JVERA Overlays (Capa en Vivo)", stageUrl(), allScenes, QStringLiteral("auto"));
+
+    if (res.ok) {
+        broadcastObsSse();
+        emit obsSceneChanged();
+        emit serverStatusChanged();
+        QTimer::singleShot(650, this, [this]() {
+            if (!destroying_) triggerVisualTestPulse();
+        });
+    }
+
+    return QJsonObject{
+        {QStringLiteral("ok"), res.ok},
+        {QStringLiteral("error"), res.error},
+        {QStringLiteral("width"), res.width},
+        {QStringLiteral("height"), res.height},
+        {QStringLiteral("fps"), res.fps},
+        {QStringLiteral("addedCount"), res.addedCount},
+        {QStringLiteral("updatedScenes"), res.updatedScenes},
+        {QStringLiteral("resolutionLabel"), res.resolutionLabel},
+        {QStringLiteral("obsLayer"), buildObsLayerStatusJson()}
+    };
+}
+
+void OverlayServer::triggerVisualTestPulse()
+{
+    if (sseClients_.isEmpty())
+        return;
+    const QJsonObject payload{
+        {QStringLiteral("module"), QStringLiteral("overlays")},
+        {QStringLiteral("message"), QStringLiteral("JVERA OVERLAYS CONECTADO EN OBS")},
+        {QStringLiteral("ts"), QDateTime::currentMSecsSinceEpoch()}
+    };
+    const QByteArray msg = "event: test_pulse\ndata: " + QJsonDocument(payload).toJson(QJsonDocument::Compact) + "\n\n";
+    constexpr qint64 kMaxSsePendingBytes = 2 * 1024 * 1024;
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s->state() != QAbstractSocket::ConnectedState || s->bytesToWrite() > kMaxSsePendingBytes) {
+            s->disconnectFromHost();
+            continue;
+        }
+        s->write(msg);
+        s->flush();
+    }
+}
+
+QJsonObject OverlayServer::buildObsStatusPayload() const
+{
+    QJsonObject out;
+    out[QStringLiteral("streaming")] = obs_frontend_streaming_active();
+    out[QStringLiteral("recording")] = obs_frontend_recording_active();
+    out[QStringLiteral("replayBuffer")] = obs_frontend_replay_buffer_active();
+
+    QString curScene;
+    if (obs_source_t *sc = obs_frontend_get_current_scene()) {
+        const char *nm = obs_source_get_name(sc);
+        if (nm) curScene = QString::fromUtf8(nm);
+        obs_source_release(sc);
+    }
+    out[QStringLiteral("currentScene")] = curScene;
+
+    QJsonArray scenesArr;
+    struct obs_frontend_source_list scenes = {};
+    obs_frontend_get_scenes(&scenes);
+    for (size_t i = 0; i < scenes.sources.num; ++i) {
+        const char *nm = obs_source_get_name(scenes.sources.array[i]);
+        if (nm) scenesArr.append(QString::fromUtf8(nm));
+    }
+    obs_frontend_source_list_free(&scenes);
+    out[QStringLiteral("scenes")] = scenesArr;
+
+    QJsonArray audioArr;
+    struct AudioEnumCtx {
+        QJsonArray *arr;
+    } ctx{&audioArr};
+
+    obs_enum_sources(
+        [](void *param, obs_source_t *src) -> bool {
+            if (!src) return true;
+            const uint32_t flags = obs_source_get_output_flags(src);
+            if (!(flags & OBS_SOURCE_AUDIO)) return true;
+            if (!obs_source_active(src) && obs_source_get_type(src) != OBS_SOURCE_TYPE_INPUT) return true;
+            const char *nm = obs_source_get_name(src);
+            if (!nm || nm[0] == '\0') return true;
+            auto *c = static_cast<AudioEnumCtx *>(param);
+            QJsonObject a;
+            a[QStringLiteral("name")] = QString::fromUtf8(nm);
+            a[QStringLiteral("muted")] = obs_source_muted(src);
+            a[QStringLiteral("volume")] = static_cast<double>(obs_source_get_volume(src));
+            a[QStringLiteral("active")] = obs_source_active(src);
+            c->arr->append(a);
+            return true;
+        },
+        &ctx);
+
+    out[QStringLiteral("audioSources")] = audioArr;
+    out[QStringLiteral("obsLayer")] = buildObsLayerStatusJson();
+    out[QStringLiteral("serverNowMs")] = QDateTime::currentMSecsSinceEpoch();
+    return out;
+}
+
+bool OverlayServer::switchObsScene(const QString &sceneName)
+{
+    if (sceneName.trimmed().isEmpty()) return false;
+    obs_source_t *src = obs_get_source_by_name(sceneName.toUtf8().constData());
+    if (!src) return false;
+    if (!obs_source_is_scene(src)) {
+        obs_source_release(src);
+        return false;
+    }
+    obs_frontend_set_current_scene(src);
+    obs_source_release(src);
+    broadcastObsSse();
+    return true;
+}
+
+bool OverlayServer::setObsAudioMute(const QString &sourceName, bool toggle, bool muted)
+{
+    if (sourceName.trimmed().isEmpty()) return false;
+    obs_source_t *src = obs_get_source_by_name(sourceName.toUtf8().constData());
+    if (!src) return false;
+    const bool targetMuted = toggle ? !obs_source_muted(src) : muted;
+    obs_source_set_muted(src, targetMuted);
+    obs_source_release(src);
+    broadcastObsSse();
+    return true;
+}
+
+bool OverlayServer::setObsAudioVolume(const QString &sourceName, double mul)
+{
+    if (sourceName.trimmed().isEmpty()) return false;
+    obs_source_t *src = obs_get_source_by_name(sourceName.toUtf8().constData());
+    if (!src) return false;
+    obs_source_set_volume(src, static_cast<float>(qBound(0.0, mul, 1.5)));
+    obs_source_release(src);
+    broadcastObsSse();
+    return true;
+}
+
+bool OverlayServer::triggerObsAction(const QString &action)
+{
+    const QString a = action.trimmed().toLower();
+    if (a == QStringLiteral("stream_start")) {
+        if (!obs_frontend_streaming_active()) obs_frontend_streaming_start();
+    } else if (a == QStringLiteral("stream_stop")) {
+        if (obs_frontend_streaming_active()) obs_frontend_streaming_stop();
+    } else if (a == QStringLiteral("record_start")) {
+        if (!obs_frontend_recording_active()) obs_frontend_recording_start();
+    } else if (a == QStringLiteral("record_stop")) {
+        if (obs_frontend_recording_active()) obs_frontend_recording_stop();
+    } else if (a == QStringLiteral("record_toggle")) {
+        if (obs_frontend_recording_active()) obs_frontend_recording_stop();
+        else obs_frontend_recording_start();
+    } else if (a == QStringLiteral("replay_save")) {
+        if (obs_frontend_replay_buffer_active()) {
+            obs_frontend_replay_buffer_save();
+        } else {
+            obs_frontend_replay_buffer_start();
+        }
+    } else {
+        return false;
+    }
+    broadcastObsSse();
+    return true;
+}
+
+void OverlayServer::loadLiveMessagesFromDisk()
+{
+    QJsonObject loaded;
+    if (jvera::core::readJsonWithBackupFallback(liveMessagesPath_, loaded) &&
+        loaded.value(QStringLiteral("messages")).isArray()) {
+        liveMessages_ = loaded;
+        return;
+    }
+    liveMessages_ = QJsonObject{
+        {QStringLiteral("messages"), QJsonArray{
+            QJsonObject{
+                {QStringLiteral("id"), QStringLiteral("msg-welcome")},
+                {QStringLiteral("author"), QStringLiteral("Familia González")},
+                {QStringLiteral("platform"), QStringLiteral("YouTube")},
+                {QStringLiteral("category"), QStringLiteral("Saludo")},
+                {QStringLiteral("text"), QStringLiteral("¡Bendiciones desde Madrid! Conectados en familia para el culto.")}
+            },
+            QJsonObject{
+                {QStringLiteral("id"), QStringLiteral("msg-prayer")},
+                {QStringLiteral("author"), QStringLiteral("Hna. María López")},
+                {QStringLiteral("platform"), QStringLiteral("Facebook")},
+                {QStringLiteral("category"), QStringLiteral("Oración")},
+                {QStringLiteral("text"), QStringLiteral("Pido oración por la salud y pronta recuperación de mi padre.")}
+            }
+        }}
+    };
+    saveLiveMessages();
+}
+
+void OverlayServer::saveLiveMessages() const
+{
+    atomicWriteJson(liveMessagesPath_, liveMessages_, true);
+}
+
+void OverlayServer::setLiveMessagesState(const QJsonObject &obj)
+{
+    if (!obj.value(QStringLiteral("messages")).isArray()) return;
+    liveMessages_ = obj;
+    saveLiveMessages();
+    broadcastStateSse();
+    if (!sseClients_.isEmpty()) {
+        const QByteArray msgEvt = "event: messages\ndata: " + QJsonDocument(liveMessages_).toJson(QJsonDocument::Compact) + "\n\n";
+        const auto clientsCopy = sseClients_;
+        for (QTcpSocket *s : clientsCopy) {
+            if (s && s->state() == QAbstractSocket::ConnectedState) {
+                s->write(msgEvt);
+                s->flush();
+            }
+        }
+    }
+}
+
+bool OverlayServer::projectLiveMessage(const QJsonObject &msgObj)
+{
+    const QString author = msgObj.value(QStringLiteral("author")).toString(QStringLiteral("Audiencia")).trimmed();
+    const QString platform = msgObj.value(QStringLiteral("platform")).toString(QStringLiteral("En Vivo")).trimmed();
+    const QString category = msgObj.value(QStringLiteral("category")).toString(QStringLiteral("Saludo")).trimmed();
+    const QString text = msgObj.value(QStringLiteral("text")).toString().trimmed();
+    if (text.isEmpty()) return false;
+
+    QJsonArray items = state_.value(QStringLiteral("items")).toArray();
+    const QString kMsgSlotId = QStringLiteral("jv-live-message-slot");
+    int msgIdx = -1;
+    int templateLtIdx = -1;
+    for (int i = 0; i < items.size(); ++i) {
+        const QJsonObject obj = items[i].toObject();
+        if (obj.value(QStringLiteral("id")).toString() == kMsgSlotId) {
+            msgIdx = i;
+            break;
+        }
+        if (templateLtIdx < 0 && obj.value(QStringLiteral("service")).toString() == QStringLiteral("lower_third")) {
+            templateLtIdx = i;
+        }
+    }
+
+    // Usar un slot dedicado para Mensajes/Oración y NUNCA sobrescribir el Lower Third del Predicador
+    QJsonObject it;
+    if (msgIdx >= 0) {
+        it = items[msgIdx].toObject();
+    } else if (templateLtIdx >= 0) {
+        it = items[templateLtIdx].toObject();
+        it[QStringLiteral("id")] = kMsgSlotId;
+        it[QStringLiteral("locked")] = false;
+    } else {
+        return false;
+    }
+
+    QJsonObject content = it.value(QStringLiteral("content")).toObject();
+    content[QStringLiteral("kicker")] = QStringLiteral("💬 %1 • %2").arg(category.toUpper(), platform);
+    content[QStringLiteral("title")] = author;
+    content[QStringLiteral("subtitle")] = text;
+    it[QStringLiteral("content")] = content;
+    it[QStringLiteral("name")] = QStringLiteral("💬 Mensaje — %1").arg(author);
+    it[QStringLiteral("visible")] = true;
+    if (msgIdx >= 0) items[msgIdx] = it;
+    else items.append(it);
+
+    applyExclusiveChannelRules(items, kMsgSlotId);
+    QJsonObject nextState = state_;
+    nextState[QStringLiteral("items")] = items;
+    setState(nextState, true, true);
+    return true;
 }
 
 bool OverlayServer::start()
@@ -762,51 +1110,56 @@ void OverlayServer::stop()
     keepAliveTimer_.stop();
     clearAllAutoHideTimers();
 
-    for (QTcpSocket *s : std::as_const(sseClients_)) {
-        s->disconnectFromHost();
+    // Copiar y vaciar contenedores ANTES de desconectar para impedir invalidación de iteradores (UB/crash)
+    const auto sseCopy = std::exchange(sseClients_, {});
+    for (QTcpSocket *s : sseCopy) {
+        if (!s) continue;
+        s->disconnect(this);
+        s->abort();
         s->deleteLater();
     }
-    sseClients_.clear();
 
     const auto pending = readBuffers_.keys();
-    for (QTcpSocket *s : pending) {
-        s->disconnectFromHost();
-        s->deleteLater();
-    }
     readBuffers_.clear();
     socketActivityMs_.clear();
+    socketCreatedMs_.clear();
+    for (QTcpSocket *s : pending) {
+        if (!s) continue;
+        s->disconnect(this);
+        s->abort();
+        s->deleteLater();
+    }
 
     if (server_.isListening()) {
         server_.close();
     }
-    emit clientCountChanged(0);
-    emit serverStatusChanged();
+    if (!destroying_) {
+        emit clientCountChanged(0);
+        emit serverStatusChanged();
+    }
 }
 
 QString OverlayServer::lanIpAddress() const
 {
-    for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
-        if (!(iface.flags() & QNetworkInterface::IsUp) ||
-            !(iface.flags() & QNetworkInterface::IsRunning) ||
-            (iface.flags() & QNetworkInterface::IsLoopBack)) {
-            continue;
-        }
-        for (const QNetworkAddressEntry &entry : iface.addressEntries()) {
-            const QHostAddress ip = entry.ip();
-            if (ip.protocol() == QAbstractSocket::IPv4Protocol) {
-                const QString s = ip.toString();
-                if (!s.startsWith(QStringLiteral("169.254."))) {
-                    return s;
-                }
-            }
-        }
-    }
-    return QStringLiteral("127.0.0.1");
+    return jvera::core::preferredLanIpv4();
 }
 
 QString OverlayServer::stageUrl() const
 {
     return QStringLiteral("http://127.0.0.1:%1/stage").arg(port() ? port() : preferredPort_);
+}
+
+QString OverlayServer::deckLocalUrl() const
+{
+    return QStringLiteral("http://127.0.0.1:%1/deck").arg(port() ? port() : preferredPort_);
+}
+
+QString OverlayServer::deckLanAuthenticatedUrl() const
+{
+    return QStringLiteral("http://%1:%2/deck?pin=%3")
+        .arg(lanIpAddress())
+        .arg(port() ? port() : preferredPort_)
+        .arg(accessPin_);
 }
 
 QString OverlayServer::studioLocalUrl() const
@@ -846,7 +1199,9 @@ QList<QuickOverlayItem> OverlayServer::quickItems() const
 void OverlayServer::applyExclusiveChannelRules(QJsonArray &items, const QString &justActivatedId)
 {
     const QJsonObject settings = state_.value(QStringLiteral("settings")).toObject();
-    if (!settings.value(QStringLiteral("exclusiveByService")).toBool(true))
+    const bool exclSame = settings.value(QStringLiteral("exclusiveByService")).toBool(true);
+    const bool exclCross = settings.value(QStringLiteral("exclusiveCrossService")).toBool(true);
+    if (!exclSame && !exclCross)
         return;
 
     QString activatedService;
@@ -858,19 +1213,24 @@ void OverlayServer::applyExclusiveChannelRules(QJsonArray &items, const QString 
         }
     }
 
-    // Exclusividad automatica para canales que nunca deben superponerse entre si
-    const bool isExclusiveChannel = (activatedService == QStringLiteral("lower_third") ||
-                                     activatedService == QStringLiteral("scripture") ||
-                                     activatedService == QStringLiteral("ticker") ||
-                                     activatedService == QStringLiteral("countdown"));
-    if (!isExclusiveChannel)
-        return;
+    auto isLowerFocusLayer = [](const QString &svc) {
+        return svc == QStringLiteral("lower_third") || svc == QStringLiteral("scripture");
+    };
+
+    const bool isExclusiveSame = (activatedService == QStringLiteral("lower_third") ||
+                                  activatedService == QStringLiteral("scripture") ||
+                                  activatedService == QStringLiteral("ticker") ||
+                                  activatedService == QStringLiteral("countdown"));
 
     for (int i = 0; i < items.size(); ++i) {
         QJsonObject obj = items[i].toObject();
         const QString id = obj.value(QStringLiteral("id")).toString();
-        if (id != justActivatedId && obj.value(QStringLiteral("service")).toString() == activatedService &&
-            obj.value(QStringLiteral("visible")).toBool(false)) {
+        const QString svc = obj.value(QStringLiteral("service")).toString();
+        if (id == justActivatedId || !obj.value(QStringLiteral("visible")).toBool(false))
+            continue;
+        const bool sameConflict = exclSame && isExclusiveSame && (svc == activatedService);
+        const bool crossConflict = exclCross && isLowerFocusLayer(activatedService) && isLowerFocusLayer(svc);
+        if (sameConflict || crossConflict) {
             obj[QStringLiteral("visible")] = false;
             items[i] = obj;
         }
@@ -884,23 +1244,79 @@ void OverlayServer::clearAllAutoHideTimers()
         t->deleteLater();
     }
     autoHideTimers_.clear();
+    autoHideContentHashes_.clear();
+    autoHideDurations_.clear();
+
+    for (QTimer *t : std::as_const(countdownFinishTimers_)) {
+        t->stop();
+        t->deleteLater();
+    }
+    countdownFinishTimers_.clear();
+}
+
+qint64 OverlayServer::computeCountdownRemainingMs(const QJsonObject &c, qint64 nowMs)
+{
+    const QString mode = c.value(QStringLiteral("countdownMode")).toString(QStringLiteral("duration"));
+    if (mode == QStringLiteral("targetTime")) {
+        const QString hhmm = c.value(QStringLiteral("targetTimeHHMM")).toString().trimmed();
+        const QStringList parts = hhmm.split(QLatin1Char(':'));
+        if (parts.size() >= 2) {
+            bool okH = false, okM = false;
+            const int hh = parts[0].toInt(&okH);
+            const int mm = parts[1].toInt(&okM);
+            if (okH && okM && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+                const QDateTime nowDt = QDateTime::fromMSecsSinceEpoch(nowMs);
+                QDateTime targetDt(nowDt.date(), QTime(hh, mm, 0));
+                if (targetDt.toMSecsSinceEpoch() <= nowMs && (nowMs - targetDt.toMSecsSinceEpoch()) > 6LL * 3600 * 1000) {
+                    targetDt = targetDt.addDays(1);
+                }
+                if (targetDt.toMSecsSinceEpoch() <= nowMs) {
+                    return 0;
+                }
+                return targetDt.toMSecsSinceEpoch() - nowMs;
+            }
+        }
+    }
+    const qint64 durSec = qMax<qint64>(1, c.value(QStringLiteral("durationSec")).toInteger(300));
+    if (c.value(QStringLiteral("running")).toBool(false)) {
+        const qint64 targetMs = c.value(QStringLiteral("targetEpochMs")).toInteger(0);
+        if (targetMs > 0) {
+            return qMax<qint64>(0, targetMs - nowMs);
+        }
+    }
+    if (c.contains(QStringLiteral("pausedRemainingSec"))) {
+        return qMax<qint64>(0, c.value(QStringLiteral("pausedRemainingSec")).toInteger(durSec)) * 1000;
+    }
+    return durSec * 1000;
 }
 
 void OverlayServer::syncAutoHideTimers()
 {
-    // Temporizadores autoritativos en el servidor C++ (inmunes a cambios de escena o multiples Browser Sources)
+    // Temporizadores autoritativos en el servidor C++ (se reinician si cambia el versiculo/contenido o autoHideSec)
     const QJsonArray items = state_.value(QStringLiteral("items")).toArray();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     QSet<QString> activeTimedIds;
+    QSet<QString> activeCountdownFinishIds;
 
     for (const auto &v : items) {
         const QJsonObject obj = v.toObject();
         const QString id = obj.value(QStringLiteral("id")).toString();
+        const QString svc = obj.value(QStringLiteral("service")).toString();
         const bool visible = obj.value(QStringLiteral("visible")).toBool(false);
         const int autoSec = obj.value(QStringLiteral("animation")).toObject().value(QStringLiteral("autoHideSec")).toInt(0);
+        const QJsonObject contentObj = obj.value(QStringLiteral("content")).toObject();
 
         if (visible && autoSec > 0) {
             activeTimedIds.insert(id);
-            if (!autoHideTimers_.contains(id)) {
+            const QByteArray contentSig = QJsonDocument(contentObj).toJson(QJsonDocument::Compact);
+            const bool needRestart = !autoHideTimers_.contains(id) ||
+                                     autoHideContentHashes_.value(id) != contentSig ||
+                                     autoHideDurations_.value(id) != autoSec;
+            if (needRestart) {
+                if (QTimer *old = autoHideTimers_.take(id)) {
+                    old->stop();
+                    old->deleteLater();
+                }
                 auto *timer = new QTimer(this);
                 timer->setSingleShot(true);
                 timer->setInterval(autoSec * 1000);
@@ -908,7 +1324,37 @@ void OverlayServer::syncAutoHideTimers()
                     setItemVisibility(id, false);
                 });
                 autoHideTimers_.insert(id, timer);
+                autoHideContentHashes_.insert(id, contentSig);
+                autoHideDurations_.insert(id, autoSec);
                 timer->start();
+            }
+        }
+
+        // Auto-ocultar cuenta regresiva X segundos despues de llegar a 00:00
+        if (visible && svc == QStringLiteral("countdown")) {
+            const int hideAfter = contentObj.value(QStringLiteral("autoHideAfterFinishSec")).toInt(0);
+            const QString mode = contentObj.value(QStringLiteral("countdownMode")).toString(QStringLiteral("duration"));
+            const bool activeClock = (mode == QStringLiteral("targetTime")) || contentObj.value(QStringLiteral("running")).toBool(false);
+            if (hideAfter > 0 && activeClock) {
+                const qint64 remMs = computeCountdownRemainingMs(contentObj, nowMs);
+                const qint64 waitMs = qBound<qint64>(500, remMs + static_cast<qint64>(hideAfter) * 1000, 12LL * 3600 * 1000);
+                activeCountdownFinishIds.insert(id);
+                // No reiniciar el timer si ya está corriendo esperando los últimos segundos tras llegar a 00:00
+                const bool alreadyCountingZero = (remMs == 0 && countdownFinishTimers_.contains(id));
+                if (!alreadyCountingZero) {
+                    if (QTimer *old = countdownFinishTimers_.take(id)) {
+                        old->stop();
+                        old->deleteLater();
+                    }
+                    auto *t = new QTimer(this);
+                    t->setSingleShot(true);
+                    t->setInterval(static_cast<int>(waitMs));
+                    connect(t, &QTimer::timeout, this, [this, id]() {
+                        setItemVisibility(id, false);
+                    });
+                    countdownFinishTimers_.insert(id, t);
+                    t->start();
+                }
             }
         }
     }
@@ -919,8 +1365,109 @@ void OverlayServer::syncAutoHideTimers()
             QTimer *t = autoHideTimers_.take(id);
             t->stop();
             t->deleteLater();
+            autoHideContentHashes_.remove(id);
+            autoHideDurations_.remove(id);
         }
     }
+
+    const auto cdKeys = countdownFinishTimers_.keys();
+    for (const QString &id : cdKeys) {
+        if (!activeCountdownFinishIds.contains(id)) {
+            QTimer *t = countdownFinishTimers_.take(id);
+            t->stop();
+            t->deleteLater();
+        }
+    }
+}
+
+bool OverlayServer::controlCountdown(const QString &itemId, const QString &action)
+{
+    QJsonObject copy = state_;
+    QJsonArray items = copy.value(QStringLiteral("items")).toArray();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+
+    for (int i = 0; i < items.size(); ++i) {
+        QJsonObject obj = items[i].toObject();
+        if (obj.value(QStringLiteral("id")).toString() != itemId ||
+            obj.value(QStringLiteral("service")).toString() != QStringLiteral("countdown")) {
+            continue;
+        }
+        QJsonObject c = obj.value(QStringLiteral("content")).toObject();
+        const qint64 durSec = qMax<qint64>(1, c.value(QStringLiteral("durationSec")).toInteger(300));
+        const qint64 remSec = (computeCountdownRemainingMs(c, nowMs) + 999) / 1000;
+
+        if (action == QStringLiteral("start")) {
+            const qint64 startFrom = remSec > 0 ? remSec : durSec;
+            c[QStringLiteral("countdownMode")] = QStringLiteral("duration");
+            c[QStringLiteral("running")] = true;
+            c[QStringLiteral("targetEpochMs")] = nowMs + startFrom * 1000;
+            c[QStringLiteral("pausedRemainingSec")] = startFrom;
+        } else if (action == QStringLiteral("pause")) {
+            c[QStringLiteral("running")] = false;
+            c[QStringLiteral("targetEpochMs")] = 0;
+            c[QStringLiteral("pausedRemainingSec")] = remSec;
+        } else if (action == QStringLiteral("reset")) {
+            c[QStringLiteral("running")] = false;
+            c[QStringLiteral("targetEpochMs")] = 0;
+            c[QStringLiteral("pausedRemainingSec")] = durSec;
+        } else if (action == QStringLiteral("plus60") || action == QStringLiteral("minus60")) {
+            const qint64 nextSec = qMax<qint64>(0, remSec + (action == QStringLiteral("plus60") ? 60 : -60));
+            c[QStringLiteral("pausedRemainingSec")] = nextSec;
+            if (c.value(QStringLiteral("running")).toBool(false)) {
+                c[QStringLiteral("targetEpochMs")] = nowMs + nextSec * 1000;
+            }
+        } else {
+            return false;
+        }
+
+        obj[QStringLiteral("content")] = c;
+        items[i] = obj;
+        copy[QStringLiteral("items")] = items;
+        setState(copy, true, true);
+        return true;
+    }
+    return false;
+}
+
+void OverlayServer::onObsStreamingStateChanged(bool streaming)
+{
+    obsStreaming_ = streaming;
+    QJsonObject copy = state_;
+    QJsonArray items = copy.value(QStringLiteral("items")).toArray();
+    bool changed = false;
+
+    for (int i = 0; i < items.size(); ++i) {
+        QJsonObject obj = items[i].toObject();
+        if (obj.value(QStringLiteral("service")).toString() == QStringLiteral("bug")) {
+            const QJsonObject c = obj.value(QStringLiteral("content")).toObject();
+            if (c.value(QStringLiteral("autoShowWithObsStream")).toBool(false)) {
+                if (obj.value(QStringLiteral("visible")).toBool(false) != streaming) {
+                    obj[QStringLiteral("visible")] = streaming;
+                    items[i] = obj;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if (changed) {
+        copy[QStringLiteral("items")] = items;
+        setState(copy, true, true);
+    } else {
+        broadcastStateSse();
+        emit stateUpdated();
+    }
+}
+
+QJsonObject OverlayServer::buildStatePayload() const
+{
+    QJsonObject payload = state_;
+    payload[QStringLiteral("assets")] = listLocalAssets();
+    payload[QStringLiteral("biblesInfo")] = buildBiblesPayload();
+    payload[QStringLiteral("updateInfo")] = updateInfo_;
+    payload[QStringLiteral("serverNowMs")] = QDateTime::currentMSecsSinceEpoch();
+    payload[QStringLiteral("obsStreaming")] = obsStreaming_;
+    return payload;
 }
 
 void OverlayServer::setState(const QJsonObject &newState, bool persist, bool broadcast)
@@ -936,13 +1483,16 @@ void OverlayServer::setState(const QJsonObject &newState, bool persist, bool bro
 
     state_ = newState;
     QJsonArray items = state_.value(QStringLiteral("items")).toArray();
+    QStringList newlyVisibleIds;
     for (const auto &v : items) {
         const QJsonObject o = v.toObject();
         const QString id = o.value(QStringLiteral("id")).toString();
         if (o.value(QStringLiteral("visible")).toBool(false) && !previouslyVisible.contains(id)) {
-            applyExclusiveChannelRules(items, id);
-            break;
+            newlyVisibleIds.append(id);
         }
+    }
+    for (const QString &id : newlyVisibleIds) {
+        applyExclusiveChannelRules(items, id);
     }
     state_[QStringLiteral("items")] = items;
     state_[QStringLiteral("revision")] = state_.value(QStringLiteral("revision")).toInt(0) + 1;
@@ -1038,26 +1588,63 @@ QString OverlayServer::extractQueryParam(const QString &query, const QString &ke
     return q.queryItemValue(key, QUrl::FullyDecoded).trimmed();
 }
 
-bool OverlayServer::isRequestAuthorized(const QTcpSocket *socket, const HttpRequest &req) const
+bool OverlayServer::isRequestAuthorized(const QTcpSocket *socket, const HttpRequest &req, bool *wasRateLimited)
 {
-    // Conexiones locales desde la propia PC de OBS siempre son confiables
+    if (wasRateLimited) *wasRateLimited = false;
     if (isPeerLoopback(socket)) {
         return true;
     }
     if (!allowLan_) {
         return false;
     }
-    // Conexiones desde red Wi-Fi (tablet/laptop) exigen el PIN de 6 digitos
+    const QString cookieTok = jvera::core::SessionTokenStore::extractCookieValue(
+        req.headers.value(QStringLiteral("cookie")), QStringLiteral("jvera_ov_sess"));
+    if (!cookieTok.isEmpty() && sessionStore_.validate(cookieTok)) {
+        return true;
+    }
+    const QString peerIp = socket->peerAddress().toString();
+    if (pinLimiter_.isBlocked(peerIp)) {
+        if (wasRateLimited) *wasRateLimited = true;
+        return false;
+    }
     const QString headerPin = req.headers.value(QStringLiteral("x-jvera-pin")).trimmed();
     const QString queryPin = extractQueryParam(req.query, QStringLiteral("pin"));
-    return (!accessPin_.isEmpty() && (headerPin == accessPin_ || queryPin == accessPin_));
+    const QString candidate = headerPin.isEmpty() ? queryPin : headerPin;
+    if (jvera::core::constantTimeEquals(candidate, accessPin_)) {
+        pinLimiter_.recordSuccess(peerIp);
+        return true;
+    }
+    if (!candidate.isEmpty()) {
+        pinLimiter_.recordFailure(peerIp);
+    }
+    return false;
+}
+
+bool OverlayServer::isCrossSiteBrowserMutation(const HttpRequest &req) const
+{
+    const QString fetchSite = req.headers.value(QStringLiteral("sec-fetch-site")).trimmed().toLower();
+    if (fetchSite == QStringLiteral("cross-site")) {
+        return true;
+    }
+    const QString origin = req.headers.value(QStringLiteral("origin")).trimmed();
+    if (!origin.isEmpty() && !jvera::core::isAllowedOriginHeader(origin, allowLan_)) {
+        return true;
+    }
+    return false;
 }
 
 void OverlayServer::onNewConnection()
 {
     while (QTcpSocket *socket = server_.nextPendingConnection()) {
+        if (readBuffers_.size() >= jvera::core::kMaxConcurrentHttpSockets) {
+            socket->abort();
+            socket->deleteLater();
+            continue;
+        }
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
         readBuffers_.insert(socket, QByteArray());
-        socketActivityMs_.insert(socket, QDateTime::currentMSecsSinceEpoch());
+        socketActivityMs_.insert(socket, now);
+        socketCreatedMs_.insert(socket, now);
         connect(socket, &QTcpSocket::readyRead, this, &OverlayServer::onSocketReadyRead);
         connect(socket, &QTcpSocket::disconnected, this, &OverlayServer::onSocketDisconnected);
     }
@@ -1071,6 +1658,7 @@ void OverlayServer::onSocketDisconnected()
 
     readBuffers_.remove(socket);
     socketActivityMs_.remove(socket);
+    socketCreatedMs_.remove(socket);
     if (sseClients_.removeOne(socket)) {
         emit clientCountChanged(sseClients_.size());
     }
@@ -1083,19 +1671,33 @@ void OverlayServer::onSocketReadyRead()
     if (!socket || !readBuffers_.contains(socket))
         return;
 
-    socketActivityMs_.insert(socket, QDateTime::currentMSecsSinceEpoch());
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    socketActivityMs_.insert(socket, nowMs);
     QByteArray &buf = readBuffers_[socket];
-    buf.append(socket->readAll());
+    const qint64 maxTotal = kMaxRequestBytes + jvera::core::kMaxHttpHeaderBytes;
+    const qint64 remainingAllowance = (maxTotal + 1) - buf.size();
+    if (remainingAllowance > 0) {
+        buf.append(socket->read(remainingAllowance));
+    }
 
-    if (buf.size() > kMaxRequestBytes) {
+    if (buf.size() > maxTotal) {
         sendResponse(socket, 413, "Payload Too Large", "text/plain", "Archivo demasiado grande (max 24 MB).");
-        socket->disconnectFromHost();
         return;
     }
 
     const int headerEnd = buf.indexOf("\r\n\r\n");
-    if (headerEnd < 0)
+    if (headerEnd < 0) {
+        if (buf.size() > jvera::core::kMaxHttpHeaderBytes) {
+            sendResponse(socket, 431, "Request Header Fields Too Large", "text/plain", "Cabeceras HTTP demasiado grandes (máx. 16 KB).");
+        } else if (nowMs - socketCreatedMs_.value(socket, nowMs) > jvera::core::kHttpHeaderDeadlineMs) {
+            sendResponse(socket, 408, "Request Timeout", "text/plain", "Tiempo de espera agotado en cabeceras HTTP.");
+        }
         return;
+    }
+    if (headerEnd > jvera::core::kMaxHttpHeaderBytes) {
+        sendResponse(socket, 431, "Request Header Fields Too Large", "text/plain", "Cabeceras HTTP demasiado grandes.");
+        return;
+    }
 
     const QByteArray headerPart = buf.left(headerEnd);
     const QList<QByteArray> lines = headerPart.split('\n');
@@ -1105,13 +1707,16 @@ void OverlayServer::onSocketReadyRead()
     const QList<QByteArray> reqLine = lines.first().trimmed().split(' ');
     if (reqLine.size() < 2) {
         sendResponse(socket, 400, "Bad Request", "text/plain", "Bad Request");
-        socket->disconnectFromHost();
         return;
     }
 
     HttpRequest req;
     req.method = QString::fromLatin1(reqLine[0]).toUpper();
     const QString rawTarget = QString::fromUtf8(reqLine[1]);
+    if (rawTarget.contains(QStringLiteral("%00"), Qt::CaseInsensitive) || rawTarget.contains(QChar(0))) {
+        sendResponse(socket, 400, "Bad Request", "text/plain", "Ruta invalida.");
+        return;
+    }
     const int qIdx = rawTarget.indexOf(QLatin1Char('?'));
     if (qIdx >= 0) {
         req.path = QUrl::fromPercentEncoding(rawTarget.left(qIdx).toUtf8());
@@ -1119,30 +1724,64 @@ void OverlayServer::onSocketReadyRead()
     } else {
         req.path = QUrl::fromPercentEncoding(rawTarget.toUtf8());
     }
+    if (req.path.contains(QChar(0))) {
+        sendResponse(socket, 400, "Bad Request", "text/plain", "Ruta invalida.");
+        return;
+    }
 
     qint64 contentLength = 0;
+    bool sawContentLength = false;
     for (int i = 1; i < lines.size(); ++i) {
         const QByteArray line = lines[i].trimmed();
         const int colon = line.indexOf(':');
         if (colon > 0) {
             const QString k = QString::fromLatin1(line.left(colon)).trimmed().toLower();
             const QString v = QString::fromUtf8(line.mid(colon + 1)).trimmed();
-            req.headers.insert(k, v);
+            if (k == QStringLiteral("transfer-encoding")) {
+                sendResponse(socket, 501, "Not Implemented", "text/plain", "Transfer-Encoding no soportado.");
+                return;
+            }
             if (k == QStringLiteral("content-length")) {
+                if (sawContentLength) {
+                    sendResponse(socket, 400, "Bad Request", "text/plain", "Cabecera Content-Length duplicada.");
+                    return;
+                }
+                sawContentLength = true;
                 bool ok = false;
                 contentLength = v.toLongLong(&ok);
                 if (!ok || contentLength < 0 || contentLength > kMaxRequestBytes) {
                     sendResponse(socket, 400, "Bad Request", "text/plain", "Content-Length invalido.");
-                    socket->disconnectFromHost();
                     return;
                 }
             }
+            req.headers.insert(k, v);
+        }
+    }
+
+    // Protección anti-DNS-Rebinding en TODA petición (GET y POST)
+    if (!jvera::core::isAllowedHostHeader(req.headers.value(QStringLiteral("host")), allowLan_)) {
+        sendResponse(socket, 403, "Forbidden", "text/plain", "Cabecera Host no permitida (proteccion anti-DNS-Rebinding).");
+        return;
+    }
+
+    // Pre-validación de autenticación ANTES de acumular cuerpos multi-MB en RAM (anti-OOM DoS)
+    if (contentLength > 64 * 1024 && req.path != QStringLiteral("/api/auth/login")) {
+        bool rateLimited = false;
+        if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            sendJson(socket, rateLimited ? 429 : 401, QJsonDocument(QJsonObject{
+                {QStringLiteral("error"), rateLimited ? QStringLiteral("Demasiados intentos de PIN. Espera 60 segundos.") : QStringLiteral("PIN requerido.")},
+                {QStringLiteral("authRequired"), true}
+            }));
+            return;
         }
     }
 
     const qint64 bodyStart = headerEnd + 4;
     if (buf.size() < bodyStart + contentLength) {
-        return; // Esperar resto del cuerpo
+        if (nowMs - socketCreatedMs_.value(socket, nowMs) > jvera::core::kHttpBodyDeadlineMs) {
+            sendResponse(socket, 408, "Request Timeout", "text/plain", "Tiempo de espera agotado recibiendo cuerpo.");
+        }
+        return;
     }
 
     req.body = buf.mid(static_cast<int>(bodyStart), static_cast<int>(contentLength));
@@ -1164,35 +1803,89 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         return;
     }
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/studio")) {
-        serveFile(socket, webRootDir_ + QStringLiteral("/studio.html"));
+        serveFile(socket, webRootDir_ + QStringLiteral("/studio.html"), webRootDir_);
+        return;
+    }
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/deck")) {
+        serveFile(socket, webRootDir_ + QStringLiteral("/deck.html"), webRootDir_);
         return;
     }
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/stage")) {
-        if (!isRequestAuthorized(socket, req)) {
-            sendResponse(socket, 401, "Unauthorized", "text/plain", "PIN requerido.");
+        bool rateLimited = false;
+        if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized", "text/plain",
+                         rateLimited ? "Demasiados intentos de PIN. Espera 60 segundos." : "PIN requerido.");
             return;
         }
-        serveFile(socket, webRootDir_ + QStringLiteral("/stage.html"));
+        serveFile(socket, webRootDir_ + QStringLiteral("/stage.html"), webRootDir_);
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/auth/login")) {
+        if (isCrossSiteBrowserMutation(req)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solicitud cross-site bloqueada.")}}));
+            return;
+        }
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        HttpRequest checkReq = req;
+        const QString bodyPin = obj.value(QStringLiteral("pin")).toString().trimmed();
+        if (!bodyPin.isEmpty()) {
+            checkReq.headers.insert(QStringLiteral("x-jvera-pin"), bodyPin);
+        }
+        bool rateLimited = false;
+        const bool ok = isRequestAuthorized(socket, checkReq, &rateLimited);
+        if (!ok) {
+            sendJson(socket, rateLimited ? 429 : 401, QJsonDocument(QJsonObject{
+                {QStringLiteral("authorized"), false},
+                {QStringLiteral("rateLimited"), rateLimited},
+                {QStringLiteral("error"), rateLimited ? QStringLiteral("Demasiados intentos de PIN. Espera 60 segundos.") : QStringLiteral("PIN incorrecto.")}
+            }));
+            return;
+        }
+        const QString token = sessionStore_.issueToken();
+        const QByteArray payload = QJsonDocument(QJsonObject{
+            {QStringLiteral("authorized"), true},
+            {QStringLiteral("local"), isPeerLoopback(socket)}
+        }).toJson(QJsonDocument::Compact);
+        sendResponse(socket, 200, "OK", "application/json; charset=utf-8", payload, {
+            {"Set-Cookie", "jvera_ov_sess=" + token.toLatin1() + "; Path=/; HttpOnly; SameSite=Strict"}
+        });
         return;
     }
 
     // Verificacion de PIN para pantalla de acceso en tablet Wi-Fi
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/auth-check")) {
-        const bool ok = isRequestAuthorized(socket, req);
-        sendJson(socket, ok ? 200 : 401,
+        bool rateLimited = false;
+        const bool ok = isRequestAuthorized(socket, req, &rateLimited);
+        sendJson(socket, ok ? 200 : (rateLimited ? 429 : 401),
                  QJsonDocument(QJsonObject{
                      {QStringLiteral("authorized"), ok},
+                     {QStringLiteral("rateLimited"), rateLimited},
                      {QStringLiteral("local"), isPeerLoopback(socket)}
                  }));
         return;
     }
 
-    // Proteger /events y toda la /api/* con PIN en conexiones LAN
+    // Proteger /events y toda la /api/* con PIN en conexiones LAN + anti-CSRF en mutaciones
     if (req.path == QStringLiteral("/events") || req.path.startsWith(QStringLiteral("/api/"))) {
-        if (!isRequestAuthorized(socket, req)) {
-            sendJson(socket, 401, QJsonDocument(QJsonObject{
-                {QStringLiteral("error"), QStringLiteral("PIN de acceso requerido para control por Wi-Fi.")},
+        bool rateLimited = false;
+        if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            sendJson(socket, rateLimited ? 429 : 401, QJsonDocument(QJsonObject{
+                {QStringLiteral("error"), rateLimited ? QStringLiteral("Demasiados intentos de PIN. Espera 60 segundos.") : QStringLiteral("PIN de acceso requerido para control por Wi-Fi.")},
                 {QStringLiteral("authRequired"), true}
+            }));
+            return;
+        }
+        const bool isMutatingEndpoint =
+            req.method == QStringLiteral("POST") ||
+            req.method == QStringLiteral("DELETE") ||
+            req.path == QStringLiteral("/api/clear") ||
+            req.path.startsWith(QStringLiteral("/api/trigger/")) ||
+            req.path.startsWith(QStringLiteral("/api/slot/")) ||
+            req.path.startsWith(QStringLiteral("/api/countdown/"));
+        if (isMutatingEndpoint && isCrossSiteBrowserMutation(req)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{
+                {QStringLiteral("error"), QStringLiteral("Solicitud cross-site bloqueada por seguridad CSRF.")}
             }));
             return;
         }
@@ -1207,11 +1900,7 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
     // API REST de Estado
     if (req.path == QStringLiteral("/api/state")) {
         if (req.method == QStringLiteral("GET")) {
-            QJsonObject payload = state_;
-            payload[QStringLiteral("assets")] = listLocalAssets();
-            payload[QStringLiteral("biblesInfo")] = buildBiblesPayload();
-            payload[QStringLiteral("updateInfo")] = updateInfo_;
-            sendJson(socket, 200, QJsonDocument(payload));
+            sendJson(socket, 200, QJsonDocument(buildStatePayload()));
             return;
         }
         if (req.method == QStringLiteral("POST")) {
@@ -1222,10 +1911,117 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
                 return;
             }
             QJsonObject nextState = doc.object();
+            if (!nextState.value(QStringLiteral("items")).isArray()) {
+                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("El estado debe incluir un arreglo 'items' valido.")}}));
+                return;
+            }
             nextState.remove(QStringLiteral("assets"));
             nextState.remove(QStringLiteral("biblesInfo"));
+            nextState.remove(QStringLiteral("updateInfo"));
+            nextState.remove(QStringLiteral("serverNowMs"));
+            nextState.remove(QStringLiteral("obsStreaming"));
             setState(nextState, true, true);
-            sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("revision"), state_.value(QStringLiteral("revision"))}}));
+            sendJson(socket, 200, QJsonDocument(QJsonObject{
+                {QStringLiteral("ok"), true},
+                {QStringLiteral("revision"), state_.value(QStringLiteral("revision"))},
+                {QStringLiteral("serverNowMs"), QDateTime::currentMSecsSinceEpoch()}
+            }));
+            return;
+        }
+    }
+
+    // API REST de Control OBS en Vivo para JVERA Control Deck Wi-Fi (/deck) y conexión 1-clic
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/obs/status")) {
+        sendJson(socket, 200, QJsonDocument(buildObsStatusPayload()));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/attach")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool allScenes = (obj.value(QStringLiteral("scope")).toString() == QStringLiteral("all"));
+        sendJson(socket, 200, QJsonDocument(attachOverlaySourceToObs(allScenes)));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/test-pulse")) {
+        triggerVisualTestPulse();
+        sendJson(socket, 200, QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), true},
+            {QStringLiteral("clients"), sseClients_.size()},
+            {QStringLiteral("obsLayer"), buildObsLayerStatusJson()}
+        }));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/scene")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool ok = switchObsScene(obj.value(QStringLiteral("name")).toString());
+        sendJson(socket, ok ? 200 : 404, QJsonDocument(QJsonObject{{QStringLiteral("ok"), ok}, {QStringLiteral("obs"), buildObsStatusPayload()}}));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/audio/mute")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool hasMuted = obj.contains(QStringLiteral("muted"));
+        const bool ok = setObsAudioMute(obj.value(QStringLiteral("name")).toString(), !hasMuted, obj.value(QStringLiteral("muted")).toBool(false));
+        sendJson(socket, ok ? 200 : 404, QJsonDocument(QJsonObject{{QStringLiteral("ok"), ok}, {QStringLiteral("obs"), buildObsStatusPayload()}}));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/audio/volume")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool ok = setObsAudioVolume(obj.value(QStringLiteral("name")).toString(), obj.value(QStringLiteral("volume")).toDouble(1.0));
+        sendJson(socket, ok ? 200 : 404, QJsonDocument(QJsonObject{{QStringLiteral("ok"), ok}, {QStringLiteral("obs"), buildObsStatusPayload()}}));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/obs/action")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const QString action = obj.value(QStringLiteral("action")).toString().trimmed().toLower();
+        if (!isPeerLoopback(socket) &&
+            (action == QStringLiteral("stream_start") || action == QStringLiteral("stream_stop"))) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{
+                {QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("Por seguridad, iniciar o detener la transmisión OBS solo está permitido desde la PC local (127.0.0.1).")}
+            }));
+            return;
+        }
+        const bool ok = triggerObsAction(action);
+        sendJson(socket, ok ? 200 : 400, QJsonDocument(QJsonObject{{QStringLiteral("ok"), ok}, {QStringLiteral("obs"), buildObsStatusPayload()}}));
+        return;
+    }
+
+    // API REST de Mensajes / Saludos / Peticiones de Oración en Pantalla
+    if (req.path == QStringLiteral("/api/messages")) {
+        if (req.method == QStringLiteral("GET")) {
+            sendJson(socket, 200, QJsonDocument(liveMessages_));
+            return;
+        }
+        if (req.method == QStringLiteral("POST")) {
+            const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+            if (obj.value(QStringLiteral("messages")).isArray()) {
+                setLiveMessagesState(obj);
+                sendJson(socket, 200, QJsonDocument(liveMessages_));
+                return;
+            }
+            sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Formato de mensajes inválido.")}}));
+            return;
+        }
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/messages/project")) {
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool ok = projectLiveMessage(obj);
+        sendJson(socket, ok ? 200 : 400, QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), ok},
+            {QStringLiteral("error"), ok ? QString() : QStringLiteral("Crea primero al menos un Tercios Inferiores (Lower Third) en la escaleta para proyectar mensajes.")}
+        }));
+        return;
+    }
+
+    // API Autoritativa de Cuenta Regresiva (sincronizada con el reloj del servidor C++, solo POST anti-CSRF)
+    if (req.method == QStringLiteral("POST") &&
+        req.path.startsWith(QStringLiteral("/api/countdown/"))) {
+        const QStringList parts = req.path.mid(15).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            const bool ok = controlCountdown(parts[0], parts[1].toLower());
+            sendJson(socket, ok ? 200 : 404, QJsonDocument(QJsonObject{
+                {QStringLiteral("ok"), ok},
+                {QStringLiteral("serverNowMs"), QDateTime::currentMSecsSinceEpoch()}
+            }));
             return;
         }
     }
@@ -1412,15 +2208,15 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         return;
     }
 
-    // Endpoints simples para Stream Deck / Bitfocus Companion
-    if ((req.method == QStringLiteral("GET") || req.method == QStringLiteral("POST")) &&
+    // Endpoints simples para Stream Deck / Bitfocus Companion (solo POST para prevenir CSRF por GET)
+    if (req.method == QStringLiteral("POST") &&
         req.path == QStringLiteral("/api/clear")) {
         hideAllItems();
         sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}}));
         return;
     }
 
-    if ((req.method == QStringLiteral("GET") || req.method == QStringLiteral("POST")) &&
+    if (req.method == QStringLiteral("POST") &&
         req.path.startsWith(QStringLiteral("/api/trigger/"))) {
         const QStringList parts = req.path.mid(13).split(QLatin1Char('/'), Qt::SkipEmptyParts);
         if (parts.size() >= 1) {
@@ -1434,7 +2230,7 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         }
     }
 
-    if ((req.method == QStringLiteral("GET") || req.method == QStringLiteral("POST")) &&
+    if (req.method == QStringLiteral("POST") &&
         req.path.startsWith(QStringLiteral("/api/slot/"))) {
         const QStringList parts = req.path.mid(10).split(QLatin1Char('/'), Qt::SkipEmptyParts);
         if (!parts.isEmpty()) {
@@ -1484,8 +2280,16 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
 
             const QString finalPath = assetsDir_ + QLatin1Char('/') + safeName;
             const QByteArray rawBytes = QByteArray::fromBase64(b64.toUtf8());
-            if (rawBytes.isEmpty()) {
-                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Archivo vacio")}}));
+            constexpr qint64 kMaxAssetBytes = 8 * 1024 * 1024;
+            constexpr qint64 kMaxBibleAssetBytes = 16 * 1024 * 1024;
+            const bool isBibleExt = (ext == QStringLiteral("json") || ext == QStringLiteral("xml"));
+            const qint64 maxAllowed = isBibleExt ? kMaxBibleAssetBytes : kMaxAssetBytes;
+            if (rawBytes.isEmpty() || rawBytes.size() > maxAllowed) {
+                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Archivo vacío o excede el límite permitido (8 MB imágenes/fuentes, 16 MB Biblias).")}}));
+                return;
+            }
+            if (!jvera::core::validateUploadedFileMagic(ext, rawBytes)) {
+                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("El contenido del archivo no coincide con su extensión o contiene código inseguro.")}}));
                 return;
             }
 
@@ -1509,8 +2313,16 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
 
     if (req.method == QStringLiteral("DELETE") && req.path.startsWith(QStringLiteral("/api/assets/"))) {
         const QString safeName = sanitizeFilename(req.path.mid(12));
-        const QString fullPath = assetsDir_ + QLatin1Char('/') + safeName;
-        QFile::remove(fullPath);
+        if (safeName.isEmpty()) {
+            sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Nombre de archivo inválido.")}}));
+            return;
+        }
+        const QString canonRoot = QFileInfo(assetsDir_).canonicalFilePath();
+        const QString canonFile = QFileInfo(assetsDir_ + QLatin1Char('/') + safeName).canonicalFilePath();
+        if (!canonRoot.isEmpty() && !canonFile.isEmpty() &&
+            canonFile.startsWith(canonRoot + QLatin1Char('/'), Qt::CaseInsensitive)) {
+            QFile::remove(canonFile);
+        }
         broadcastStateSse();
         sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("assets"), listLocalAssets()}}));
         return;
@@ -1540,13 +2352,16 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         info[QStringLiteral("port")] = static_cast<int>(port());
         info[QStringLiteral("allowLan")] = allowLan_;
         info[QStringLiteral("stageUrl")] = stageUrl();
+        info[QStringLiteral("deckLocalUrl")] = deckLocalUrl();
         info[QStringLiteral("studioLocalUrl")] = studioLocalUrl();
         info[QStringLiteral("studioLanUrl")] = studioLanUrl();
         if (isPeerLoopback(socket)) {
             info[QStringLiteral("pin")] = accessPin_;
             info[QStringLiteral("studioLanAuthUrl")] = studioLanAuthenticatedUrl();
+            info[QStringLiteral("deckLanAuthUrl")] = deckLanAuthenticatedUrl();
         }
         info[QStringLiteral("clients")] = sseClients_.size();
+        info[QStringLiteral("obsLayer")] = buildObsLayerStatusJson();
         info[QStringLiteral("offline")] = true;
         info[QStringLiteral("author")] = QStringLiteral("Juan Vera — Juda Services");
         info[QStringLiteral("websiteUrl")] = QStringLiteral("https://judaservices.com");
@@ -1556,21 +2371,31 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         return;
     }
 
-    // Archivos de Biblias instaladas localmente (/bibles/...)
+    // Archivos de Biblias instaladas localmente (/bibles/..., protegidos por PIN en LAN)
     if (req.method == QStringLiteral("GET") && req.path.startsWith(QStringLiteral("/bibles/"))) {
+        bool rateLimited = false;
+        if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized", "text/plain", "PIN requerido.");
+            return;
+        }
         const QString rel = sanitizeFilename(req.path.mid(8));
-        serveFile(socket, biblesDir_ + QLatin1Char('/') + rel);
+        serveFile(socket, biblesDir_ + QLatin1Char('/') + rel, biblesDir_);
         return;
     }
 
-    // Archivos subidos locales (/assets/...)
+    // Archivos subidos locales (/assets/..., protegidos por PIN en LAN + CSP sandbox)
     if (req.method == QStringLiteral("GET") && req.path.startsWith(QStringLiteral("/assets/"))) {
+        bool rateLimited = false;
+        if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized", "text/plain", "PIN requerido.");
+            return;
+        }
         const QString rel = sanitizeFilename(req.path.mid(8));
-        serveFile(socket, assetsDir_ + QLatin1Char('/') + rel);
+        serveFile(socket, assetsDir_ + QLatin1Char('/') + rel, assetsDir_);
         return;
     }
 
-    // Archivos estaticos web (/templates-catalog.js, /fonts/*.woff2, /bible-rvr1909.json, etc.)
+    // Archivos estaticos web (/templates-catalog.js, /fonts/*.woff2, etc.)
     if (req.method == QStringLiteral("GET")) {
         QString rel = req.path;
         while (rel.startsWith(QLatin1Char('/')))
@@ -1579,7 +2404,15 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             sendResponse(socket, 403, "Forbidden", "text/plain", "Forbidden");
             return;
         }
-        serveFile(socket, webRootDir_ + QLatin1Char('/') + rel);
+        if (rel.compare(QStringLiteral("stage.html"), Qt::CaseInsensitive) == 0 ||
+            rel.compare(QStringLiteral("bible-rvr1909.json"), Qt::CaseInsensitive) == 0) {
+            bool rateLimited = false;
+            if (!isRequestAuthorized(socket, req, &rateLimited)) {
+                sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized", "text/plain", "PIN requerido.");
+                return;
+            }
+        }
+        serveFile(socket, webRootDir_ + QLatin1Char('/') + rel, webRootDir_);
         return;
     }
 
@@ -1588,8 +2421,14 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
 
 void OverlayServer::handleSseUpgrade(QTcpSocket *socket)
 {
+    if (sseClients_.size() >= jvera::core::kMaxConcurrentSseClients) {
+        sendResponse(socket, 503, "Service Unavailable", "text/plain", "Demasiadas pantallas SSE conectadas.");
+        return;
+    }
     readBuffers_.remove(socket);
     socketActivityMs_.remove(socket);
+    socketCreatedMs_.remove(socket);
+    disconnect(socket, &QTcpSocket::readyRead, this, &OverlayServer::onSocketReadyRead);
     sseClients_.append(socket);
     emit clientCountChanged(sseClients_.size());
 
@@ -1600,12 +2439,10 @@ void OverlayServer::handleSseUpgrade(QTcpSocket *socket)
     hdr += "Connection: keep-alive\r\n\r\n";
     socket->write(hdr);
 
-    QJsonObject payload = state_;
-    payload[QStringLiteral("assets")] = listLocalAssets();
-    payload[QStringLiteral("biblesInfo")] = buildBiblesPayload();
-    payload[QStringLiteral("updateInfo")] = updateInfo_;
-    const QByteArray data = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+    const QByteArray data = QJsonDocument(buildStatePayload()).toJson(QJsonDocument::Compact);
     socket->write("event: state\ndata: " + data + "\n\n");
+    const QByteArray obsData = QJsonDocument(buildObsStatusPayload()).toJson(QJsonDocument::Compact);
+    socket->write("event: obs\ndata: " + obsData + "\n\n");
     socket->flush();
 }
 
@@ -1624,6 +2461,11 @@ void OverlayServer::handleBibleCatalogDownload(QTcpSocket *socket, const QString
         return;
     }
 
+    readBuffers_.remove(socket);
+    socketActivityMs_.remove(socket);
+    socketCreatedMs_.remove(socket);
+    disconnect(socket, &QTcpSocket::readyRead, this, &OverlayServer::onSocketReadyRead);
+
     QNetworkRequest netReq{QUrl(targetUrl)};
     netReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     netReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("JVERA-OBS-MultiSuite/") + QString::fromUtf8(JVERA_OVERLAYS_VERSION));
@@ -1638,19 +2480,25 @@ void OverlayServer::handleBibleCatalogDownload(QTcpSocket *socket, const QString
         }
     });
 
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 bytesReceived, qint64 bytesTotal) {
+        if (bytesReceived > kMaxRequestBytes || bytesTotal > kMaxRequestBytes) {
+            reply->abort();
+        }
+    });
+
     connect(reply, &QNetworkReply::finished, this, [this, safeSock, reply]() {
         reply->deleteLater();
         if (!safeSock)
             return;
         if (reply->error() != QNetworkReply::NoError) {
             sendJson(safeSock, 502, QJsonDocument(QJsonObject{
-                {QStringLiteral("error"), QStringLiteral("Error al descargar Biblia (verifica conexion a internet): ") + reply->errorString()}
+                {QStringLiteral("error"), QStringLiteral("Error al descargar Biblia (verifica conexion a internet o tamano max. 24 MB): ") + reply->errorString()}
             }));
             return;
         }
         const QByteArray data = reply->readAll();
-        if (data.isEmpty()) {
-            sendJson(safeSock, 502, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Respuesta vacia del servidor remoto.")}}));
+        if (data.isEmpty() || data.size() > kMaxRequestBytes) {
+            sendJson(safeSock, 502, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Respuesta vacia o demasiado grande del servidor remoto.")}}));
             return;
         }
         sendResponse(safeSock, 200, "OK", "application/xml; charset=utf-8", data);
@@ -1662,35 +2510,39 @@ void OverlayServer::broadcastStateSse()
     if (sseClients_.isEmpty())
         return;
 
-    QJsonObject payload = state_;
-    payload[QStringLiteral("assets")] = listLocalAssets();
-    payload[QStringLiteral("biblesInfo")] = buildBiblesPayload();
-    payload[QStringLiteral("updateInfo")] = updateInfo_;
-    const QByteArray msg = "event: state\ndata: " + QJsonDocument(payload).toJson(QJsonDocument::Compact) + "\n\n";
+    const QByteArray msg = "event: state\ndata: " + QJsonDocument(buildStatePayload()).toJson(QJsonDocument::Compact) + "\n\n";
+    constexpr qint64 kMaxSsePendingBytes = 2 * 1024 * 1024;
 
-    for (QTcpSocket *s : std::as_const(sseClients_)) {
-        if (s->state() == QAbstractSocket::ConnectedState) {
-            s->write(msg);
-            s->flush();
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s->state() != QAbstractSocket::ConnectedState || s->bytesToWrite() > kMaxSsePendingBytes) {
+            s->disconnectFromHost();
+            continue;
         }
+        s->write(msg);
+        s->flush();
     }
 }
 
 void OverlayServer::sendSseKeepAlive()
 {
-    for (QTcpSocket *s : std::as_const(sseClients_)) {
-        if (s->state() == QAbstractSocket::ConnectedState) {
-            s->write(": ping\n\n");
-            s->flush();
+    constexpr qint64 kMaxSsePendingBytes = 2 * 1024 * 1024;
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s->state() != QAbstractSocket::ConnectedState || s->bytesToWrite() > kMaxSsePendingBytes) {
+            s->disconnectFromHost();
+            continue;
         }
+        s->write(": ping\n\n");
+        s->flush();
     }
 
-    // Limpiar sockets HTTP inactivos/colgados (>90 s) para evitar fugas
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const auto sockets = socketActivityMs_.keys();
     for (QTcpSocket *s : sockets) {
         if (nowMs - socketActivityMs_.value(s, nowMs) > kIdleSocketTimeoutMs) {
             socketActivityMs_.remove(s);
+            socketCreatedMs_.remove(s);
             readBuffers_.remove(s);
             s->disconnectFromHost();
         }
@@ -1704,6 +2556,11 @@ void OverlayServer::sendResponse(QTcpSocket *socket,
                                  const QByteArray &body,
                                  const QList<QPair<QByteArray, QByteArray>> &extraHeaders)
 {
+    readBuffers_.remove(socket);
+    socketActivityMs_.remove(socket);
+    socketCreatedMs_.remove(socket);
+    disconnect(socket, &QTcpSocket::readyRead, this, &OverlayServer::onSocketReadyRead);
+
     QByteArray out;
     out += "HTTP/1.1 " + QByteArray::number(statusCode) + " " + statusText + "\r\n";
     out += "Content-Type: " + contentType + "\r\n";
@@ -1725,22 +2582,46 @@ void OverlayServer::sendResponse(QTcpSocket *socket,
 void OverlayServer::sendJson(QTcpSocket *socket, int statusCode, const QJsonDocument &doc)
 {
     const QByteArray status = (statusCode == 200) ? "OK"
-                            : (statusCode == 401) ? "Unauthorized"
                             : (statusCode == 400) ? "Bad Request"
+                            : (statusCode == 401) ? "Unauthorized"
+                            : (statusCode == 403) ? "Forbidden"
+                            : (statusCode == 404) ? "Not Found"
+                            : (statusCode == 413) ? "Payload Too Large"
+                            : (statusCode == 429) ? "Too Many Requests"
+                            : (statusCode == 502) ? "Bad Gateway"
                                                   : "Error";
     sendResponse(socket, statusCode, status, "application/json; charset=utf-8", doc.toJson(QJsonDocument::Compact));
 }
 
-void OverlayServer::serveFile(QTcpSocket *socket, const QString &filePath)
+void OverlayServer::serveFile(QTcpSocket *socket, const QString &filePath, const QString &allowedRootDir)
 {
-    QFile f(filePath);
+    const QString canonRoot = QFileInfo(allowedRootDir).canonicalFilePath();
+    const QString canonFile = QFileInfo(filePath).canonicalFilePath();
+    if (canonRoot.isEmpty() || canonFile.isEmpty() ||
+        !canonFile.startsWith(canonRoot + QLatin1Char('/'), Qt::CaseInsensitive)) {
+        sendResponse(socket, 404, "Not Found", "text/plain; charset=utf-8", "Archivo no encontrado.");
+        return;
+    }
+    const QFileInfo fi(canonFile);
+    if (!fi.isFile()) {
+        sendResponse(socket, 404, "Not Found", "text/plain; charset=utf-8", "Archivo no encontrado.");
+        return;
+    }
+    QFile f(canonFile);
     if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
         sendResponse(socket, 404, "Not Found", "text/plain; charset=utf-8", "Archivo no encontrado.");
         return;
     }
     const QByteArray content = f.readAll();
     f.close();
-    sendResponse(socket, 200, "OK", mimeTypeForPath(filePath), content);
+    const QByteArray mime = mimeTypeForPath(canonFile);
+    QList<QPair<QByteArray, QByteArray>> headers;
+    // Blindaje Anti-XSS: sandbox CSP estricto en archivos subidos por el usuario (/assets/*) y SVG
+    if (allowedRootDir == assetsDir_ || mime == "image/svg+xml") {
+        headers.emplaceBack(QByteArrayLiteral("Content-Security-Policy"),
+                            QByteArrayLiteral("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+    }
+    sendResponse(socket, 200, "OK", mime, content, headers);
 }
 
 QJsonArray OverlayServer::listLocalAssets() const

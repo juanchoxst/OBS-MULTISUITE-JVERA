@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🌐 Web Oficial, Soporte y Servicios — JudaServices.com
+    url: https://judaservices.com
+    about: Visita la web oficial de Juan Vera (Juda Services) para guías, soporte personalizado, configuración para iglesias y novedades.
+  - name: 🔐 Reportar vulnerabilidad de seguridad en privado
+    url: https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/security
+    about: Usa este canal privado para reportar cualquier problema de seguridad sin exponerlo públicamente.

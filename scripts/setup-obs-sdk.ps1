@@ -40,12 +40,16 @@ if (-not (Test-Path (Join-Path $LibObsInc "obs-module.h"))) {
     $ExtractDir = Join-Path $TmpDir "src-$ObsVersion"
     if (Test-Path $ExtractDir) { Remove-Item -Recurse -Force $ExtractDir }
     New-Item -ItemType Directory -Force -Path $ExtractDir | Out-Null
+    $FullExtractRoot = [System.IO.Path]::GetFullPath($ExtractDir).TrimEnd('\') + '\'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($SrcZip)
     try {
         foreach ($entry in $zip.Entries) {
             if ($entry.FullName -match "/(libobs|frontend/api|UI/obs-frontend-api)/" -and -not $entry.FullName.EndsWith("/")) {
-                $destPath = Join-Path $ExtractDir ($entry.FullName -replace "/", "\")
+                $destPath = [System.IO.Path]::GetFullPath((Join-Path $ExtractDir ($entry.FullName -replace "/", "\")))
+                if (-not $destPath.StartsWith($FullExtractRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    throw "Zip Slip bloqueado en entrada de archivo: $($entry.FullName)"
+                }
                 $destParent = Split-Path -Parent $destPath
                 if (-not (Test-Path $destParent)) { New-Item -ItemType Directory -Force -Path $destParent | Out-Null }
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)

@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JVERA Letras & Proyección Studio v1.0.0</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="stylesheet" href="./fonts.css" />
+<link rel="stylesheet" href="./lyrics-studio.css" />
+</head>
+<body>
+  <!-- MODAL PIN WI-FI -->
+  <div id="pinModal" class="modal-bg">
+    <div class="modal" style="max-width:350px;text-align:center;">
+      <div style="font-size:32px;">🔐</div>
+      <h3 style="margin:0;">Acceso Wi-Fi — JVERA Letras</h3>
+      <div style="color:#94a3b8;font-size:11.5px;">Ingresa el PIN de 6 dígitos que aparece en el Dock de OBS</div>
+      <input id="pinInp" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center;font-size:22px;font-weight:800;letter-spacing:.25em;" />
+      <div id="pinErr" style="color:#f87171;min-height:16px;font-weight:700;"></div>
+      <button class="btn btn-blue" onclick="submitPin()">Desbloquear Estudio</button>
+    </div>
+  </div>
+
+  <div id="connLostBar" style="display:none;background:#7f1d1d;color:#fecaca;border-bottom:1px solid #ef4444;padding:6px 14px;text-align:center;font-weight:800;font-size:11.5px;">
+    🔴 Servidor JVERA Letras detenido o desconectado — esperando reconexión automática (puedes reactivarlo con ▶ Iniciar en el Dock de OBS)...
+  </div>
+
+  <!-- BARRA SUPERIOR BROADCAST -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="./favicon.png" alt="JV" />
+      <div>
+        <div class="brand-title">JVERA Letras & Proyección Studio</div>
+        <div class="brand-sub">v1.0.0 • por <a href="https://judaservices.com" target="_blank" rel="noopener">Juan Vera · JudaServices.com</a></div>
+      </div>
+      <span id="statusPill" class="pill">● PREVIO</span>
+    </div>
+
+    <div class="transport-bar">
+      <button class="btn btn-sm" onclick="step(-1)" title="Estrofa anterior (← / ↑)">◀ Ant</button>
+      <button id="airBtn" class="btn btn-green btn-air-main" onclick="toggleAir()" title="Poner / Quitar del aire (Espacio / Enter)">▶ PONER EN AIRE</button>
+      <button class="btn btn-sm" onclick="step(1)" title="Estrofa siguiente (→ / ↓)">Sig ▶</button>
+      <span class="transport-sep"></span>
+      <button id="clrBtn" class="btn btn-sm" onclick="toggleClear()" title="Dejar solo el fondo sin texto (C)">🖼 Solo Fondo</button>
+      <button id="logoBtn" class="btn btn-sm" onclick="toggleLogo()" title="Mostrar pantalla de Logo / Bienvenida (L)">🏷 Logo</button>
+      <button id="blkBtn" class="btn btn-sm" onclick="toggleBlackout()" title="Pantalla negra instantánea (B)">⬛ Negro</button>
+      <span class="transport-sep"></span>
+      <button id="quickBtn" class="btn btn-sm btn-purple" onclick="openQuickModal()" title="Proyectar un texto o versículo rápido sin crear canción">⚡ Texto Rápido</button>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-sm btn-blue" onclick="openScreensModal()" title="Elegir monitores físicos, proyectar sin bordes y ver QR Wi-Fi">🖥 Monitores / Wi-Fi</button>
+      <button class="btn btn-sm btn-amber" onclick="openGuideModal('start')" title="Manual interactivo paso a paso">📖 Guía Pro</button>
+      <button class="btn btn-sm" onclick="openKeysModal()" title="Atajos de teclado">⌨</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- COLUMNA IZQUIERDA: SETLIST / CANCIONERO / FONDOS -->
+    <aside class="col">
+      <div class="col-hdr">
+        <div class="tabs-row" style="flex:1;">
+          <button id="lTabSet" class="tab-btn active" style="flex:1;" onclick="setLeftTab('setlist')">★ Setlist (<span id="cntSet">0</span>)</button>
+          <button id="lTabAll" class="tab-btn" style="flex:1;" onclick="setLeftTab('all')">🎵 Todas (<span id="cntAll">0</span>)</button>
+          <button id="lTabBg" class="tab-btn" style="flex:1;" onclick="setLeftTab('backgrounds')">🎬 Fondos</button>
+        </div>
+      </div>
+
+      <!-- PANEL CANCIONES / SETLIST -->
+      <div id="leftSongsPane" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+        <div class="search-bar">
+          <input id="searchInp" type="text" placeholder="Buscar canción..." oninput="onSearch(this.value)" />
+          <button class="btn btn-sm btn-blue" onclick="openEditor(null)" title="Crear nueva canción">+ Nueva</button>
+          <button class="btn btn-sm" onclick="document.getElementById('fileSong').click()" title="Importar .txt, OpenSong XML, ChordPro o JSON">📂</button>
+          <button class="btn btn-sm" onclick="exportLibrary()" title="Exportar cancionero JSON">💾</button>
+        </div>
+        <div id="songsList" class="scroll"></div>
+      </div>
+
+      <!-- PANEL RÁPIDO DE FONDOS EN VIVO -->
+      <div id="leftBgPane" class="scroll" style="display:none;">
+        <button class="btn btn-blue" style="width:100%;margin-bottom:10px;padding:9px;" onclick="document.getElementById('fileMedia').click()">⬆ Subir Imagen o Video Loop (MP4/WebM)</button>
+        <div class="sec-box">
+          <div class="sec-title"><span>📁 Mis Fondos Guardados</span><span id="mediaCountLbl">0</span></div>
+          <div id="leftMediaGrid" class="bg-thumbs"></div>
+        </div>
+        <div class="sec-box">
+          <div class="sec-title"><span>✨ Fondos Animados 60fps (Offline)</span><span>10</span></div>
+          <div id="leftMotionGrid" class="bg-thumbs"></div>
+        </div>
+        <div class="sec-box">
+          <div class="sec-title"><span>🎨 Gradientes Cinematográficos</span><span>12</span></div>
+          <div id="leftGradGrid" class="bg-thumbs"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMNA CENTRAL: INTEGRACIÓN OBS + ESTROFAS + SALTOS RÁPIDOS -->
+    <section class="col">
+      <!-- BARRA INTELIGENTE DE INTEGRACIÓN OBS 1-CLIC Y MULTI-RESOLUCIÓN -->
+      <div id="obsSetupBar" class="obs-setup-bar">
+        <div id="obsSetupInfo" style="font-size:11.5px;font-weight:700;color:#e2e8f0;"></div>
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <select id="obsResSelect" style="width:auto;padding:4px 7px;font-size:11px;" title="Resolución de la capa de Letras en OBS">
+            <option value="auto">📐 Auto (Igual al lienzo OBS)</option>
+            <option value="720p">720p HD (1280×720)</option>
+            <option value="1080p">1080p Full HD (1920×1080)</option>
+            <option value="1440p">1440p QHD (2560×1440)</option>
+            <option value="4k">4K UHD (3840×2160)</option>
+            <option value="vertical">Vertical 9:16 (1080×1920)</option>
+          </select>
+          <button class="btn btn-xs btn-green" onclick="attachToObs('current')" title="Crea o sincroniza la capa de Letras en tu escena actual de OBS">➕ Escena Actual</button>
+          <button class="btn btn-xs btn-blue" onclick="attachToObs('all')" title="Agrega la capa de Letras en TODAS las escenas de OBS para no perder letras al cambiar de cámara">🌐 Todas las Escenas</button>
+        </div>
+      </div>
+
+      <div class="center-hdr">
+        <div class="center-title-row">
+          <div style="min-width:0;">
+            <div id="activeSongHdr" class="song-big-title">Selecciona una canción</div>
+            <div id="activeSongSub" class="song-meta-sub"></div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="stepSong(-1)" title="Canción anterior del Setlist (PgUp)">⏮ Ant</button>
+            <button class="btn btn-sm" onclick="stepSong(1)" title="Siguiente canción del Setlist (PgDn)">Sig ⏭</button>
+            <button class="btn btn-sm" onclick="editCurrentSong()">✎ Editar</button>
+            <button class="btn btn-sm" onclick="splitCurrentSong(2)" title="Dividir estrofas largas en máximo 2 líneas">✂ 2 Lín</button>
+            <button id="viewModeBtn" class="btn btn-sm" onclick="toggleSlidesView()" title="Cambiar entre Tarjetas visuales y Lista compacta">☰ Lista</button>
+          </div>
+        </div>
+        <div id="jumpBar" class="jump-bar"></div>
+      </div>
+
+      <div id="slidesGrid" class="scroll slides-grid"></div>
+
+      <!-- BARRA DE INDICADORES ACTIVOS (AVISO / MENSAJE / TEXTO RÁPIDO) -->
+      <div id="liveBannersBar" class="live-banners-bar"></div>
+    </section>
+
+    <!-- COLUMNA DERECHA: MONITOR 16:9 EN VIVO + INSPECTOR PRO -->
+    <aside class="col">
+      <!-- MONITOR 16:9 EN VIVO -->
+      <div class="monitor-section">
+        <div class="monitor-hdr">
+          <div class="tabs-row">
+            <button id="mTabStage" class="tab-btn active" onclick="setMonitorMode('stage')">🖥 Proyector</button>
+            <button id="mTabStream" class="tab-btn" onclick="setMonitorMode('stream')">🎥 Stream</button>
+            <button id="mTabConf" class="tab-btn" onclick="setMonitorMode('confidence')">🎤 Cantantes</button>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-xs btn-blue" onclick="openActiveMonitor()" title="Abrir ventana real de esta salida">↗ Abrir</button>
+            <button class="btn btn-xs" onclick="copyActiveMonitor()" title="Copiar URL para OBS / Proyector">📋</button>
+          </div>
+        </div>
+
+        <div id="monitorFrame" class="monitor-frame">
+          <span id="monTally" class="mon-tally">PREVIO</span>
+
+          <!-- Preview Proyector (/stage) -->
+          <div id="monBg" class="mon-bg"></div>
+          <canvas id="monCanvas" class="mon-canvas"></canvas>
+          <video id="monVideo" class="mon-video" autoplay loop muted playsinline></video>
+          <div id="monDim" class="mon-dim"></div>
+          <div id="monVig" class="mon-vig"></div>
+          <div id="monContent" class="mon-content">
+            <div id="monKicker" class="mon-kicker"></div>
+            <div id="monText" class="mon-text"></div>
+          </div>
+          <div id="monLogo" class="mon-logo">
+            <img id="monLogoImg" src="./favicon.png" alt="Logo" />
+            <span id="monLogoCap"></span>
+          </div>
+          <div id="monAlert" class="mon-alert">
+            <div id="monAlertPill" class="mon-alert-pill"></div>
+          </div>
+          <div id="monBlk" class="mon-blk"></div>
+
+          <!-- Preview Stream (/stream) -->
+          <div id="monStreamView" class="mon-stream-view">
+            <div class="mon-stream-grid"></div>
+            <div id="monStreamBox" class="mon-stream-box">
+              <div id="monStreamTag" class="mon-kicker"></div>
+              <div id="monStreamTxt" style="white-space:pre-line;font-weight:700;"></div>
+            </div>
+          </div>
+
+          <!-- Preview Cantantes (/confidence) -->
+          <div id="monConfView" class="mon-conf-view">
+            <div class="mon-conf-top">
+              <span id="monConfTitle" style="color:#f8fafc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</span>
+              <span id="monConfTimer" style="color:#38bdf8;font-family:'JetBrains Mono',monospace;"></span>
+            </div>
+            <div id="monConfMsg" class="mon-conf-msg"></div>
+            <div class="mon-conf-cur">
+              <div id="monConfTag" style="font-size:8px;font-weight:900;color:#fcd34d;margin-bottom:3px;text-transform:uppercase;"></div>
+              <div id="monConfCurTxt" style="font-size:11.5px;font-weight:800;white-space:pre-line;line-height:1.25;"></div>
+            </div>
+            <div class="mon-conf-nxt">
+              <div id="monConfNxtLbl" style="font-size:7.5px;font-weight:800;color:#60a5fa;text-transform:uppercase;margin-bottom:2px;">SIGUIENTE</div>
+              <div id="monConfNxtTxt" style="font-size:9px;font-weight:700;color:#cbd5e1;white-space:pre-line;line-height:1.2;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PESTAÑAS DEL INSPECTOR -->
+      <div class="inspector-tabs">
+        <button id="iTabStage" class="insp-tab active" onclick="setInspTab('stage')">🖥 Proyector</button>
+        <button id="iTabStream" class="insp-tab" onclick="setInspTab('stream')">🎥 Stream</button>
+        <button id="iTabConf" class="insp-tab" onclick="setInspTab('confidence')">🎤 Escenario</button>
+        <button id="iTabAlert" class="insp-tab" onclick="setInspTab('alert')">📢 Avisos</button>
+      </div>
+
+      <div class="scroll">
+        <!-- PESTAÑA 1: PROYECTOR (/stage) -->
+        <div id="paneStage" class="insp-pane active">
+          <div class="sec-box">
+            <div class="sec-title">
+              <span>Fondo del Proyector</span>
+              <button class="btn btn-xs btn-blue" onclick="document.getElementById('fileMedia').click()">⬆ Subir Fondo</button>
+            </div>
+            <div class="field">
+              <div class="seg-group" id="bgModeSeg">
+                <button class="btn btn-xs" data-bgmode="motion" onclick="setBgMode('motion')">✨ Animado</button>
+                <button class="btn btn-xs" data-bgmode="gradient" onclick="setBgMode('gradient')">🎨 Gradiente</button>
+                <button class="btn btn-xs" data-bgmode="image" onclick="setBgMode('image')">🖼 Foto</button>
+                <button class="btn btn-xs" data-bgmode="video" onclick="setBgMode('video')">🎬 Video</button>
+                <button class="btn btn-xs" data-bgmode="solid" onclick="setBgMode('solid')">⬛ Sólido</button>
+              </div>
+            </div>
+            <div id="bgPickerArea" style="margin-bottom:8px;"></div>
+            <div class="row-2">
+              <div class="field">
+                <label><span>Oscurecer fondo</span><span id="pgDimVal">26%</span></label>
+                <input id="pgDim" type="range" min="0" max="85" value="26" oninput="updateStageStyle()" />
+              </div>
+              <div class="field" style="justify-content:center;">
+                <label class="chk-row" style="margin-top:12px;"><input id="pgVig" type="checkbox" onchange="updateStageStyle()" /> Viñeta cinemática</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec-box">
+            <div class="sec-title"><span>Tipografía & Diseño Proyector</span></div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label>Fuente</label>
+                <select id="pgFont" onchange="updateStageStyle()"></select>
+              </div>
+              <div class="field">
+                <label>Legibilidad</label>
+                <select id="pgShadow" onchange="updateStageStyle()">
+                  <option value="broadcast">Sombra Broadcast</option>
+                  <option value="outline">Contorno TV</option>
+                  <option value="box">Caja Satinada</option>
+                  <option value="none">Limpia (sin sombra)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label><span>Tamaño letra</span><span id="pgSizeVal">68px</span></label>
+                <input id="pgSize" type="range" min="34" max="115" value="68" oninput="updateStageStyle()" />
+              </div>
+              <div class="field">
+                <label><span>Interlineado</span><span id="pgLhVal">1.32</span></label>
+                <input id="pgLh" type="range" min="105" max="165" value="132" oninput="updateStageStyle()" />
+              </div>
+            </div>
+            <div class="row-3" style="margin-bottom:8px;">
+              <div class="field"><label>Color Texto</label><input id="pgColor" type="color" value="#ffffff" oninput="updateStageStyle()" /></div>
+              <div class="field"><label>Color Acento</label><input id="pgAccent" type="color" value="#f59e0b" oninput="updateStageStyle()" /></div>
+              <div class="field">
+                <label>Transición</label>
+                <select id="pgTrans" onchange="updateStageStyle()">
+                  <option value="fade">Fundido</option>
+                  <option value="slide-up">Subir</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="cut">Corte</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label>Alineación H</label>
+                <select id="pgAlign" onchange="updateStageStyle()">
+                  <option value="center">Centro</option>
+                  <option value="left">Izquierda</option>
+                  <option value="right">Derecha</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Posición Vertical</label>
+                <select id="pgValign" onchange="updateStageStyle()">
+                  <option value="center">Centro</option>
+                  <option value="top">Arriba</option>
+                  <option value="bottom">Abajo</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <label class="chk-row"><input id="pgUpper" type="checkbox" onchange="updateStageStyle()" /> MAYÚSCULAS</label>
+              <label class="chk-row"><input id="pgMeta" type="checkbox" onchange="updateStageStyle()" /> Título abajo</label>
+              <label class="chk-row"><input id="pgProg" type="checkbox" onchange="updateStageStyle()" /> Barra progreso</label>
+            </div>
+          </div>
+
+          <div class="sec-box">
+            <div class="sec-title">
+              <span>Pantalla de Logo / Bienvenida (Tecla L)</span>
+              <button class="btn btn-xs btn-blue" onclick="document.getElementById('fileLogo').click()">⬆ Subir Logo</button>
+            </div>
+            <div class="row-2">
+              <div class="field">
+                <label>Texto bajo el logo</label>
+                <input id="pgLogoCap" type="text" placeholder="Ej: Bienvenidos" oninput="updateStageStyle()" />
+              </div>
+              <div class="field">
+                <label><span>Tamaño logo</span><span id="pgLogoSizeVal">30%</span></label>
+                <input id="pgLogoSize" type="range" min="14" max="55" value="30" oninput="updateStageStyle()" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 2: STREAM OBS (/stream) -->
+        <div id="paneStream" class="insp-pane">
+          <div class="sec-box">
+            <div class="sec-title"><span>10 Presets Broadcast (OBS 1920×1080)</span></div>
+            <div id="streamPresetsGrid" class="preset-grid"></div>
+          </div>
+          <div class="sec-box">
+            <div class="sec-title"><span>Ajustes Finos del Stream</span></div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label>Posición</label>
+                <select id="stPos" onchange="updateStreamStyle()">
+                  <option value="bottom">Tercio Inferior</option>
+                  <option value="center">Centro</option>
+                  <option value="top">Superior</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Fuente</label>
+                <select id="stFont" onchange="updateStreamStyle()"></select>
+              </div>
+            </div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label><span>Tamaño letra</span><span id="stSizeVal">42px</span></label>
+                <input id="stSize" type="range" min="24" max="74" value="42" oninput="updateStreamStyle()" />
+              </div>
+              <div class="field">
+                <label><span>Opacidad fondo</span><span id="stOpVal">88%</span></label>
+                <input id="stOp" type="range" min="0" max="100" value="88" oninput="updateStreamStyle()" />
+              </div>
+            </div>
+            <div class="row-3" style="margin-bottom:8px;">
+              <div class="field"><label>Texto</label><input id="stColor" type="color" value="#ffffff" oninput="updateStreamStyle()" /></div>
+              <div class="field"><label>Acento</label><input id="stAccent" type="color" value="#38bdf8" oninput="updateStreamStyle()" /></div>
+              <div class="field"><label>Fondo</label><input id="stBg" type="color" value="#0b1120" oninput="updateStreamStyle()" /></div>
+            </div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label><span>Margen vertical</span><span id="stMyVal">56px</span></label>
+                <input id="stMy" type="range" min="20" max="160" value="56" oninput="updateStreamStyle()" />
+              </div>
+              <div class="field">
+                <label>Transición</label>
+                <select id="stTrans" onchange="updateStreamStyle()">
+                  <option value="fade">Fundido</option>
+                  <option value="slide-up">Subir</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="cut">Corte</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;">
+              <label class="chk-row"><input id="stUpper" type="checkbox" onchange="updateStreamStyle()" /> MAYÚSCULAS</label>
+              <label class="chk-row"><input id="stTag" type="checkbox" onchange="updateStreamStyle()" /> Mostrar título/sección</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: MONITOR CANTANTES & CRONÓMETRO (/confidence) -->
+        <div id="paneConf" class="insp-pane">
+          <div class="sec-box">
+            <div class="sec-title"><span>📣 Mensaje Privado a Cantantes / Escenario</span></div>
+            <div class="field">
+              <input id="smText" type="text" placeholder="Ej: Repetir Coro 2 veces • Entra Pastor..." />
+            </div>
+            <div class="chips-wrap" style="margin-bottom:8px;">
+              <button class="quick-chip" onclick="sendStageMsgPreset('REPETIR CORO', false)">Repetir Coro</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('REPETIR PUENTE', false)">Repetir Puente</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('BAJAR INTENSIDAD', false)">Bajar intensidad</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('ENTRA PASTOR', false)">Entra Pastor</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('QUEDAN 2 MINUTOS', true)">⏰ 2 min</button>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <label class="chk-row"><input id="smUrgent" type="checkbox" /> Urgente (Rojo)</label>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-sm" onclick="clearStageMsg()">Quitar</button>
+                <button class="btn btn-sm btn-amber" onclick="sendStageMsg()">📣 Enviar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec-box">
+            <div class="sec-title"><span>⏱ Cronómetro de Escenario / Prédica</span></div>
+            <div id="studioTimerDisp" class="timer-big">05:00</div>
+            <div class="field">
+              <label>Etiqueta en pantalla</label>
+              <input id="tmLabel" type="text" value="Tiempo de Alabanza" />
+            </div>
+            <div class="chips-wrap" style="margin-bottom:8px;">
+              <button class="quick-chip" onclick="setTimerPreset(180)">3 min</button>
+              <button class="quick-chip" onclick="setTimerPreset(300)">5 min</button>
+              <button class="quick-chip" onclick="setTimerPreset(600)">10 min</button>
+              <button class="quick-chip" onclick="setTimerPreset(900)">15 min</button>
+              <button class="quick-chip" onclick="setTimerPreset(1800)">30 min</button>
+              <button class="quick-chip" onclick="setTimerPreset(2700)">45 min</button>
+            </div>
+            <div class="row-3">
+              <button class="btn btn-sm btn-green" onclick="timerCmd('start')">▶ Iniciar</button>
+              <button class="btn btn-sm btn-amber" onclick="timerCmd('pause')">⏸ Pausar</button>
+              <button class="btn btn-sm" onclick="timerCmd('reset')">↺ Reset</button>
+            </div>
+          </div>
+
+          <div class="sec-box">
+            <div class="sec-title"><span>Apariencia del Monitor (/confidence)</span></div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label><span>Letra actual</span><span id="cfSizeVal">58</span></label>
+                <input id="cfSize" type="range" min="36" max="84" value="58" oninput="updateConfStyle()" />
+              </div>
+              <div class="field">
+                <label><span>Siguiente</span><span id="cfNextVal">30</span></label>
+                <input id="cfNext" type="range" min="18" max="48" value="30" oninput="updateConfStyle()" />
+              </div>
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <label class="chk-row"><input id="cfClock" type="checkbox" onchange="updateConfStyle()" /> Reloj</label>
+              <label class="chk-row"><input id="cfProg" type="checkbox" onchange="updateConfStyle()" /> Progreso</label>
+              <label class="chk-row"><input id="cfNextSong" type="checkbox" onchange="updateConfStyle()" /> Próx. canción</label>
+              <label class="chk-row"><input id="cfHigh" type="checkbox" onchange="updateConfStyle()" /> Alto contraste</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 4: AVISOS EN PROYECTOR (STAGE ALERTS) -->
+        <div id="paneAlert" class="insp-pane">
+          <div class="sec-box">
+            <div class="sec-title"><span>📢 Aviso en Proyector (Sin quitar la canción)</span></div>
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">
+              Ideal para avisar de vehículos mal estacionados, llamar padres de escuela dominical o anuncios urgentes.
+            </div>
+            <div class="field">
+              <label>Texto del aviso</label>
+              <textarea id="alText" rows="3" placeholder="Ej: Favor mover vehículo Nissan gris placas ABC-123"></textarea>
+            </div>
+            <div class="row-2" style="margin-bottom:8px;">
+              <div class="field">
+                <label>Estilo visual</label>
+                <select id="alStyle">
+                  <option value="banner">Tarjeta Flotante</option>
+                  <option value="ticker">Cintillo Completo</option>
+                  <option value="badge">Insignia Sólida</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Posición</label>
+                <select id="alPos">
+                  <option value="bottom">Abajo</option>
+                  <option value="top">Arriba</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label>Auto-ocultar</label>
+                <select id="alDur">
+                  <option value="0">Manual (hasta quitar)</option>
+                  <option value="15">15 segundos</option>
+                  <option value="30" selected>30 segundos</option>
+                  <option value="60">60 segundos</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Color del borde</label>
+                <input id="alColor" type="color" value="#f59e0b" />
+              </div>
+            </div>
+            <div class="row-2">
+              <button class="btn btn-amber" onclick="sendAlert()">📢 Proyectar Aviso</button>
+              <button class="btn btn-red" onclick="clearAlert()">✕ Quitar Aviso</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- MODAL EDITOR DE CANCIÓN -->
+  <div id="edModal" class="modal-bg">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h3 id="edHdr">🎵 Nueva Canción</h3>
+        <button class="btn btn-sm" onclick="closeEditor()">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1.4fr 1fr 74px 74px;gap:7px;">
+        <div class="field" style="margin:0;"><label>Título</label><input id="edTitle" type="text" placeholder="Ej: Sublime Gracia" /></div>
+        <div class="field" style="margin:0;"><label>Autor</label><input id="edAuthor" type="text" placeholder="Ej: John Newton" /></div>
+        <div class="field" style="margin:0;"><label>Tono</label><input id="edKey" type="text" placeholder="G" /></div>
+        <div class="field" style="margin:0;"><label>BPM</label><input id="edBpm" type="text" placeholder="72" /></div>
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Nota rápida para cantantes / músicos (solo visible en Monitor de Confianza)</label>
+        <input id="edNotes" type="text" placeholder="Ej: Inicia solo piano • Repetir coro final suave" />
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:10.5px;color:#94a3b8;font-weight:700;">Insertar:</span>
+        <button class="btn btn-xs" onclick="insertTag('[Verso 1]')">[Verso]</button>
+        <button class="btn btn-xs" onclick="insertTag('[Pre-Coro]')">[Pre-Coro]</button>
+        <button class="btn btn-xs" onclick="insertTag('[Coro]')">[Coro]</button>
+        <button class="btn btn-xs" onclick="insertTag('[Puente]')">[Puente]</button>
+        <button class="btn btn-xs" onclick="insertTag('[Final]')">[Final]</button>
+        <button class="btn btn-xs btn-blue" style="margin-left:auto;" onclick="cleanEditorChords()">✨ Limpiar Acordes</button>
+        <button class="btn btn-xs" onclick="splitEditorBody(2)">✂ Dividir 2 Lín</button>
+        <button class="btn btn-xs" onclick="splitEditorBody(4)">✂ 4 Lín</button>
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Letra (separa cada diapositiva con una línea en blanco)</label>
+        <textarea id="edBody" rows="13" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;"></textarea>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <div style="display:flex;gap:6px;">
+          <button id="edDelBtn" class="btn btn-red btn-sm" onclick="deleteSong()">🗑 Eliminar</button>
+          <button id="edDupBtn" class="btn btn-sm" onclick="duplicateSong()">❐ Duplicar</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button class="btn" onclick="closeEditor()">Cancelar</button>
+          <button class="btn btn-green" onclick="saveEditor()">✓ Guardar Canción</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TEXTO RÁPIDO / VERSÍCULO AL VUELO -->
+  <div id="quickModal" class="modal-bg">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-hdr">
+        <h3>⚡ Texto Rápido en Pantalla (Sin crear canción)</h3>
+        <button class="btn btn-sm" onclick="closeQuickModal()">✕</button>
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Encabezado / Cita (opcional)</label>
+        <input id="qsTitle" type="text" placeholder="Ej: Juan 3:16 • Bienvenidos • Anuncio" />
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Texto a proyectar en Proyector y Stream</label>
+        <textarea id="qsText" rows="5" placeholder="Escribe aquí el versículo, frase del sermón o bienvenida..."></textarea>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <button class="btn btn-red" onclick="stopQuickSlide()">✕ Quitar Texto Rápido</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" onclick="closeQuickModal()">Cerrar</button>
+          <button class="btn btn-purple" onclick="launchQuickSlide()">⚡ Proyectar Ahora</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL GESTOR MULTIMONITOR, PANTALLAS & WI-FI QR -->
+  <div id="screensModal" class="modal-bg">
+    <div class="modal" style="max-width:700px;">
+      <div class="modal-hdr">
+        <h3>🖥 Gestor Multimonitor, Resoluciones OBS & Wi-Fi</h3>
+        <button class="btn btn-sm" onclick="closeScreensModal()">✕</button>
+      </div>
+
+      <!-- 1. Monitores físicos detectados -->
+      <div class="sec-box" style="margin-bottom:0;">
+        <div class="sec-title">
+          <span>Pantallas Físicas Detectadas en Windows</span>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-xs" onclick="refreshMonitorsUi()">🔄 Actualizar</button>
+            <button class="btn btn-xs btn-amber" onclick="identifyMonitorsNow()">🔎 Identificar Pantallas (1, 2, 3)</button>
+          </div>
+        </div>
+        <div id="monitorsCardsGrid" class="monitors-grid" style="margin-bottom:10px;"></div>
+        <div id="singleMonitorHint" style="display:none;background:#2b1e07;border:1px solid #f59e0b66;border-radius:8px;padding:8px 10px;font-size:11px;color:#fde68a;margin-bottom:10px;">
+          💡 <strong>Solo se detecta 1 pantalla.</strong> Si ya conectaste el cable HDMI al proyector del templo, presiona <span class="kbd">Win + P</span> en Windows y selecciona <strong>Extender</strong>, luego pulsa <strong>🔄 Actualizar</strong>.
+        </div>
+
+        <div class="row-2" style="gap:10px;">
+          <div style="background:#0a0f1c;border:1px solid #253352;border-radius:9px;padding:9px;">
+            <strong style="display:block;color:#fcd34d;margin-bottom:6px;">🖥 Proyector del Templo (/stage)</strong>
+            <select id="selStageMon" style="margin-bottom:7px;"></select>
+            <div style="display:flex;gap:5px;">
+              <button class="btn btn-sm btn-amber" style="flex:1;" onclick="launchMonitor('stage','obs-projector')">🖥 Proyectar (OBS GPU)</button>
+              <button class="btn btn-sm" onclick="launchMonitor('stage','browser-kiosk')" title="Abrir en ventana independiente pantalla completa en ese monitor">🌐 Navegador</button>
+            </div>
+          </div>
+          <div style="background:#0a0f1c;border:1px solid #253352;border-radius:9px;padding:9px;">
+            <strong style="display:block;color:#4ade80;margin-bottom:6px;">🎤 Monitor Cantantes (/confidence)</strong>
+            <select id="selConfMon" style="margin-bottom:7px;"></select>
+            <div style="display:flex;gap:5px;">
+              <button class="btn btn-sm btn-green" style="flex:1;" onclick="launchMonitor('confidence','obs-projector')">🎤 Proyectar (OBS GPU)</button>
+              <button class="btn btn-sm" onclick="launchMonitor('confidence','browser-kiosk')" title="Abrir en ventana independiente pantalla completa en ese monitor">🌐 Navegador</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. URLs directas para OBS / Navegador -->
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="url-card">
+          <div style="flex:1;"><strong style="display:block;">🎥 Capa Stream OBS (Auto-escalado 720p / 1080p / 1440p / 4K / 9:16)</strong><code id="urlStream">—</code></div>
+          <button class="btn btn-xs btn-green" onclick="attachToObs('all')">🌐 Vincular a OBS</button>
+          <button class="btn btn-xs" onclick="copyOut('/stream','Stream OBS')">📋</button>
+        </div>
+        <div class="url-card">
+          <div style="flex:1;"><strong style="display:block;">🖥 Proyector Templo</strong><code id="urlStage">—</code></div>
+          <button class="btn btn-xs btn-amber" onclick="openOut('/stage')">Abrir</button>
+          <button class="btn btn-xs" onclick="copyOut('/stage','Proyector')">📋</button>
+        </div>
+        <div class="url-card">
+          <div style="flex:1;"><strong style="display:block;">🎤 Monitor Cantantes</strong><code id="urlConf">—</code></div>
+          <button class="btn btn-xs btn-blue" onclick="openOut('/confidence')">Abrir</button>
+          <button class="btn btn-xs" onclick="copyOut('/confidence','Monitor Cantantes')">📋</button>
+        </div>
+      </div>
+
+      <!-- 3. QR Wi-Fi -->
+      <div id="wifiQrBox" style="display:none;gap:14px;align-items:center;background:#0a0f1c;border:1px solid #253352;border-radius:10px;padding:12px;">
+        <div id="wifiQrSvg" class="qr-wrap"></div>
+        <div style="flex:1;">
+          <strong style="font-size:13px;color:#4ade80;">📡 Control Wi-Fi Activo con PIN</strong>
+          <p style="margin:5px 0;color:#cbd5e1;font-size:11.5px;">Escanea este código QR desde una tablet, celular o monitor de cantantes en la misma red Wi-Fi.</p>
+          <div style="font-size:12px;font-weight:800;color:#38bdf8;" id="wifiPinTxt"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CENTRO DE GUÍAS & MANUAL INTERACTIVO -->
+  <div id="guideModal" class="modal-bg">
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-hdr">
+        <h3>📖 Guía Profesional — JVERA Letras & Proyección</h3>
+        <button class="btn btn-sm" onclick="closeGuideModal()">✕</button>
+      </div>
+      <div class="guide-tabs">
+        <button class="btn btn-xs active" data-gtab="start" onclick="setGuideTab('start')">🚀 Inicio en 60s</button>
+        <button class="btn btn-xs" data-gtab="monitors" onclick="setGuideTab('monitors')">🖥 Multimonitor</button>
+        <button class="btn btn-xs" data-gtab="res" onclick="setGuideTab('res')">📐 720p / 1080p / 4K</button>
+        <button class="btn btn-xs" data-gtab="wifi" onclick="setGuideTab('wifi')">📡 Wi-Fi Tablet</button>
+        <button class="btn btn-xs" data-gtab="live" onclick="setGuideTab('live')">🎵 Flujo en Culto</button>
+        <button class="btn btn-xs" data-gtab="trouble" onclick="setGuideTab('trouble')">🛠 Problemas</button>
+      </div>
+
+      <div id="gPane-start" class="guide-pane active">
+        <h4>Ponlo a funcionar en 3 pasos sin configurar nada manual</h4>
+        <div class="guide-step">
+          <strong>Paso 1 — Conecta las letras a OBS en 1 clic:</strong><br>
+          En la barra superior del centro (o en el Dock de OBS), pulsa <strong>🌐 Todas las Escenas</strong>. JVERA detecta automáticamente la resolución de tu lienzo OBS (720p, 1080p, 1440p, 4K o Vertical 9:16), crea la capa transparente <em>JVERA Letras (Stream)</em> a 60fps y la bloquea para que nadie la mueva por accidente.
+          <div style="margin-top:7px;"><button class="btn btn-xs btn-green" onclick="attachToObs('all')">🌐 Conectar ahora a TODAS mis escenas de OBS</button></div>
+        </div>
+        <div class="guide-step">
+          <strong>Paso 2 — Arma el Setlist del culto:</strong><br>
+          En la columna izquierda ve a <strong>🎵 Todas</strong>, pulsa <strong>+ Nueva</strong> o <strong>📂 Importar</strong> (acepta <code>.txt</code>, OpenSong <code>.xml</code>, ChordPro <code>.cho/.pro</code> y <code>.json</code> — los acordes se limpian solos), y marca <strong>+Set</strong> en las canciones del día.
+        </div>
+        <div class="guide-step">
+          <strong>Paso 3 — Proyecta y transmite sincronizado:</strong><br>
+          Haz doble clic en cualquier estrofa (o presiona <span class="kbd">Espacio</span>) para salir <strong>EN AIRE</strong> a la vez en tu transmisión de OBS, en el Proyector del Templo y en el Monitor de Cantantes.
+        </div>
+      </div>
+
+      <div id="gPane-monitors" class="guide-pane">
+        <h4>Cómo elegir y configurar múltiples pantallas (Operador + Proyector + Cantantes)</h4>
+        <div class="guide-step">
+          <strong>1. Configura Windows en modo "Extender":</strong><br>
+          Conecta el cable HDMI del proyector y/o la TV de cantantes. Presiona <span class="kbd">Win + P</span> en tu teclado y elige <strong>Extender</strong> (nunca "Duplicar", o la congregación verá tu OBS).
+        </div>
+        <div class="guide-step">
+          <strong>2. Identifica qué número tiene cada pantalla:</strong><br>
+          Abre <strong>🖥 Monitores / Wi-Fi</strong> y pulsa <strong>🔎 Identificar Pantallas</strong>. Durante 3 segundos aparecerá un letrero gigante <strong>MONITOR 1</strong>, <strong>MONITOR 2</strong>, <strong>MONITOR 3</strong> con su resolución real en cada pantalla física.
+          <div style="margin-top:7px;">
+            <button class="btn btn-xs btn-amber" onclick="identifyMonitorsNow()">🔎 Identificar Pantallas Ahora</button>
+            <button class="btn btn-xs btn-blue" onclick="closeGuideModal();openScreensModal()">🖥 Abrir Gestor de Monitores</button>
+          </div>
+        </div>
+        <div class="guide-step">
+          <strong>3. Elige el modo de proyección:</strong><br>
+          • <strong>🖥 Proyectar (OBS GPU) — Recomendado:</strong> Abre un proyector nativo Direct3D11 de OBS a pantalla completa en ese monitor, sin barra de direcciones ni bordes y a 60fps reales. <em>Para cerrarlo, haz clic en él y presiona <span class="kbd">Esc</span>.</em><br>
+          • <strong>🌐 Navegador Pantalla Completa:</strong> Abre Edge/Chrome limpio directo en las coordenadas exactas del monitor elegido (útil si deseas controlarlo fuera de OBS).
+        </div>
+      </div>
+
+      <div id="gPane-res" class="guide-pane">
+        <h4>Cómo funcionan 720p, 1080p, 1440p, 4K UHD y Vertical 9:16</h4>
+        <p style="margin-top:0;">JVERA OBS MultiSuite usa <strong>renderizado vectorial independiente de resolución</strong>. Nunca pixela tus letras en 4K ni desperdicia recursos en 720p:</p>
+        <table class="guide-table">
+          <thead><tr><th>Lienzo en OBS</th><th>Modo Recomendado</th><th>Cómo se renderiza</th></tr></thead>
+          <tbody>
+            <tr><td><strong>1280×720 (720p HD)</strong></td><td>Auto (Igual a OBS)</td><td>Crea la capa a 1280×720 exactos (ahorra 55% GPU en PCs sencillos).</td></tr>
+            <tr><td><strong>1920×1080 (Full HD)</strong></td><td>Auto (Igual a OBS)</td><td>Estándar broadcast nativo 1:1 con márgenes SMPTE Title Safe.</td></tr>
+            <tr><td><strong>2560×1440 (1440p)</strong></td><td>Auto (Igual a OBS)</td><td>Escala vectorial 1.33× — tipografía y bordes nítidos.</td></tr>
+            <tr><td><strong>3840×2160 (4K UHD)</strong></td><td>Auto (Igual a OBS)</td><td>Escala vectorial 2.0× — fuentes rasterizadas en 4K real (sin blur). Si tu PC va justo de GPU, elige <em>1080p</em> en el selector.</td></tr>
+            <tr><td><strong>1080×1920 (Vertical 9:16)</strong></td><td>Auto (Igual a OBS)</td><td>Activa automáticamente el modo Vertical para TikTok / Reels / Shorts sin cortar los laterales.</td></tr>
+          </tbody>
+        </table>
+        <div class="guide-step">
+          <strong>¿Cambiaste la resolución de OBS?</strong> Solo pulsa <strong>🌐 Todas las Escenas</strong> en la barra superior del centro y JVERA reajustará la capa automáticamente a tu nuevo lienzo.
+        </div>
+      </div>
+
+      <div id="gPane-wifi" class="guide-pane">
+        <h4>Controlar desde Tablet/Celular o usar una Tablet como Monitor de Cantantes</h4>
+        <div class="guide-step">
+          <strong>1. Activa el Wi-Fi con PIN en el Dock de OBS:</strong><br>
+          Marca la casilla <em>"Control Wi-Fi desde Tablet / Monitor (con PIN)"</em> en el panel de JVERA Letras dentro de OBS. Verás un PIN de 6 dígitos (bloquea intentos no autorizados tras 8 fallos).
+        </div>
+        <div class="guide-step">
+          <strong>2. Escanea el código QR:</strong><br>
+          Abre <strong>🖥 Monitores / Wi-Fi</strong> y escanea el QR con tu tablet o celular en la misma red Wi-Fi. También puedes abrir directamente <code>/confidence</code> en una tablet en el púlpito como Monitor de Cantantes inalámbrico sin tirar cables HDMI.
+        </div>
+      </div>
+
+      <div id="gPane-live" class="guide-pane">
+        <h4>Trucos de operador profesional durante el culto</h4>
+        <div class="guide-step">
+          • <strong>El líder repitió el Coro sin avisar:</strong> Haz clic en el chip naranja <strong>Coro</strong> arriba de las estrofas (o presiona las teclas <span class="kbd">1</span> a <span class="kbd">9</span>).<br>
+          • <strong>Cambiar el fondo en vivo:</strong> Abre la pestaña izquierda <strong>🎬 Fondos</strong> y toca cualquiera de los 10 fondos animados 60fps o tus propios videos MP4/imágenes.<br>
+          • <strong>Avisar de un vehículo mal estacionado o niños:</strong> Pestaña derecha <strong>📢 Avisos</strong> — proyecta el aviso sin quitar la letra de la canción y se oculta solo en 30s.<br>
+          • <strong>Hablarle a los cantantes en privado:</strong> Pestaña <strong>🎤 Escenario</strong> — envía <em>"REPETIR CORO"</em> o inicia el <strong>Cronómetro regresivo</strong>; solo los músicos lo ven en su monitor.<br>
+          • <strong>Pausa o bienvenida:</strong> Presiona <span class="kbd">L</span> para mostrar el <strong>Logo de tu Iglesia</strong>, <span class="kbd">C</span> para dejar <strong>Solo Fondo</strong>, o <span class="kbd">B</span> para <strong>Negro</strong>.
+        </div>
+      </div>
+
+      <div id="gPane-trouble" class="guide-pane">
+        <h4>Solución rápida de problemas</h4>
+        <div class="guide-step">
+          <strong>No salen las letras en OBS:</strong> Verifica que la fuente <em>JVERA Letras (Stream)</em> esté arriba de tus cámaras en la lista de Fuentes de OBS y que el botón superior diga <strong>● EN AIRE</strong> (verde).
+        </div>
+        <div class="guide-step">
+          <strong>El proyector muestra mi escritorio o mi OBS:</strong> Windows está en modo "Duplicar". Presiona <span class="kbd">Win + P</span> → <strong>Extender</strong>, luego abre <strong>🖥 Monitores / Wi-Fi</strong> y proyecta en el Monitor 2.
+        </div>
+        <div class="guide-step">
+          <strong>¿Dónde se guardan mis canciones y fondos?</strong> En <code>%APPDATA%\obs-studio\plugin_config\jvera-lyrics\</code>. Al actualizar JVERA MultiSuite se crea una copia automática en <code>snapshots/</code> y jamás se borran tus datos.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ATAJOS DE TECLADO -->
+  <div id="keysModal" class="modal-bg">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-hdr">
+        <h3>⌨ Atajos de Operación en Vivo</h3>
+        <button class="btn btn-sm" onclick="closeKeysModal()">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:center;font-size:12px;">
+        <span class="kbd">← / → / ↑ / ↓</span><span>Estrofa anterior / siguiente</span>
+        <span class="kbd">Espacio / Enter</span><span>Poner en Aire / Quitar letras</span>
+        <span class="kbd">1 .. 9</span><span>Saltar directo a la estrofa #1..#9</span>
+        <span class="kbd">PgUp / PgDn</span><span>Canción anterior / siguiente del Setlist</span>
+        <span class="kbd">C</span><span>Solo Fondo (ocultar texto dejando fondo)</span>
+        <span class="kbd">L</span><span>Pantalla de Logo / Bienvenida</span>
+        <span class="kbd">B</span><span>Negro instantáneo (Blackout)</span>
+        <span class="kbd">Esc</span><span>Cerrar ventana modal abierta</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- INPUTS OCULTOS -->
+  <input id="fileSong" type="file" accept=".txt,.xml,.cho,.pro,.chopro,.crd,.json" multiple style="display:none;" onchange="importFiles(this)" />
+  <input id="fileMedia" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm" style="display:none;" onchange="uploadMediaFile(this, false)" />
+  <input id="fileLogo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="uploadMediaFile(this, true)" />
+  <div id="toast" class="toast"></div>
+
+<script src="./qr-svg.js"></script>
+<script src="./lyrics-engine.js"></script>
+<script src="./lyrics-motion.js"></script>
+<script src="./lyrics-studio.js"></script>
+</body>
+</html>

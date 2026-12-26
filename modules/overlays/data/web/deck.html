@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>JVERA Control Deck — Switcher Táctil Wi-Fi</title>
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="stylesheet" href="./fonts.css" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100vh;
+    background: #0b0f19; color: #f1f5f9;
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+  }
+  .dk-top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 10px 14px; background: #111726; border-bottom: 1px solid #24304a;
+  }
+  .dk-brand { display: flex; align-items: center; gap: 10px; }
+  .dk-brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .dk-pill {
+    padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    background: #1e293b; color: #94a3b8; border: 1px solid #334155;
+  }
+  .dk-pill.live { background: #14532d; color: #4ade80; border-color: #22c55e; }
+  .dk-pill.rec  { background: #7f1d1d; color: #fca5a5; border-color: #ef4444; }
+  .dk-btn-sm {
+    background: #1d2538; color: #e2e8f0; border: 1px solid #32405e; border-radius: 8px;
+    padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-decoration: none;
+  }
+  .dk-btn-sm:hover { background: #26324c; }
+
+  .dk-wrap { max-width: 1220px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 16px; }
+  .dk-sec {
+    background: #131928; border: 1px solid #24304a; border-radius: 14px; padding: 12px;
+  }
+  .dk-sec-hdr {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+    font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #94a3b8;
+  }
+  .pad-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px;
+  }
+  .pad {
+    min-height: 76px; border-radius: 12px; border: 2px solid #2c3954;
+    background: linear-gradient(180deg, #1d263b 0%, #161d2e 100%);
+    color: #f8fafc; padding: 10px; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 4px;
+    font-family: inherit; font-weight: 800; font-size: 13px;
+    transition: transform .08s, border-color .14s, background .14s;
+  }
+  .pad:active { transform: scale(0.96); }
+  .pad small { font-size: 10px; font-weight: 700; color: #94a3b8; }
+  .pad.is-active {
+    border-color: #22c55e;
+    background: linear-gradient(180deg, #164e32 0%, #0f3623 100%);
+    box-shadow: 0 0 0 2px rgba(34,197,94,.28);
+  }
+  .pad.is-active small { color: #86efac; }
+  .pad.is-muted {
+    border-color: #ef4444;
+    background: linear-gradient(180deg, #4c1721 0%, #321017 100%);
+    color: #fecaca;
+  }
+  .pad.is-muted small { color: #fca5a5; }
+  .pad.pad-blue  { border-color: #3b82f6; background: linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%); }
+  .pad.pad-amber { border-color: #f59e0b; background: linear-gradient(180deg, #b45309 0%, #78350f 100%); }
+  .pad.pad-red   { border-color: #ef4444; background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%); }
+  .pad.pad-green { border-color: #22c55e; background: linear-gradient(180deg, #16a34a 0%, #14532d 100%); }
+
+  .ly-preview {
+    background: #0c101b; border: 1px solid #24304a; border-radius: 10px; padding: 10px 12px;
+    margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .ly-cur { font-size: 14px; font-weight: 800; color: #ffffff; white-space: pre-line; }
+  .ly-nxt { font-size: 11.5px; color: #64748b; white-space: pre-line; }
+
+  .pin-ov {
+    position: fixed; inset: 0; z-index: 90; background: rgba(6,9,16,.92);
+    display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .pin-ov.open { display: flex; }
+  .pin-box {
+    width: 100%; max-width: 340px; background: #141b2c; border: 1px solid #2e3d5e;
+    border-radius: 16px; padding: 22px; text-align: center;
+  }
+  .pin-box input {
+    width: 100%; background: #0a0e18; color: #fff; border: 1px solid #38bdf8; border-radius: 10px;
+    padding: 12px; font-size: 24px; font-weight: 800; letter-spacing: .28em; text-align: center;
+    margin: 10px 0;
+  }
+  .toast {
+    position: fixed; bottom: 16px; right: 16px; z-index: 80;
+    background: #143627; color: #dcfce7; border: 1px solid #22c55e; border-radius: 10px;
+    padding: 9px 14px; font-size: 12px; font-weight: 700; display: none;
+  }
+</style>
+</head>
+<body>
+  <div id="pinOv" class="pin-ov">
+    <div class="pin-box">
+      <div style="font-size:28px;">🔐</div>
+      <h3 style="margin:6px 0 4px;">JVERA Control Deck Wi-Fi</h3>
+      <div style="font-size:12px;color:#94a3b8;">Ingresa el PIN de 6 dígitos del Dock de OBS</div>
+      <input id="pinInp" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
+      <div id="pinErr" style="color:#f87171;font-size:11.5px;min-height:16px;"></div>
+      <button class="pad pad-blue" style="width:100%;min-height:46px;margin-top:6px;" onclick="unlockPin()">Desbloquear Deck</button>
+    </div>
+  </div>
+
+  <header class="dk-top">
+    <div class="dk-brand">
+      <img src="./favicon.png" alt="JV" />
+      <div>
+        <div style="font-weight:800;font-size:13.5px;">JVERA Control Deck</div>
+        <div style="font-size:10px;color:#38bdf8;font-weight:700;">Juan Vera · JudaServices.com</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span id="pillStream" class="dk-pill">● OBS OFFLINE</span>
+      <span id="pillRec" class="dk-pill">● REC OFF</span>
+      <a class="dk-btn-sm" href="./studio">🎨 Estudio</a>
+      <button class="dk-btn-sm" onclick="toggleFs()">⛶ Pantalla</button>
+    </div>
+  </header>
+
+  <main class="dk-wrap">
+    <!-- 1. ESCENAS DE OBS -->
+    <section class="dk-sec">
+      <div class="dk-sec-hdr"><span>🎬 Escenas de OBS Studio</span><span id="curSceneLbl" style="color:#38bdf8;"></span></div>
+      <div id="scenesGrid" class="pad-grid"></div>
+    </section>
+
+    <!-- 2. AUDIO / MICRÓFONOS -->
+    <section class="dk-sec">
+      <div class="dk-sec-hdr"><span>🎙️ Audio y Micrófonos (Tocar = Mutear / Activar)</span><button class="dk-btn-sm" onclick="refreshObs()">🔄 Refrescar</button></div>
+      <div id="audioGrid" class="pad-grid"></div>
+    </section>
+
+    <!-- 3. OVERLAYS ESCALETA -->
+    <section class="dk-sec">
+      <div class="dk-sec-hdr"><span>🎨 Overlays en Vivo</span><span id="ovLiveCnt" style="color:#4ade80;">0 EN AIRE</span></div>
+      <div id="overlaysGrid" class="pad-grid"></div>
+    </section>
+
+    <!-- 4. ACCIONES MAESTRAS OBS -->
+    <section class="dk-sec">
+      <div class="dk-sec-hdr"><span>⚡ Acciones Maestras</span></div>
+      <div class="pad-grid">
+        <button id="padRec" class="pad" onclick="obsAct('record_toggle')">🔴 Grabar<small>Iniciar / Detener</small></button>
+        <button class="pad pad-amber" onclick="obsAct('replay_save')">🎬 Guardar Clip<small>Replay Buffer</small></button>
+        <button class="pad pad-blue" onclick="window.open('http://' + location.hostname + ':4490/studio','_blank','noopener')">🎵 Abrir Letras<small>Módulo :4490</small></button>
+        <button class="pad pad-red" onclick="clearAllOverlays()">■ OCULTAR TODO<small>Pánico Overlays</small></button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  let pin = "";
+  let obsData = null;
+  let ovState = null;
+
+  function loadPin() {
+    const qp = new URLSearchParams(location.search).get("pin");
+    if (qp) {
+      pin = qp.trim();
+      try { sessionStorage.setItem("jvera_lan_pin", pin); } catch (_) {}
+      try { history.replaceState({}, "", location.pathname); } catch (_) {}
+      return;
+    }
+    try { pin = sessionStorage.getItem("jvera_lan_pin") || ""; } catch (_) {}
+  }
+  function api(url, opts) {
+    const o = Object.assign({}, opts || {});
+    o.headers = Object.assign({}, o.headers || {});
+    if (pin) o.headers["X-Jvera-Pin"] = pin;
+    return fetch(url, o);
+  }
+  function pinQ(url) { return pin ? url + (url.includes("?") ? "&" : "?") + "pin=" + encodeURIComponent(pin) : url; }
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.style.display = "block";
+    clearTimeout(t._tm); t._tm = setTimeout(() => { t.style.display = "none"; }, 1900);
+  }
+  function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+  function escJsAttr(s) { return esc(String(s ?? "").replace(/\\/g,"\\\\").replace(/'/g,"\\'").replace(/"/g,'\\"').replace(/\n/g,"\\n").replace(/\r/g,"")); }
+
+  window.toggleFs = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  };
+
+  window.unlockPin = async () => {
+    pin = (document.getElementById("pinInp").value || "").trim();
+    const r = await api("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin })
+    }).catch(() => null);
+    if (r && r.ok) {
+      try { sessionStorage.setItem("jvera_lan_pin", pin); } catch (_) {}
+      document.getElementById("pinOv").classList.remove("open");
+      start();
+    } else {
+      document.getElementById("pinErr").textContent = (r && r.status === 429) ? "Demasiados intentos. Espera 60 segundos." : "PIN incorrecto.";
+    }
+  };
+
+  function renderObs() {
+    if (!obsData) return;
+    const ps = document.getElementById("pillStream");
+    const pr = document.getElementById("pillRec");
+    ps.className = "dk-pill" + (obsData.streaming ? " live" : "");
+    ps.textContent = obsData.streaming ? "● EN VIVO" : "● OBS LISTO";
+    pr.className = "dk-pill" + (obsData.recording ? " rec" : "");
+    pr.textContent = obsData.recording ? "● GRABANDO" : "● REC OFF";
+    document.getElementById("curSceneLbl").textContent = obsData.currentScene || "";
+
+    const padRec = document.getElementById("padRec");
+    padRec.className = obsData.recording ? "pad pad-red" : "pad";
+    padRec.innerHTML = obsData.recording ? "■ Detener Grab.<small>Grabando ahora</small>" : "🔴 Grabar<small>Iniciar grabación</small>";
+
+    document.getElementById("scenesGrid").innerHTML = (obsData.scenes || []).map(sc => {
+      const act = sc === obsData.currentScene;
+      return `<button class="pad ${act ? "is-active" : ""}" onclick="window.__dkScene('${escJsAttr(sc)}')">
+        <span>${esc(sc)}</span><small>${act ? "● EN PROGRAMA" : "Tocar para cambiar"}</small>
+      </button>`;
+    }).join("") || `<div style="color:#64748b;font-size:12px;">Sin escenas detectadas</div>`;
+
+    document.getElementById("audioGrid").innerHTML = (obsData.audioSources || []).map(a => {
+      return `<button class="pad ${a.muted ? "is-muted" : "is-active"}" onclick="window.__dkMute('${escJsAttr(a.name)}')">
+        <span>${a.muted ? "🔇" : "🎙️"} ${esc(a.name)}</span>
+        <small>${a.muted ? "SILENCIADO" : "ACTIVO"}</small>
+      </button>`;
+    }).join("") || `<div style="color:#64748b;font-size:12px;">Sin fuentes de audio activas</div>`;
+  }
+
+  function renderOverlays() {
+    const items = (ovState && ovState.items) || [];
+    const liveCnt = items.filter(i => i.visible).length;
+    document.getElementById("ovLiveCnt").textContent = `${liveCnt} EN AIRE`;
+    document.getElementById("overlaysGrid").innerHTML = items.map((it, idx) => `
+      <button class="pad ${it.visible ? "is-active" : ""}" onclick="window.__dkToggleOv('${escJsAttr(it.id)}')">
+        <span>#${idx + 1} ${esc(it.name)}</span>
+        <small>${it.visible ? "● EN AIRE" : "Oculto"}</small>
+      </button>
+    `).join("");
+  }
+
+  window.__dkScene = async (name) => {
+    const r = await api("/api/obs/scene", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    if (r.ok) { const j = await r.json(); obsData = j.obs; renderObs(); toast("🎬 Escena: " + name); }
+  };
+  window.__dkMute = async (name) => {
+    const r = await api("/api/obs/audio/mute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    if (r.ok) { const j = await r.json(); obsData = j.obs; renderObs(); toast("🎙️ Audio actualizado: " + name); }
+  };
+  window.__dkToggleOv = async (id) => {
+    await api("/api/toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  };
+  window.obsAct = async (action) => {
+    const r = await api("/api/obs/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    if (r.ok) { const j = await r.json(); obsData = j.obs; renderObs(); toast(action === "replay_save" ? "🎬 Clip guardado / Replay activo" : "⚡ Acción OBS ejecutada"); }
+  };
+  window.clearAllOverlays = async () => {
+    await api("/api/clear", { method: "POST" });
+    toast("■ Todos los overlays ocultos");
+  };
+  window.refreshObs = async () => {
+    const r = await api("/api/obs/status");
+    if (r.ok) { obsData = await r.json(); renderObs(); }
+  };
+
+  let activeEs = null;
+  let reconnectTimer = 0;
+
+  async function start() {
+    clearTimeout(reconnectTimer);
+    if (activeEs) { try { activeEs.close(); } catch (_) {} activeEs = null; }
+    const [oRes, sRes] = await Promise.all([
+      api("/api/obs/status").catch(() => null),
+      api("/api/state").catch(() => null)
+    ]);
+    if ((oRes && (oRes.status === 401 || oRes.status === 429)) ||
+        (sRes && (sRes.status === 401 || sRes.status === 429))) {
+      document.getElementById("pinOv").classList.add("open");
+      const is429 = (oRes && oRes.status === 429) || (sRes && sRes.status === 429);
+      document.getElementById("pinErr").textContent = is429 ? "Demasiados intentos. Espera 60 segundos." : "PIN inválido o renovado.";
+      return;
+    }
+    if (oRes && oRes.ok) { obsData = await oRes.json(); renderObs(); }
+    if (sRes && sRes.ok) { ovState = await sRes.json(); renderOverlays(); }
+
+    const es = new EventSource(pinQ("/events"));
+    activeEs = es;
+    es.addEventListener("obs", ev => { try { obsData = JSON.parse(ev.data); renderObs(); } catch (_) {} });
+    es.addEventListener("state", ev => { try { ovState = JSON.parse(ev.data); renderOverlays(); } catch (_) {} });
+    es.onerror = () => {
+      es.close();
+      if (activeEs === es) activeEs = null;
+      reconnectTimer = setTimeout(start, 3000);
+    };
+  }
+
+  loadPin();
+  api("/api/auth-check").then(r => {
+    if (r.status === 401 || r.status === 429) {
+      document.getElementById("pinOv").classList.add("open");
+      if (r.status === 429) document.getElementById("pinErr").textContent = "Demasiados intentos. Espera 60 segundos.";
+    } else start();
+  }).catch(() => start());
+})();
+</script>
+</body>
+</html>

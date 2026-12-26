@@ -34,7 +34,7 @@ inline QList<PlatformPreset> getPlatformPresets()
             QStringLiteral("YouTube Live"),
             QStringLiteral("YT"),
             QStringLiteral("Social"),
-            QStringLiteral("Cultos en HD/4K con archivo automatico"),
+            QStringLiteral("Cultos en HD/4K con archivo automático"),
             QStringLiteral("rtmp://a.rtmp.youtube.com/live2"),
             QStringLiteral("RTMP / RTMPS"),
             QStringLiteral("1080p @ 30/60 fps (hasta 4K)"),
@@ -48,17 +48,17 @@ inline QList<PlatformPreset> getPlatformPresets()
             QStringLiteral(
                 "1. Entra a studio.youtube.com con la cuenta de tu iglesia.\n"
                 "2. Pulsa 'Crear' (arriba a la derecha) -> 'Emitir en directo'.\n"
-                "3. En 'Configuracion de la emision', copia la 'Clave de emision' y pegala aqui.\n"
+                "3. En 'Configuración de la emisión', copia la 'Clave de emisión' y pégala aquí.\n"
                 "   (Tip: Puedes crear una clave reutilizable para todos los domingos)."
             ),
-            QStringLiteral("Ideal como canal principal de la iglesia. Acepta 1080p60 sin limite de duracion y guarda la predica automaticamente. Recomendado: 'Igual que OBS'.")
+            QStringLiteral("Ideal como canal principal de la iglesia. Acepta 1080p60 sin límite de duración y guarda la prédica automáticamente. Recomendado: 'Igual que OBS'.")
         },
         {
             QStringLiteral("facebook"),
             QStringLiteral("Facebook Live"),
             QStringLiteral("FB"),
             QStringLiteral("Social"),
-            QStringLiteral("Pagina de la iglesia en vivo (RTMPS seguro)"),
+            QStringLiteral("Página de la iglesia en vivo (RTMPS seguro)"),
             QStringLiteral("rtmps://live-api-s.facebook.com:443/rtmp/"),
             QStringLiteral("RTMPS (Cifrado)"),
             QStringLiteral("720p @ 60 fps o 1080p @ 30 fps"),
@@ -70,18 +70,18 @@ inline QList<PlatformPreset> getPlatformPresets()
             4000,
             false,
             QStringLiteral(
-                "1. Abre facebook.com/live/producer desde la pagina de tu iglesia.\n"
+                "1. Abre facebook.com/live/producer desde la página de tu iglesia.\n"
                 "2. Selecciona 'Software de streaming'.\n"
-                "3. Activa 'Clave de stream permanente' para no cambiarla cada semana y copiala aqui."
+                "3. Activa 'Clave de stream permanente' para no cambiarla cada semana y cópiala aquí."
             ),
-            QStringLiteral("Facebook exige RTMPS cifrado (ya preconfigurado). Para mayor estabilidad en paginas de iglesia usa 3.0 a 4.5 Mbps (720p o 1080p30).")
+            QStringLiteral("Facebook exige RTMPS cifrado (ya preconfigurado). Para mayor estabilidad en páginas de iglesia usa 3.0 a 4.5 Mbps (720p o 1080p30).")
         },
         {
             QStringLiteral("instagram"),
             QStringLiteral("Instagram Live"),
             QStringLiteral("IG"),
             QStringLiteral("Social"),
-            QStringLiteral("Alcanza jovenes y visitantes (via Live Producer)"),
+            QStringLiteral("Alcanza jóvenes y visitantes (vía Live Producer)"),
             QStringLiteral("rtmps://live-upload.instagram.com:443/rtmp/"),
             QStringLiteral("RTMPS (Cifrado)"),
             QStringLiteral("720p @ 30 fps (Vertical 9:16 ideal)"),
@@ -94,10 +94,10 @@ inline QList<PlatformPreset> getPlatformPresets()
             false,
             QStringLiteral(
                 "1. Entra a instagram.com desde el navegador (requiere cuenta Profesional/Creador).\n"
-                "2. Pulsa '+' -> 'Video en vivo', escribe el titulo y pulsa 'Siguiente'.\n"
-                "3. Copia la 'Clave de transmision' y pegala aqui (Instagram genera una clave nueva cada vez)."
+                "2. Pulsa '+' -> 'Video en vivo', escribe el título y pulsa 'Siguiente'.\n"
+                "3. Copia la 'Clave de transmisión' y pégala aquí (Instagram genera una clave nueva cada vez)."
             ),
-            QStringLiteral("Atencion: Instagram genera una clave distinta para cada transmision y recomienda maximo 3.5 Mbps. Recuerda actualizar la clave antes del culto.")
+            QStringLiteral("Atención: Instagram genera una clave distinta para cada transmisión y recomienda máximo 3.5 Mbps. Usa el botón '🔑 Clave' en la tarjeta antes del culto.")
         },
         {
             QStringLiteral("tiktok"),
@@ -107,7 +107,7 @@ inline QList<PlatformPreset> getPlatformPresets()
             QStringLiteral("Alcance abierto a nuevas personas"),
             QStringLiteral(""),
             QStringLiteral("RTMP / RTMPS"),
-            QStringLiteral("720p / 1080p @ 30 fps"),
+            QStringLiteral("720p / 1080p @ 30 fps (Vertical 9:16 ideal)"),
             QStringLiteral("3.0 - 4.0 Mbps"),
             QStringLiteral("Cambia en cada vivo"),
             false,
@@ -117,10 +117,10 @@ inline QList<PlatformPreset> getPlatformPresets()
             true,
             QStringLiteral(
                 "1. Abre tu panel de TikTok LIVE en PC y elige 'Emitir con software externo (RTMP)'.\n"
-                "2. TikTok te dara dos datos: 'URL del servidor' y 'Clave de stream'.\n"
-                "3. Pega ambos campos aqui abajo antes de iniciar."
+                "2. TikTok te dará dos datos: 'URL del servidor' y 'Clave de stream'.\n"
+                "3. Pega ambos campos aquí abajo antes de iniciar."
             ),
-            QStringLiteral("TikTok asigna un servidor distinto segun tu region y renueva la clave por sesion, por eso mostramos la URL y la clave visibles.")
+            QStringLiteral("TikTok asigna un servidor distinto según tu región y renueva la clave por sesión, por eso mostramos la URL y la clave visibles.")
         },
         {
             QStringLiteral("twitch"),
@@ -139,18 +139,18 @@ inline QList<PlatformPreset> getPlatformPresets()
             4500,
             false,
             QStringLiteral(
-                "1. Entra a dashboard.twitch.tv -> Configuracion -> Stream.\n"
-                "2. Pulsa 'Copiar' en tu 'Clave de transmision principal'.\n"
-                "3. Pegala aqui abajo."
+                "1. Entra a dashboard.twitch.tv -> Configuración -> Stream.\n"
+                "2. Pulsa 'Copiar' en tu 'Clave de transmisión principal'.\n"
+                "3. Pégala aquí abajo."
             ),
-            QStringLiteral("Muy estable para eventos de jovenes, conferencias o conciertos. Soporta hasta 6.0 Mbps en 1080p60.")
+            QStringLiteral("Muy estable para eventos de jóvenes, conferencias o conciertos. Soporta hasta 6.0 Mbps en 1080p60.")
         },
         {
             QStringLiteral("vimeo"),
             QStringLiteral("Vimeo Live"),
             QStringLiteral("VM"),
             QStringLiteral("Video / Iglesia"),
-            QStringLiteral("Transmision limpia sin anuncios para web de iglesia"),
+            QStringLiteral("Transmisión limpia sin anuncios para web de iglesia"),
             QStringLiteral("rtmps://rtmp-global.cloud.vimeo.com:443/live"),
             QStringLiteral("RTMPS (Cifrado)"),
             QStringLiteral("1080p @ 30/60 fps"),
@@ -163,8 +163,8 @@ inline QList<PlatformPreset> getPlatformPresets()
             false,
             QStringLiteral(
                 "1. Entra a vimeo.com -> 'Nuevo video' -> 'Crear evento en vivo' (elige Recurrente).\n"
-                "2. Abre la pestana 'Conectar (RTMP)'.\n"
-                "3. Copia la 'Clave de transmision' y pegala aqui (la URL RTMPS global ya viene cargada)."
+                "2. Abre la pestaña 'Conectar (RTMP)'.\n"
+                "3. Copia la 'Clave de transmisión' y pégala aquí (la URL RTMPS global ya viene cargada)."
             ),
             QStringLiteral("Excelente para incrustar el culto en la web de tu iglesia o en Church Online Platform sin anuncios ni videos sugeridos.")
         },
@@ -183,13 +183,13 @@ inline QList<PlatformPreset> getPlatformPresets()
             QStringLiteral("#22C55E"),
             QStringLiteral("#4ADE80"),
             5000,
-            false,
+            true,
             QStringLiteral(
-                "1. Entra a dashboard.kick.com -> Configuracion -> Clave de transmision.\n"
-                "2. Copia tu 'Clave de transmision' (y verifica la URL si Kick te indica otra).\n"
-                "3. Pegala aqui abajo."
+                "1. Entra a dashboard.kick.com -> Configuración -> Clave de transmisión.\n"
+                "2. Copia tu 'Clave de transmisión' (y verifica la URL del servidor que te muestra Kick).\n"
+                "3. Pégala aquí abajo."
             ),
-            QStringLiteral("Soporta bitrates altos en 1080p60 con conexion RTMPS cifrada.")
+            QStringLiteral("Soporta bitrates altos en 1080p60 con conexión RTMPS cifrada.")
         },
         {
             QStringLiteral("restream"),
@@ -208,11 +208,11 @@ inline QList<PlatformPreset> getPlatformPresets()
             4500,
             true,
             QStringLiteral(
-                "1. En tu cuenta de Restream.io o Castr.io, abre 'Configuracion RTMP'.\n"
-                "2. Verifica la URL del servidor mas cercano a tu pais y copia tu Clave de stream.\n"
-                "3. Pegalos aqui abajo."
+                "1. En tu cuenta de Restream.io o Castr.io, abre 'Configuración RTMP'.\n"
+                "2. Verifica la URL del servidor más cercano a tu país y copia tu Clave de stream.\n"
+                "3. Pégalos aquí abajo."
             ),
-            QStringLiteral("Util si el internet de la iglesia tiene poca subida: envias una sola senal al puente y ellos la reparten en la nube.")
+            QStringLiteral("Útil si el internet de la iglesia tiene poca subida: envías una sola señal al puente y ellos la reparten en la nube.")
         },
         {
             QStringLiteral("church_web"),
@@ -222,19 +222,19 @@ inline QList<PlatformPreset> getPlatformPresets()
             QStringLiteral("BoxCast, Resi, Mux, Owncast, Nginx-RTMP o radio TV"),
             QStringLiteral("rtmp://"),
             QStringLiteral("RTMP / RTMPS"),
-            QStringLiteral("Segun tu servidor (720p / 1080p)"),
+            QStringLiteral("Según tu servidor (720p / 1080p)"),
             QStringLiteral("2.5 - 8.0 Mbps"),
-            QStringLiteral("Segun proveedor"),
+            QStringLiteral("Según proveedor"),
             true,
             QStringLiteral("#F59E0B"),
             QStringLiteral("#FCD34D"),
             3500,
             true,
             QStringLiteral(
-                "1. Copia la direccion RTMP o RTMPS entregada por tu proveedor (BoxCast, Mux, Owncast, ChurchStreaming, servidor propio).\n"
-                "2. Pega la Clave de stream (y activa 'Usuario y contrasena' solo si tu servidor exige autenticacion)."
+                "1. Copia la dirección RTMP o RTMPS entregada por tu proveedor (BoxCast, Mux, Owncast, ChurchStreaming, servidor propio).\n"
+                "2. Pega la Clave de stream (y activa 'Usuario y contraseña' solo si tu servidor exige autenticación)."
             ),
-            QStringLiteral("Compatible con el 100% de servidores RTMP y RTMPS estandar, incluyendo autenticacion por usuario/contrasena.")
+            QStringLiteral("Compatible con el 100% de servidores RTMP y RTMPS estándar, incluyendo autenticación por usuario/contraseña.")
         }
     };
 }
