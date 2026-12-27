@@ -1,4 +1,4 @@
-# Manual Completo del Operador — JVERA OBS MultiSuite v1.0.0
+# Manual Completo del Operador — JVERA OBS MultiSuite v1.0.1
 
 **Desarrollado por Juan Vera — Juda Services ([https://judaservices.com](https://judaservices.com))**  
 **Compatible con:** OBS Studio 30 / 31 / 32+ (Windows 10 / 11 x64)
@@ -111,6 +111,45 @@ Para proyectar letras en una pantalla/proyector HDMI diferente a tu monitor de O
 
 ## 6. JVERA Multi-RTMP (Multi-Transmisión)
 
+### Emitir desde el panel
+
+1. Abre **Paneles → JVERA Multi-RTMP → Nuevo canal**. Si es tu primer canal, pulsa **Agregar mi primer canal**.
+2. Elige la plataforma o **RTMP personalizado**. Pega el servidor en el campo URL, por ejemplo `rtmps://servidor.example/live`, y la clave en su campo separado. Puedes omitirla solo si el servidor personalizado lo permite. Activa usuario y contraseña únicamente si el proveedor los requiere.
+3. Deja **Automático** para usar la resolución de salida de OBS y la pista 1. Guarda y pulsa **Iniciar canal**. Con varios destinos, **Iniciar todos** intenta conectar todos los canales inactivos, incluidos los que fallaron. OBS debe estar abierto. Puedes dejar vacía la clave de su transmisión principal.
+4. Espera **EN VIVO** y comprueba la previsualización del proveedor. Algunas plataformas requieren publicar el evento desde su propio panel. Si un canal falla, revisa su tarjeta. Un problema de conexión puede deberse al servidor o la red. Un rechazo de publicación puede indicar una clave caducada, un evento sin habilitar o una sesión ya abierta.
+5. Pulsa **Detener** en la tarjeta o **Detener todos** en el panel. Confirma si está activo el modo seguro. Espera a que aparezca **Listo**. Reserva **Forzar corte** para una parada bloqueada. Comprueba el cierre del evento en la plataforma.
+
+### Sincronización opcional
+
+Los canales nuevos funcionan en modo manual. Las preferencias existentes se conservan. Para que un destino acompañe a la emisión principal, activa la sincronización en el panel y en el canal. Al iniciar la transmisión principal desde OBS necesitarás la configuración de su propio destino. Los canales automáticos en calidad **Automático** comparten sus codificadores. Al detener la emisión principal solo se cierran los canales que inició OBS. Los iniciados manualmente siguen emitiendo hasta que los detengas en Multi-RTMP.
+
+### Seguir al predicador en vertical
+
+En **Nuevo canal** o **Editar**, ve a **Calidad → Orientación**. Usa **Horizontal** para enviar el programa completo y **Vertical 9:16** para compartir un único recorte entre todos los destinos verticales. Cada destino vertical conserva su resolución (720 × 1280 o 1080 × 1920), bitrate y pista de audio. Los canales guardados en vertical se agrupan automáticamente.
+
+Mueve **Vertical 9:16** en el panel Multi-RTMP o arrastra el marco en el monitor Wi-Fi. **Centrar** devuelve el encuadre al medio. El recorte incluye los gráficos del programa. Los destinos horizontales conservan el plano completo. Detener un canal vertical deja los demás en su posición.
+
+### Monitor Wi-Fi### Monitor Wi-Fi desde el móvil, la tablet o el PC
+
+1. Guarda al menos un canal vertical y abre **Multi-RTMP → Monitor Wi-Fi**. No hace falta emitir para ensayar.
+2. Elige la dirección IPv4 de la red privada que comparte el PC con tu dispositivo. Si solo vas a trabajar en el ordenador, elige **Solo este PC**. Pulsa **Activar monitor**.
+3. En el navegador del móvil escribe la dirección completa que muestra OBS, incluido el puerto `4500`. También puedes pulsar **Abrir monitor y QR en este PC** y usar el icono QR de la cabecera. Escanea el código e introduce el PIN de seis cifras de OBS. El QR contiene solo la dirección.
+4. La cabecera muestra los destinos verticales. Toca al predicador en **Programa**, arrastra el marco o usa la barra. **Recorte** muestra una simulación local del área enviada. Las flechas ajustan un punto y **Centrar** vuelve al 50 %. Con el teclado puedes usar Mayús + flecha para avanzar cinco puntos.
+5. Para ceder el control a otro operador, deja de mover el canal durante algo más de un segundo. Si se corta el Wi-Fi, el canal mantiene su posición. Puedes seguir manejándolo desde el control compartido de OBS. Cuando vuelva la conexión, el monitor se sincroniza de nuevo.
+6. Para salir de un dispositivo, pulsa **Salir** en su navegador. Las sesiones de los demás operadores siguen activas.
+7. Si cambia el equipo de operadores, pulsa **Renovar PIN y desconectar a todos** en OBS. El monitor mantiene su dirección, invalida las sesiones anteriores y muestra un nuevo PIN. Los navegadores conectados vuelven a la pantalla de acceso. Los dispositivos sin conexión deberán autenticarse al volver. El encuadre y las emisiones continúan.
+8. Al terminar pulsa **Desactivar monitor** en OBS. Esto cierra las sesiones y libera la captura. Cerrar el diálogo por sí solo deja el servidor encendido.
+
+El monitor funciona sin internet y muestra el programa sin audio en una vista ligera de hasta 960 × 720, con una frecuencia objetivo de unos 12 fps. La salida RTMP mantiene la resolución y frecuencia que hayas configurado. Verifica la recepción y el audio en la plataforma. El acceso remoto no permite iniciar o detener canales ni consultar claves.
+
+**Red de confianza.** El monitor usa HTTP local sin cifrado. Evita redes públicas y no expongas el puerto a internet. Si no abre, comprueba la IP elegida, que el punto de acceso permita la comunicación entre dispositivos y que el cortafuegos permita OBS en tu red privada. Si OBS impide modificar los ajustes de vídeo, desactiva antes el monitor y detén las salidas activas.
+
+Si quitas el último destino vertical, el monitor oculta los controles hasta que configures otro. **Sin datos** indica que el navegador no puede confirmar el estado de la emisión. Compruébalo en OBS antes de actuar. Los FPS del monitor cuentan las imágenes nuevas recibidas en el navegador.
+
+### Restaurar canales
+
+Detén los canales y espera a que finalice el cierre. En el menú de respaldos selecciona el archivo JSON exportado por Multi-RTMP. El módulo rechaza archivos de otros módulos, entradas sin plataforma ni servidor y listas vacías que borrarían canales existentes. Al aplicar un respaldo se cierra el monitor Wi-Fi. Actívalo de nuevo y comparte el nuevo PIN con los operadores.
+
 ### Bitrates recomendados por plataforma
 | Plataforma | Resolución / FPS | Bitrate Video | Audio | Clave / Notas |
 | :--- | :---: | :---: | :---: | :--- |
@@ -120,7 +159,7 @@ Para proyectar letras en una pantalla/proyector HDMI diferente a tu monitor de O
 | **Kick** | 1080p @ 60fps | 6,000 – 8,000 kbps | 160 kbps | RTMPS nativo. |
 | **TikTok / Instagram (Vertical)** | 1080×1920 @ 30fps | 3,500 – 5,000 kbps | 128 kbps | Usa resolución Vertical 9:16 en el asistente. |
 
-> **Ahorro de CPU/GPU:** Selecciona *"Usar el mismo codificador que OBS"* en canales con la misma resolución para evitar re-codificar el video y gastar 0% de GPU adicional.
+> Cada canal iniciado manualmente utiliza su propio codificador y ancho de banda. Si el equipo se sobrecarga, reduce la resolución o el número de canales simultáneos.
 
 ---
 

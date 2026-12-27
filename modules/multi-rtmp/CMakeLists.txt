@@ -2,6 +2,10 @@ set(PLUGIN_NAME "iglesia-multi-rtmp")
 
 set(PLUGIN_SOURCES
     src/plugin-main.cpp
+    src/portrait.hpp
+    src/remote.cpp
+    src/remote.hpp
+    src/remote.qrc
     src/plugin-macros.hpp
     src/platform-presets.hpp
     src/stream-config.hpp

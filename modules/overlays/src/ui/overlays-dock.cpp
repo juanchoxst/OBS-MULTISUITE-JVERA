@@ -517,21 +517,10 @@ void OverlaysDock::buildUi()
     openStudioBtn_ = new QPushButton(QStringLiteral("🎨 Abrir Estudio Visual"), stepsCard);
     openStudioBtn_->setObjectName(QStringLiteral("PrimaryBtn"));
     openStudioBtn_->setCursor(Qt::PointingHandCursor);
-    openStudioBtn_->setToolTip(QStringLiteral("Abre el Estudio completo (180 plantillas + Biblia Offline) en tu navegador."));
+    openStudioBtn_->setToolTip(QStringLiteral("Abre el Estudio completo (180 plantillas + Biblia Offline + Control Wi-Fi) en tu navegador."));
     connect(openStudioBtn_, &QPushButton::clicked, this, &OverlaysDock::onOpenExternalStudio);
 
-    deckBtn_ = new QPushButton(QStringLiteral("🎛 Deck"), stepsCard);
-    deckBtn_->setObjectName(QStringLiteral("GhostBtn"));
-    deckBtn_->setCursor(Qt::PointingHandCursor);
-    deckBtn_->setToolTip(QStringLiteral("Abre JVERA Control Deck (botonera táctil para escenas, audio y overlays)."));
-    connect(deckBtn_, &QPushButton::clicked, this, [this]() {
-        if (server_ && server_->isRunning()) {
-            QDesktopServices::openUrl(QUrl(server_->deckLocalUrl()));
-        }
-    });
-
     openRow->addWidget(openStudioBtn_, 1);
-    openRow->addWidget(deckBtn_);
     sl->addLayout(openRow);
 
     // Dirección directa visible en Pestaña 1 para quien prefiera pegarla en Chrome/Edge manualmente
@@ -622,14 +611,8 @@ void OverlaysDock::buildUi()
     linksLay->addWidget(createUrlRowCard(
         linksTab,
         QStringLiteral("2) 🎨 Estudio Visual en esta PC (Chrome / Edge)"),
-        QStringLiteral("Ábrela en tu navegador para editar textos, Biblia y 180 plantillas."),
+        QStringLiteral("Ábrela en tu navegador para editar textos, Biblia, Ofrendas QR y 180 plantillas."),
         studioUrlEdit_, studioOpenBtn_, studioCopyBtn_, true));
-
-    linksLay->addWidget(createUrlRowCard(
-        linksTab,
-        QStringLiteral("3) 🎛 Control Deck Táctil (Esta PC)"),
-        QStringLiteral("Botonera rápida para cambiar escenas, silenciar audio y lanzar overlays."),
-        deckUrlEdit_, deckOpenBtn_, deckCopyBtn_, true));
 
     // Tarjeta Wi-Fi para Tablet / Celular / Otra Laptop
     auto *wifiCard = new QFrame(linksTab);
@@ -697,18 +680,11 @@ void OverlaysDock::buildUi()
     lanInner->addWidget(quickTypeFrame);
 
     QPushButton *unusedLan1 = nullptr;
-    QPushButton *unusedLan2 = nullptr;
     lanInner->addWidget(createUrlRowCard(
         lanUrlsBox_,
-        QStringLiteral("Estudio Visual en Tablet / Otra PC (incluye PIN)"),
-        QStringLiteral("Copia y envía este enlace directo (entra sin escribir PIN):"),
+        QStringLiteral("Estudio Visual en Tablet / Móvil / Otra PC (protegido con PIN)"),
+        QStringLiteral("Ábrela en el mismo Wi-Fi e introduce el PIN de 6 dígitos (nunca se expone el PIN en la URL):"),
         lanStudioUrlEdit_, unusedLan1, lanStudioCopyBtn_, false));
-
-    lanInner->addWidget(createUrlRowCard(
-        lanUrlsBox_,
-        QStringLiteral("Control Deck en Celular / Tablet (incluye PIN)"),
-        QStringLiteral("Ideal para que un operador controle escenas y overlays desde el celular:"),
-        lanDeckUrlEdit_, unusedLan2, lanDeckCopyBtn_, false));
 
     auto *fwTip = new QLabel(
         QStringLiteral("🛡 ¿No carga en la tablet? Verifica que ambos estén en el mismo Wi-Fi y permite OBS Studio en el Firewall de Windows (puerto TCP 4480)."),
@@ -854,9 +830,7 @@ void OverlaysDock::refreshStatus()
         quickStudioUrlEdit_->setText(server_->studioLocalUrl());
         stageUrlEdit_->setText(server_->stageUrl());
         studioUrlEdit_->setText(server_->studioLocalUrl());
-        deckUrlEdit_->setText(server_->deckLocalUrl());
-        lanStudioUrlEdit_->setText(server_->studioLanAuthenticatedUrl());
-        lanDeckUrlEdit_->setText(server_->deckLanAuthenticatedUrl());
+        lanStudioUrlEdit_->setText(server_->studioLanUrl());
         lanQuickHostLabel_->setText(
             QStringLiteral("%1:%2   •   PIN: %3")
                 .arg(server_->lanIpAddress())
@@ -881,9 +855,7 @@ void OverlaysDock::refreshStatus()
         quickStudioUrlEdit_->setText(offTxt);
         stageUrlEdit_->setText(offTxt);
         studioUrlEdit_->setText(offTxt);
-        deckUrlEdit_->setText(offTxt);
         lanStudioUrlEdit_->setText(offTxt);
-        lanDeckUrlEdit_->setText(offTxt);
         altIpsLabel_->setVisible(false);
     }
 
@@ -942,7 +914,6 @@ void OverlaysDock::refreshStatus()
     lanToggleCheck_->setEnabled(running);
     regenPinBtn_->setEnabled(running && server_->allowLan());
     openStudioBtn_->setEnabled(running);
-    deckBtn_->setEnabled(running);
     quickStudioCopyBtn_->setEnabled(running);
     addToObsBtn_->setEnabled(running);
     addToAllScenesBtn_->setEnabled(running);
@@ -954,10 +925,7 @@ void OverlaysDock::refreshStatus()
     stageCopyBtn_->setEnabled(running);
     studioOpenBtn_->setEnabled(running);
     studioCopyBtn_->setEnabled(running);
-    deckOpenBtn_->setEnabled(running);
-    deckCopyBtn_->setEnabled(running);
     lanStudioCopyBtn_->setEnabled(running && server_->allowLan());
-    lanDeckCopyBtn_->setEnabled(running && server_->allowLan());
 
     hideAllBtn_->setEnabled(running && liveCount > 0);
     if (scrollArea_) scrollArea_->setEnabled(running);
@@ -1129,7 +1097,7 @@ void OverlaysDock::onCopyStageUrl()
 void OverlaysDock::onCopyLanUrl()
 {
     if (!server_ || !server_->allowLan()) return;
-    copyToClipboardWithFeedback(server_->studioLanAuthenticatedUrl(), lanStudioCopyBtn_);
+    copyToClipboardWithFeedback(server_->studioLanUrl(), lanStudioCopyBtn_);
 }
 
 void OverlaysDock::onOpenAssetsFolder()
@@ -1151,10 +1119,10 @@ void OverlaysDock::onOpenQuickGuide()
             "  %1\n\n"
             "PASO 2 — ABRIR EL ESTUDIO PARA CREAR/MOSTRAR GRÁFICOS:\n"
             "• Pulsa '🎨 Abrir Estudio Visual' (se abre en Chrome/Edge en %2).\n"
-            "• Cuando pulses '▶ EN AIRE' en cualquier overlay o versículo bíblico, aparecerá al instante en OBS.\n\n"
-            "PASO 3 — CONTROL DESDE TABLET O CELULAR (OPCIONAL):\n"
-            "• Entra a la pestaña '🔗 IPs y Enlaces' de este panel.\n"
-            "• Activa 'Acceso Wi-Fi' y copia el enlace con PIN para abrirlo en tu tablet/celular en el mismo Wi-Fi.")
+            "• Cuando pulses '▶ Mostrar' en cualquier overlay o versículo bíblico, aparecerá al instante en OBS.\n\n"
+            "PASO 3 — CONTROL DESDE TABLET, MÓVIL U OTRO PC (OPCIONAL):\n"
+            "• En el Estudio abre '📱 Control Wi-Fi' (o la pestaña '🔗 IPs y Enlaces' de este panel).\n"
+            "• Activa el servidor Wi-Fi, escanea el QR o abre la URL local e introduce el PIN de 6 dígitos.")
             .arg(server_->stageUrl(), server_->studioLocalUrl()));
 }
 

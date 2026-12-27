@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite v1.0.0 — 3 plugins nativos para OBS Studio" width="100%" />
+  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite v1.0.1 — 3 plugins nativos para OBS Studio" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.0-2563EB?style=for-the-badge" alt="Versión v1.0.0" />
+    <img src="https://img.shields.io/badge/Release-v1.0.1-2563EB?style=for-the-badge" alt="Versión v1.0.1" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-GPL--3.0-16A34A?style=for-the-badge" alt="Licencia GPL-3.0" />
@@ -17,7 +17,7 @@
   </a>
 </p>
 
-<h1 align="center">JVERA OBS MultiSuite v1.0.0</h1>
+<h1 align="center">JVERA OBS MultiSuite v1.0.1</h1>
 
 <p align="center">
   <strong>Suite modular gratuita y de código abierto (GPL-3.0) de 3 plugins nativos en C++20/Qt6 para OBS Studio</strong><br/>
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest"><strong>⬇️ Descargar v1.0.0 (.exe / .zip)</strong></a> ·
+  <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest"><strong>⬇️ Descargar el instalador publicado (.exe)</strong></a> ·
   <a href="MANUAL-USUARIO.md"><strong>📖 Manual del Operador</strong></a> ·
   <a href="CHANGELOG.md"><strong>📝 Novedades</strong></a> ·
   <a href="https://judaservices.com"><strong>💬 Comentarios y Soporte en JudaServices.com</strong></a>
@@ -37,7 +37,7 @@
 ## Instalación Rápida en 60 Segundos (Windows 10 / 11 x64)
 
 1. **Cierra OBS Studio.**
-2. Descarga y ejecuta **`JVERA-OBS-MultiSuite-v1.0.0-Windows-x64-Installer.exe`** desde **[GitHub Releases](https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest)** *(también disponible en versión Portable `.zip` con `SHA256SUMS.txt` verificable)*.
+2. Ejecuta el instalador de MultiSuite para Windows x64.
 3. Marca únicamente los módulos que desees instalar (**1, 2 o los 3 plugins**).
 4. Abre **OBS Studio → Paneles (Docks)** y activa los paneles instalados:
    - **`JVERA Multi-RTMP`**
@@ -56,9 +56,10 @@ Cada utilidad compila en su propio `.dll` nativo, dispone de su propio Dock en O
 ### 1. 📡 JVERA Multi-RTMP (`iglesia-multi-rtmp.dll`)
 Multi-transmisión simultánea y estable sin depender de servicios de pago mensuales:
 - **9+ plataformas preconfiguradas:** YouTube Live, Facebook Live, Instagram Live, TikTok Live, Twitch, Vimeo, Kick, Restream y servidores RTMP/RTMPS personalizados.
-- **Modo 0% CPU/GPU extra:** comparte el codificador principal de OBS para canales con la misma resolución, o usa un codificador independiente por canal cuando necesites distinto bitrate o formato.
-- **Vertical 9:16 + Pistas de Audio 1–6:** ideal para transmitir en simultáneo a YouTube horizontal (`16:9`) y TikTok/Instagram vertical (`9:16`) seleccionando exactamente qué pista de audio de OBS sale por cada destino.
-- **Operación ágil en cabina:** botón **`🔑 Clave rápida`** en 1 clic, reordenación de canales `▲/▼`, **Atajos nativos de OBS**, Modo Seguro, estadísticas en vivo y **Respaldo Total cifrado `.jverabackup` (AES-256-GCM)** de los 3 módulos.
+- **Inicio directo desde Multi-RTMP** con la clave de cada destino. La sincronización con la emisión principal de OBS es opcional y permite compartir sus codificadores en modo Automático.
+- **Vertical 9:16 y pistas de audio 1–6** con un único encuadre manual compartido por los destinos verticales sin modificar la salida horizontal. [Cómo emitir, encuadrar y detener](MANUAL-USUARIO.md#emitir-desde-el-panel).
+- **Monitor Wi-Fi** para móvil, tablet y PC con PIN, vista previa del programa y recorte vertical táctil. [Guía del monitor](MANUAL-USUARIO.md#monitor-wi-fi-desde-el-móvil-la-tablet-o-el-pc).
+- **Operación ágil en cabina:** botón **`🔑 Clave rápida`** en 1 clic, reordenación de canales desde **Más**, **Atajos nativos de OBS**, Modo Seguro, estadísticas en vivo y **Respaldo Total cifrado `.jverabackup` (AES-256-GCM)** de los 3 módulos.
 
 ### 2. 🎨 JVERA Overlays & Biblia Studio (`jvera-overlays.dll` — Puerto `:4480`)
 Motor gráfico broadcast y Biblia completa 100% offline para elevar el nivel visual de cualquier culto o evento:
@@ -89,7 +90,7 @@ Sistema profesional de alabanza, proyección en templo y monitor de escenario in
 
 ## Ingeniería, Seguridad y Confiabilidad
 
-| Área | Implementación en v1.0.0 |
+| Área | Implementación en v1.0.1 |
 | :--- | :--- |
 | **Protección de credenciales** | Stream Keys RTMP cifradas en disco con **Windows DPAPI**. Respaldos `.jverabackup` cifrados con **AES-256-GCM + PBKDF2-HMAC-SHA256** (120,000 iteraciones). |
 | **Seguridad LAN Wi-Fi** | Escucha únicamente en `127.0.0.1` por defecto. Al activar Wi-Fi exige **PIN de 6 dígitos** (comparación en tiempo constante), sesiones con cookie `HttpOnly; SameSite=Strict` revocables, bloqueo anti fuerza bruta (**8 fallos → 60 s**), validación anti-DNS-rebinding (`Host`), anti-CSRF (`Origin` / `Sec-Fetch-Site`) y CSP `sandbox` en archivos subidos. |

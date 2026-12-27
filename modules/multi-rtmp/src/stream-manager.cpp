@@ -23,6 +23,7 @@ StreamManager::~StreamManager()
 void StreamManager::clearAllTargetsSafely()
 {
     ++syncEpoch_;
+    portrait_.setPan(50);
     // Extraer la lista a variable local ANTES de destruir objetos para eliminar UAF si se dispara alguna señal
     QList<StreamTarget *> oldTargets = std::exchange(targets_, {});
     for (StreamTarget *t : oldTargets) {
@@ -36,6 +37,7 @@ void StreamManager::clearAllTargetsSafely()
 
 void StreamManager::loadConfig()
 {
+    emit replacingChannels();
     clearAllTargetsSafely();
 
     const SuiteGlobalConfig cfg = ConfigStore::load();
@@ -45,7 +47,7 @@ void StreamManager::loadConfig()
     skippedUpdateVersion_ = cfg.skippedUpdateVersion;
 
     for (const auto &targetCfg : cfg.targets) {
-        auto *target = new StreamTarget(targetCfg, this);
+        auto *target = new StreamTarget(targetCfg, portrait_, this);
         connectTargetSignals(target);
         targets_.append(target);
     }
@@ -114,6 +116,7 @@ void StreamManager::setGlobalSyncWithObs(bool enabled)
 {
     if (globalSyncWithObs_ == enabled)
         return;
+    ++syncEpoch_; // Cancel any delayed start from the previous sync setting.
     globalSyncWithObs_ = enabled;
     saveConfig();
     emit settingsChanged();
@@ -202,7 +205,7 @@ StreamTarget *StreamManager::addTarget(const StreamTargetConfig &config)
     if (copy.id.isEmpty() || findById(copy.id) != nullptr) {
         copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
-    auto *target = new StreamTarget(copy, this);
+    auto *target = new StreamTarget(copy, portrait_, this);
     connectTargetSignals(target);
     targets_.append(target);
     saveConfig();
@@ -231,7 +234,6 @@ bool StreamManager::updateStreamKey(const QString &id, const QString &newKey)
     StreamTargetConfig updated = target->config();
     updated.streamKey = newKey.trimmed();
     target->updateConfig(updated);
-    target->clearError();
     saveConfig();
     emit summaryChanged();
     return true;
@@ -302,7 +304,7 @@ void StreamManager::stopAll(bool force)
 {
     ++syncEpoch_;
     for (auto *t : targets_) {
-        if (t->isRunning()) {
+        if (t->isRunning() && (force || t->state() != StreamState::Stopping)) {
             t->stop(force);
         }
     }
@@ -339,13 +341,12 @@ void StreamManager::startSyncedTargetsWithRetry(int attempt, uint64_t epoch)
     }
 
     if (!obsEncodersReady) {
-        logWarn("Los encoders principales de OBS tardaron demasiado (>10s); solo se iniciaran canales independientes.");
+        logWarn("Los encoders principales de OBS tardaron demasiado (>10s); se comprobara cada canal.");
     }
 
     for (auto *t : targets_) {
         if (!t->config().syncWithObs || t->isRunning()) continue;
-        if (!obsEncodersReady && t->usesSharedObsEncoders()) continue;
-        t->start();
+        t->start(true);
     }
 }
 
@@ -358,20 +359,17 @@ void StreamManager::onObsStreamingStopping(bool obsAlreadyStopped)
     for (auto *t : targets_) {
         if (!t->isRunning())
             continue;
-        if (t->usesSharedObsEncoders() || (globalSyncWithObs_ && t->config().syncWithObs)) {
-            if (obsAlreadyStopped) {
-                if (t->usesSharedObsEncoders()) {
-                    t->stop(true);
-                }
-            } else if (t->state() != StreamState::Stopping) {
-                t->stop(false);
-            }
-        }
+        if (!t->startedByObs()) continue;
+        if (obsAlreadyStopped && t->usesSharedObsEncoders())
+            t->stop(true);
+        else if (t->state() != StreamState::Stopping)
+            t->stop(false);
     }
 }
 
 void StreamManager::onObsShutdown()
 {
+    emit shuttingDown();
     logInfo("Cierre de OBS detectado -> deteniendo todas las transmisiones activas...");
     stopAll(true);
 }
@@ -383,22 +381,36 @@ bool StreamManager::exportConfig(const QString &filePath, bool includeKeys) cons
 
 bool StreamManager::importConfig(const QString &filePath, QString &outError)
 {
+    if (hasAnyActiveStream()) {
+        outError = QStringLiteral("Espera a que todos los canales terminen de detenerse antes de restaurar.");
+        return false;
+    }
     SuiteGlobalConfig imported;
     if (!ConfigStore::importFromFile(filePath, imported, outError)) {
         return false;
     }
 
+    if (imported.targets.isEmpty() && !targets_.isEmpty()) {
+        outError = QStringLiteral("El respaldo está vacío. Se conservaron los canales actuales.");
+        return false;
+    }
+    if (!ConfigStore::save(imported)) {
+        outError = QStringLiteral("No se pudo guardar el respaldo. Se conservaron los canales actuales.");
+        return false;
+    }
+    emit replacingChannels();
     clearAllTargetsSafely();
 
+    autoCheckUpdates_ = imported.autoCheckUpdates;
+    skippedUpdateVersion_ = imported.skippedUpdateVersion;
     safeModeEnabled_ = imported.safeModeEnabled;
     globalSyncWithObs_ = imported.globalSyncWithObs;
     for (const auto &tCfg : imported.targets) {
-        auto *t = new StreamTarget(tCfg, this);
+        auto *t = new StreamTarget(tCfg, portrait_, this);
         connectTargetSignals(t);
         targets_.append(t);
     }
 
-    saveConfig();
     emit settingsChanged();
     emit targetsChanged();
     emit summaryChanged();

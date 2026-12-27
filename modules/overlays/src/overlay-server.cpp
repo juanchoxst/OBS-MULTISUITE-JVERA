@@ -39,6 +39,18 @@ bool atomicWriteJson(const QString &filePath, const QJsonObject &obj, bool keepB
     return jvera::core::atomicWriteJson(filePath, obj, keepBackup);
 }
 
+bool atomicRestoreRawBytes(const QString &filePath, const QByteArray &data)
+{
+    QSaveFile out(filePath);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    if (out.write(data) != data.size()) {
+        out.cancelWriting();
+        return false;
+    }
+    return out.commit();
+}
+
 bool readJsonObjectFromFile(const QString &filePath, QJsonObject &out)
 {
     return jvera::core::readJsonObjectFromFile(filePath, out);
@@ -295,34 +307,118 @@ void OverlayServer::checkForUpdates(bool manualRequest)
     });
 }
 
-void OverlayServer::setLanAccess(bool enabled)
+void OverlayServer::broadcastAuthRevokedToRemoteSse(const QString &reason)
+{
+    const QJsonObject payload{
+        {QStringLiteral("reason"), reason.isEmpty() ? QStringLiteral("Sesión revocada.") : reason},
+        {QStringLiteral("ts"), QDateTime::currentMSecsSinceEpoch()}
+    };
+    const QByteArray msg = "event: auth_revoked\ndata: " + QJsonDocument(payload).toJson(QJsonDocument::Compact) + "\n\n";
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (s && !isPeerLoopback(s)) {
+            if (s->state() == QAbstractSocket::ConnectedState) {
+                s->write(msg);
+                s->flush();
+            }
+            s->disconnectFromHost();
+        }
+    }
+}
+
+void OverlayServer::restartServer(bool deferRestart)
+{
+    if (!serverEnabled_) {
+        emit serverStatusChanged();
+        return;
+    }
+    if (deferRestart) {
+        QTimer::singleShot(120, this, [this]() {
+            if (!destroying_ && serverEnabled_) {
+                start();
+            }
+        });
+    } else {
+        start();
+    }
+}
+
+void OverlayServer::revokeAllRemoteSessions(const QString &reason, bool deferRestart)
+{
+    sessionStore_.revokeAll();
+    broadcastAuthRevokedToRemoteSse(reason);
+    restartServer(deferRestart);
+    emit serverStatusChanged();
+}
+
+void OverlayServer::setLanAccess(bool enabled, bool deferRestart)
 {
     if (allowLan_ == enabled && server_.isListening())
         return;
     allowLan_ = enabled;
     saveServerConfig();
+    sessionStore_.revokeAll();
+    broadcastAuthRevokedToRemoteSse(
+        enabled ? QStringLiteral("Servidor Wi-Fi reiniciado. Ingresa el PIN actual.")
+                : QStringLiteral("Servidor Wi-Fi desactivado desde el PC de OBS."));
     if (serverEnabled_) {
-        start();
+        restartServer(deferRestart);
     } else {
         emit serverStatusChanged();
     }
 }
 
-QString OverlayServer::regeneratePin()
+QString OverlayServer::regeneratePin(bool deferRestart)
 {
     accessPin_ = generateSixDigitPin();
-    sessionStore_.revokeAll();
     saveServerConfig();
-
-    const auto clientsCopy = sseClients_;
-    for (QTcpSocket *s : clientsCopy) {
-        if (s && !isPeerLoopback(s)) {
-            s->disconnectFromHost();
-        }
-    }
-
-    emit serverStatusChanged();
+    revokeAllRemoteSessions(QStringLiteral("El PIN Wi-Fi fue cambiado. Inicia sesión con el nuevo PIN."), deferRestart);
     return accessPin_;
+}
+
+bool OverlayServer::setCustomPin(const QString &pin, bool deferRestart)
+{
+    const QString clean = pin.trimmed();
+    static const QRegularExpression pinRx(QStringLiteral("^\\d{4,8}$"));
+    if (!pinRx.match(clean).hasMatch()) {
+        return false;
+    }
+    accessPin_ = clean;
+    saveServerConfig();
+    revokeAllRemoteSessions(QStringLiteral("El PIN Wi-Fi fue actualizado. Inicia sesión con el nuevo PIN."), deferRestart);
+    return true;
+}
+
+QJsonObject OverlayServer::buildServerInfoPayload(bool includeSecrets) const
+{
+    QJsonObject info;
+    info[QStringLiteral("version")] = QString::fromUtf8(JVERA_OVERLAYS_VERSION);
+    info[QStringLiteral("port")] = static_cast<int>(port() ? port() : preferredPort_);
+    info[QStringLiteral("serverRunning")] = isRunning();
+    info[QStringLiteral("allowLan")] = allowLan_;
+    info[QStringLiteral("isLocalHost")] = includeSecrets;
+    info[QStringLiteral("stageUrl")] = stageUrl();
+    info[QStringLiteral("deckLocalUrl")] = deckLocalUrl();
+    info[QStringLiteral("studioLocalUrl")] = studioLocalUrl();
+    info[QStringLiteral("studioLanUrl")] = studioLanUrl();
+    if (includeSecrets) {
+        info[QStringLiteral("pin")] = accessPin_;
+        info[QStringLiteral("studioLanAuthUrl")] = studioLanAuthenticatedUrl();
+        info[QStringLiteral("deckLanAuthUrl")] = deckLanAuthenticatedUrl();
+    }
+    int remoteClients = 0;
+    for (QTcpSocket *s : sseClients_) {
+        if (s && !isPeerLoopback(s)) remoteClients++;
+    }
+    info[QStringLiteral("clients")] = sseClients_.size();
+    info[QStringLiteral("remoteClients")] = remoteClients;
+    info[QStringLiteral("obsLayer")] = buildObsLayerStatusJson();
+    info[QStringLiteral("offline")] = true;
+    info[QStringLiteral("author")] = QStringLiteral("Juan Vera — Juda Services");
+    info[QStringLiteral("websiteUrl")] = QStringLiteral("https://judaservices.com");
+    info[QStringLiteral("githubUrl")] = QStringLiteral("https://github.com/") + QString::fromUtf8(JVERA_GITHUB_REPO);
+    info[QStringLiteral("updateInfo")] = updateInfo_;
+    return info;
 }
 
 QJsonObject OverlayServer::buildDefaultState() const
@@ -715,9 +811,9 @@ void OverlayServer::loadBiblesIndex()
     }
 }
 
-void OverlayServer::saveBiblesIndex() const
+bool OverlayServer::saveBiblesIndex() const
 {
-    atomicWriteJson(biblesIndexPath_, biblesIndex_, true);
+    return atomicWriteJson(biblesIndexPath_, biblesIndex_, true);
 }
 
 void OverlayServer::loadStateFromDisk()
@@ -1853,16 +1949,39 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         return;
     }
 
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/auth/logout")) {
+        if (isCrossSiteBrowserMutation(req)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solicitud cross-site bloqueada.")}}));
+            return;
+        }
+        const QString cookieTok = jvera::core::SessionTokenStore::extractCookieValue(
+            req.headers.value(QStringLiteral("cookie")), QStringLiteral("jvera_ov_sess"));
+        if (!cookieTok.isEmpty()) {
+            sessionStore_.revoke(cookieTok);
+        }
+        const QByteArray payload = QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("loggedOut"), true}}).toJson(QJsonDocument::Compact);
+        sendResponse(socket, 200, "OK", "application/json; charset=utf-8", payload, {
+            {"Set-Cookie", "jvera_ov_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"}
+        });
+        return;
+    }
+
     // Verificacion de PIN para pantalla de acceso en tablet Wi-Fi
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/auth-check")) {
         bool rateLimited = false;
         const bool ok = isRequestAuthorized(socket, req, &rateLimited);
-        sendJson(socket, ok ? 200 : (rateLimited ? 429 : 401),
-                 QJsonDocument(QJsonObject{
-                     {QStringLiteral("authorized"), ok},
-                     {QStringLiteral("rateLimited"), rateLimited},
-                     {QStringLiteral("local"), isPeerLoopback(socket)}
-                 }));
+        const QByteArray payload = QJsonDocument(QJsonObject{
+            {QStringLiteral("authorized"), ok},
+            {QStringLiteral("rateLimited"), rateLimited},
+            {QStringLiteral("local"), isPeerLoopback(socket)}
+        }).toJson(QJsonDocument::Compact);
+        QList<QPair<QByteArray, QByteArray>> hdrs;
+        if (!ok && !isPeerLoopback(socket)) {
+            hdrs.append(QPair<QByteArray, QByteArray>("Set-Cookie", "jvera_ov_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"));
+        }
+        sendResponse(socket, ok ? 200 : (rateLimited ? 429 : 401),
+                     ok ? "OK" : (rateLimited ? "Too Many Requests" : "Unauthorized"),
+                     "application/json; charset=utf-8", payload, hdrs);
         return;
     }
 
@@ -1870,10 +1989,17 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
     if (req.path == QStringLiteral("/events") || req.path.startsWith(QStringLiteral("/api/"))) {
         bool rateLimited = false;
         if (!isRequestAuthorized(socket, req, &rateLimited)) {
-            sendJson(socket, rateLimited ? 429 : 401, QJsonDocument(QJsonObject{
+            const QByteArray payload = QJsonDocument(QJsonObject{
                 {QStringLiteral("error"), rateLimited ? QStringLiteral("Demasiados intentos de PIN. Espera 60 segundos.") : QStringLiteral("PIN de acceso requerido para control por Wi-Fi.")},
                 {QStringLiteral("authRequired"), true}
-            }));
+            }).toJson(QJsonDocument::Compact);
+            QList<QPair<QByteArray, QByteArray>> hdrs;
+            if (!isPeerLoopback(socket)) {
+                hdrs.append(QPair<QByteArray, QByteArray>("Set-Cookie", "jvera_ov_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"));
+            }
+            sendResponse(socket, rateLimited ? 429 : 401,
+                         rateLimited ? "Too Many Requests" : "Unauthorized",
+                         "application/json; charset=utf-8", payload, hdrs);
             return;
         }
         const bool isMutatingEndpoint =
@@ -2056,13 +2182,56 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             const QString fileName = slug + QStringLiteral(".json");
             const QString filePath = biblesDir_ + QLatin1Char('/') + fileName;
 
+            int realBookCount = 0;
+            int realChapterCount = 0;
             int verseCount = 0;
             for (const auto &bv : books) {
                 const QJsonArray chs = bv.toObject().value(QStringLiteral("c")).toArray();
+                bool bookHasReal = false;
                 for (const auto &cv : chs) {
-                    verseCount += cv.toArray().size();
+                    const QJsonArray vs = cv.toArray();
+                    bool chapHasReal = false;
+                    for (const auto &vv : vs) {
+                        if (!vv.toString().trimmed().isEmpty()) {
+                            verseCount++;
+                            chapHasReal = true;
+                            bookHasReal = true;
+                        }
+                    }
+                    if (chapHasReal) realChapterCount++;
+                }
+                if (bookHasReal) realBookCount++;
+            }
+            if (verseCount <= 0 || realBookCount <= 0) {
+                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("La Biblia no contiene versiculos validos.")}}));
+                return;
+            }
+
+            QJsonArray idxItems = biblesIndex_.value(QStringLiteral("items")).toArray();
+            const bool allowOverwrite = obj.value(QStringLiteral("allowOverwrite")).toBool(false);
+            bool alreadyExists = QFile::exists(filePath);
+            for (int i = 0; i < idxItems.size(); ++i) {
+                if (idxItems[i].toObject().value(QStringLiteral("id")).toString() == slug) {
+                    alreadyExists = true;
+                    break;
                 }
             }
+            if (alreadyExists && !allowOverwrite) {
+                sendJson(socket, 409, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Ya existe una Biblia con esa sigla. Confirma el reemplazo explícitamente o cambia la abreviatura.")}}));
+                return;
+            }
+
+            // Respaldar contenido e indice previo para poder revertir si falla la escritura del indice
+            QByteArray prevFileBytes;
+            bool hadPrevFile = false;
+            if (QFile::exists(filePath)) {
+                QFile prevF(filePath);
+                if (prevF.open(QIODevice::ReadOnly)) {
+                    prevFileBytes = prevF.readAll();
+                    hadPrevFile = true;
+                }
+            }
+            const QJsonObject prevIndex = biblesIndex_;
 
             QJsonObject bibleDoc;
             bibleDoc[QStringLiteral("version")] = version.isEmpty() ? slug.toUpper() : version;
@@ -2072,11 +2241,10 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             bibleDoc[QStringLiteral("books")] = books;
 
             if (!atomicWriteJson(filePath, bibleDoc, false)) {
-                sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo guardar la Biblia en disco.")}}));
+                sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo guardar la Biblia en disco. Las Biblias existentes permanecen intactas.")}}));
                 return;
             }
 
-            QJsonArray idxItems = biblesIndex_.value(QStringLiteral("items")).toArray();
             QJsonObject meta;
             meta[QStringLiteral("id")] = slug;
             meta[QStringLiteral("version")] = bibleDoc[QStringLiteral("version")];
@@ -2084,7 +2252,8 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             meta[QStringLiteral("language")] = language;
             meta[QStringLiteral("license")] = license;
             meta[QStringLiteral("fileName")] = fileName;
-            meta[QStringLiteral("bookCount")] = books.size();
+            meta[QStringLiteral("bookCount")] = realBookCount;
+            meta[QStringLiteral("chapterCount")] = realChapterCount;
             meta[QStringLiteral("verseCount")] = verseCount;
             meta[QStringLiteral("installedAtMs")] = QDateTime::currentMSecsSinceEpoch();
 
@@ -2103,7 +2272,16 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             if (obj.value(QStringLiteral("setDefault")).toBool(false)) {
                 biblesIndex_[QStringLiteral("defaultBibleId")] = slug;
             }
-            saveBiblesIndex();
+            if (!saveBiblesIndex()) {
+                biblesIndex_ = prevIndex;
+                if (hadPrevFile) {
+                    atomicRestoreRawBytes(filePath, prevFileBytes);
+                } else {
+                    QFile::remove(filePath);
+                }
+                sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo actualizar el índice de Biblias en disco. Se restauró el estado anterior sin cambios.")}}));
+                return;
+            }
             broadcastStateSse();
 
             QJsonObject resp;
@@ -2119,6 +2297,11 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
     if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/bibles/meta")) {
         const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
         const QString id = sanitizeSlug(obj.value(QStringLiteral("id")).toString());
+        const QJsonObject prevIndex = biblesIndex_;
+        QString modifiedFilePath;
+        QByteArray prevDocBytes;
+        bool hadModifiedDoc = false;
+
         if (obj.value(QStringLiteral("setDefault")).toBool(false) && !id.isEmpty()) {
             biblesIndex_[QStringLiteral("defaultBibleId")] = id;
         }
@@ -2132,20 +2315,38 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
                     if (!newVersion.isEmpty()) m[QStringLiteral("version")] = newVersion;
                     if (!newTitle.isEmpty()) m[QStringLiteral("title")] = newTitle;
                     idxItems[i] = m;
-                    // Actualizar tambien metadata dentro del JSON guardado
-                    const QString fpath = biblesDir_ + QLatin1Char('/') + m.value(QStringLiteral("fileName")).toString();
+                    // Actualizar tambien metadata dentro del JSON guardado con respaldo previo
+                    const QString fpath = biblesDir_ + QLatin1Char('/') + sanitizeFilename(m.value(QStringLiteral("fileName")).toString());
+                    QFile prevDocF(fpath);
+                    if (prevDocF.open(QIODevice::ReadOnly)) {
+                        prevDocBytes = prevDocF.readAll();
+                        prevDocF.close();
+                    }
                     QJsonObject bdoc;
                     if (readJsonObjectFromFile(fpath, bdoc)) {
                         bdoc[QStringLiteral("version")] = m[QStringLiteral("version")];
                         bdoc[QStringLiteral("title")] = m[QStringLiteral("title")];
-                        atomicWriteJson(fpath, bdoc, false);
+                        if (!atomicWriteJson(fpath, bdoc, false)) {
+                            biblesIndex_ = prevIndex;
+                            sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo actualizar el archivo de la Biblia en disco. Se conservó el estado anterior.")}}));
+                            return;
+                        }
+                        modifiedFilePath = fpath;
+                        hadModifiedDoc = !prevDocBytes.isEmpty();
                     }
                     break;
                 }
             }
             biblesIndex_[QStringLiteral("items")] = idxItems;
         }
-        saveBiblesIndex();
+        if (!saveBiblesIndex()) {
+            biblesIndex_ = prevIndex;
+            if (hadModifiedDoc && !modifiedFilePath.isEmpty()) {
+                atomicRestoreRawBytes(modifiedFilePath, prevDocBytes);
+            }
+            sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo guardar el índice de Biblias en disco. Se restauró el estado anterior.")}}));
+            return;
+        }
         broadcastStateSse();
         sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("biblesInfo"), buildBiblesPayload()}}));
         return;
@@ -2157,13 +2358,15 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("La Biblia base RV1909 no puede eliminarse.")}}));
             return;
         }
+        const QJsonObject prevIndex = biblesIndex_;
         QJsonArray idxItems = biblesIndex_.value(QStringLiteral("items")).toArray();
         QJsonArray nextItems;
+        QString fileToDelete;
         for (const auto &v : idxItems) {
             const QJsonObject m = v.toObject();
             if (m.value(QStringLiteral("id")).toString() == id) {
                 const QString fn = sanitizeFilename(m.value(QStringLiteral("fileName")).toString());
-                if (!fn.isEmpty()) QFile::remove(biblesDir_ + QLatin1Char('/') + fn);
+                if (!fn.isEmpty()) fileToDelete = biblesDir_ + QLatin1Char('/') + fn;
             } else {
                 nextItems.append(m);
             }
@@ -2172,7 +2375,14 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         if (biblesIndex_.value(QStringLiteral("defaultBibleId")).toString() == id) {
             biblesIndex_[QStringLiteral("defaultBibleId")] = QStringLiteral("rvr1909");
         }
-        saveBiblesIndex();
+        if (!saveBiblesIndex()) {
+            biblesIndex_ = prevIndex;
+            sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo actualizar el índice de Biblias al desinstalar. Se conservó el estado anterior.")}}));
+            return;
+        }
+        if (!fileToDelete.isEmpty()) {
+            QFile::remove(fileToDelete);
+        }
         broadcastStateSse();
         sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("biblesInfo"), buildBiblesPayload()}}));
         return;
@@ -2346,28 +2556,75 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
         return;
     }
 
-    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/info")) {
-        QJsonObject info;
-        info[QStringLiteral("version")] = QString::fromUtf8(JVERA_OVERLAYS_VERSION);
-        info[QStringLiteral("port")] = static_cast<int>(port());
-        info[QStringLiteral("allowLan")] = allowLan_;
-        info[QStringLiteral("stageUrl")] = stageUrl();
-        info[QStringLiteral("deckLocalUrl")] = deckLocalUrl();
-        info[QStringLiteral("studioLocalUrl")] = studioLocalUrl();
-        info[QStringLiteral("studioLanUrl")] = studioLanUrl();
-        if (isPeerLoopback(socket)) {
-            info[QStringLiteral("pin")] = accessPin_;
-            info[QStringLiteral("studioLanAuthUrl")] = studioLanAuthenticatedUrl();
-            info[QStringLiteral("deckLanAuthUrl")] = deckLanAuthenticatedUrl();
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo se puede activar o desactivar Wi-Fi desde el PC de OBS.")}}));
+            return;
         }
-        info[QStringLiteral("clients")] = sseClients_.size();
-        info[QStringLiteral("obsLayer")] = buildObsLayerStatusJson();
-        info[QStringLiteral("offline")] = true;
-        info[QStringLiteral("author")] = QStringLiteral("Juan Vera — Juda Services");
-        info[QStringLiteral("websiteUrl")] = QStringLiteral("https://judaservices.com");
-        info[QStringLiteral("githubUrl")] = QStringLiteral("https://github.com/") + QString::fromUtf8(JVERA_GITHUB_REPO);
-        info[QStringLiteral("updateInfo")] = updateInfo_;
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const bool enabled = obj.value(QStringLiteral("enabled")).toBool(false);
+        setLanAccess(enabled, /*deferRestart=*/true);
+        QJsonObject info = buildServerInfoPayload(true);
+        info[QStringLiteral("restarting")] = true;
         sendJson(socket, 200, QJsonDocument(info));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/renew-pin")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo se puede renovar el PIN desde el PC de OBS.")}}));
+            return;
+        }
+        regeneratePin(/*deferRestart=*/true);
+        QJsonObject info = buildServerInfoPayload(true);
+        info[QStringLiteral("restarting")] = true;
+        sendJson(socket, 200, QJsonDocument(info));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/pin")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo se puede cambiar el PIN desde el PC de OBS.")}}));
+            return;
+        }
+        const QJsonObject obj = QJsonDocument::fromJson(req.body).object();
+        const QString newPin = obj.value(QStringLiteral("pin")).toString().trimmed();
+        if (!setCustomPin(newPin, /*deferRestart=*/true)) {
+            sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("El PIN debe tener entre 4 y 8 dígitos numéricos.")}}));
+            return;
+        }
+        QJsonObject info = buildServerInfoPayload(true);
+        info[QStringLiteral("restarting")] = true;
+        sendJson(socket, 200, QJsonDocument(info));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/logout-all")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo se pueden cerrar sesiones remotas desde el PC de OBS.")}}));
+            return;
+        }
+        revokeAllRemoteSessions(QStringLiteral("Sesiones remotas cerradas desde el PC de OBS."), /*deferRestart=*/true);
+        QJsonObject info = buildServerInfoPayload(true);
+        info[QStringLiteral("restarting")] = true;
+        sendJson(socket, 200, QJsonDocument(info));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/restart")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo se puede reiniciar el servidor desde el PC de OBS.")}}));
+            return;
+        }
+        revokeAllRemoteSessions(QStringLiteral("El servidor Wi-Fi se reinició desde el PC de OBS."), /*deferRestart=*/true);
+        QJsonObject info = buildServerInfoPayload(true);
+        info[QStringLiteral("restarting")] = true;
+        sendJson(socket, 200, QJsonDocument(info));
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/info")) {
+        sendJson(socket, 200, QJsonDocument(buildServerInfoPayload(isPeerLoopback(socket))));
         return;
     }
 

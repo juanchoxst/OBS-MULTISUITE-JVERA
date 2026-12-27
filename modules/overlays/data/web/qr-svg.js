@@ -329,15 +329,24 @@
 
   const svgCache = new Map();
 
-  function generateSvg(rawText) {
+  function sanitizeQrHex(val, fallback) {
+    const s = String(val || "").trim();
+    return /^#[0-9a-fA-F]{3,6}$/.test(s) ? s : fallback;
+  }
+
+  function generateSvg(rawText, opts) {
     const key = String(rawText || "").trim();
     if (!key) return "";
-    if (svgCache.has(key)) return svgCache.get(key);
+    const o = (opts && typeof opts === "object") ? opts : {};
+    const fg = sanitizeQrHex(o.fg, "#0f172a");
+    const bg = sanitizeQrHex(o.bg, "#ffffff");
+    const quiet = Math.max(2, Math.min(8, Number.isFinite(Number(o.quiet)) ? Math.round(Number(o.quiet)) : 4));
+    const cacheKey = `${key}|${fg}|${bg}|${quiet}`;
+    if (svgCache.has(cacheKey)) return svgCache.get(cacheKey);
 
     const res = encodeMatrix(key);
     if (!res) return "";
     const { size, matrix } = res;
-    const quiet = 2;
     const dim = size + quiet * 2;
     let pathD = "";
     for (let r = 0; r < size; r++) {
@@ -347,9 +356,9 @@
         }
       }
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img" aria-label="Código QR"><rect width="${dim}" height="${dim}" fill="#ffffff"/><path d="${pathD}" fill="#0f172a"/></svg>`;
-    if (svgCache.size > 120) svgCache.clear();
-    svgCache.set(key, svg);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img" aria-label="Código QR"><rect width="${dim}" height="${dim}" fill="${bg}"/><path d="${pathD}" fill="${fg}"/></svg>`;
+    if (svgCache.size > 160) svgCache.clear();
+    svgCache.set(cacheKey, svg);
     return svg;
   }
 

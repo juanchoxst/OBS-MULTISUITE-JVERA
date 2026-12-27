@@ -1,5 +1,5 @@
 ﻿; ============================================================================
-; JVERA OBS MultiSuite v1.0.0 — Instalador y Desinstalador Selectivo Pro
+; JVERA OBS MultiSuite v1.0.1 — Instalador y Desinstalador Selectivo Pro
 ; Desarrollado por Juan Vera — Juda Services (https://judaservices.com)
 ; ============================================================================
 ; 1. 3 Utilidades 100% independientes seleccionables al instalar Y al desinstalar:
@@ -15,7 +15,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 
 #ifndef StageDir
@@ -69,11 +69,12 @@ Name: "full"; Description: "Instalación completa (las 3 utilidades independient
 Name: "custom"; Description: "Instalación personalizada (elige qué utilidades instalar o actualizar)"; Flags: iscustom
 
 [Components]
-Name: "multirtmp"; Description: "JVERA Multi-RTMP — Multi-transmisión visual (9+ plataformas, Vertical 9:16, pistas 1–6 y atajos OBS)"; Types: full custom; Flags: checkablealone
+Name: "multirtmp"; Description: "JVERA Multi-RTMP — Multi-transmisión visual (9+ plataformas, encuadre vertical compartido y monitor Wi-Fi)"; Types: full custom; Flags: checkablealone
 Name: "overlays"; Description: "JVERA Overlays & Biblia Studio — 180 plantillas, Biblia Offline, QR SVG, Mensajes y Control Deck Wi-Fi (:4480)"; Types: full custom; Flags: checkablealone
 Name: "lyrics"; Description: "JVERA Letras & Proyección — Cancionero offline, Setlist y Triple Salida (OBS / Proyector / Cantantes :4490)"; Types: full custom; Flags: checkablealone
 
 [Tasks]
+Name: "firewall_multirtmp"; Description: "Permitir Monitor Wi-Fi de Multi-RTMP en la red privada local (TCP 4500)"; GroupDescription: "Red local Wi-Fi (opcional)"; Components: multirtmp; Flags: unchecked
 Name: "firewall_overlays"; Description: "Permitir control Wi-Fi de Overlays & Deck desde Tablet (regla Firewall TCP 4480 en red privada)"; GroupDescription: "Red local Wi-Fi (opcional — por defecto solo local 127.0.0.1):"; Components: overlays; Flags: unchecked
 Name: "firewall_lyrics"; Description: "Permitir control Wi-Fi de Letras & Monitor Cantantes desde Tablet (regla Firewall TCP 4490 en red privada)"; GroupDescription: "Red local Wi-Fi (opcional — por defecto solo local 127.0.0.1):"; Components: lyrics; Flags: unchecked
 
@@ -113,6 +114,8 @@ Name: "{group}\Guía y Documentación (README)"; Filename: "{app}\README.md"
 Name: "{group}\Web del Desarrollador — Juan Vera (JudaServices.com)"; Filename: "https://judaservices.com"; IconFilename: "{app}\jvera-suite.ico"; Comment: "Desarrollo de software, plugins OBS, IA y producción audiovisual"
 
 [Run]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JVERA Multi-RTMP Monitor (TCP 4500)"""; Flags: runhidden; Tasks: firewall_multirtmp
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JVERA Multi-RTMP Monitor (TCP 4500)"" dir=in action=allow protocol=TCP localport=4500 profile=private remoteip=LocalSubnet"; Flags: runhidden; Tasks: firewall_multirtmp
 ; Eliminar cualquier regla previa antes de agregarla para evitar duplicados en cada actualización
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JVERA Overlays Studio (TCP 4480)"""; Flags: runhidden; Tasks: firewall_overlays
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""JVERA Overlays Studio (TCP 4480)"" dir=in action=allow protocol=TCP localport=4480 profile=private"; Flags: runhidden; Tasks: firewall_overlays
@@ -122,6 +125,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""J
 Filename: "https://judaservices.com"; Description: "Abrir judaservices.com (guía de inicio rápido, soporte y novedades)"; Flags: postinstall nowait shellexec skipifsilent runasoriginaluser
 
 [UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JVERA Multi-RTMP Monitor (TCP 4500)"""; Flags: runhidden; RunOnceId: "RemoveMultiRtmpMonitorRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JVERA Overlays Studio (TCP 4480)"""; Flags: runhidden; RunOnceId: "RemoveJveraOverlaysFirewallRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""JVERA Letras Proyeccion (TCP 4490)"""; Flags: runhidden; RunOnceId: "RemoveJveraLyricsFirewallRule"
 
@@ -409,6 +413,7 @@ begin
     begin
       if DelTree(PlugRoot + 'iglesia-multi-rtmp', True, True, True) then
       begin
+        RemoveFirewallRuleByName('JVERA Multi-RTMP Monitor (TCP 4500)');
         if gRemoveUserConfig then DelTree(CfgRoot + 'iglesia-multi-rtmp', True, True, True);
       end else gRmRtmp := False;
     end;

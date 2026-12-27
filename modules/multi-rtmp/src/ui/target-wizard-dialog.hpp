@@ -78,6 +78,7 @@ private:
     QButtonGroup *qualityGroup_ = nullptr;
     QPushButton *qualityCard_[3] = {nullptr, nullptr, nullptr};
     QFrame *customQualityBox_ = nullptr;
+    QComboBox *orientation_ = nullptr;
     QComboBox *resolutionCombo_ = nullptr;
     QSlider *bitrateSlider_ = nullptr;
     QLabel *bitrateValueLabel_ = nullptr;

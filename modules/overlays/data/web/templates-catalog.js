@@ -524,7 +524,21 @@
         return { label: "EN VIVO", sublabel: "CULTO DOMINICAL", showClock: true, clockFormat: "24h", showSeconds: false, showPulse: true, autoShowWithObsStream: false, logoUrl: "" };
       case "giving":
       default:
-        return { kicker: "DIEZMOS Y OFRENDAS", title: "Siembra con alegría", details: "Bizum: 00000 • ES00 0000 0000 0000\nEscanea el QR con tu celular", handle: "@tuiglesia • www.tuiglesia.org", qrText: "", qrImageUrl: "" };
+        return {
+          kicker: "DIEZMOS Y OFRENDAS",
+          title: "Siembra con alegría",
+          details: "Bizum: 00000 • ES00 0000 0000 0000\nEscanea el QR con tu celular",
+          handle: "@tuiglesia • www.tuiglesia.org",
+          qrText: "",
+          qrImageUrl: "",
+          qrSize: 220,
+          qrPadding: 12,
+          qrRadius: 14,
+          qrFgColor: "#0F172A",
+          qrBgColor: "#FFFFFF",
+          qrLayout: "auto",
+          qrCaption: "ESCANEA PARA OFRENDAR"
+        };
     }
   }
 
@@ -536,8 +550,20 @@
       case "countdown":   return { x: 25.0,  y: 31.0, scale: 100, opacity: 100, maxWidth: 960,  rotation: 0 };
       case "ticker":      return { x: 5.0,   y: 88.0, scale: 100, opacity: 100, maxWidth: 1728, rotation: 0 };
       case "bug":         return { x: 5.0,   y: 5.0,  scale: 100, opacity: 100, maxWidth: 480,  rotation: 0 };
-      case "giving":      return { x: 60.0,  y: 66.0, scale: 100, opacity: 100, maxWidth: 670,  rotation: 0 };
+      case "giving":      return { x: 56.0,  y: 59.0, scale: 100, opacity: 100, maxWidth: 740,  rotation: 0 };
       default:            return { x: 5.5,   y: 75.0, scale: 100, opacity: 100, maxWidth: 820,  rotation: 0 };
+    }
+  }
+
+  function defaultLabelForService(service) {
+    switch (service) {
+      case "lower_third": return "Pastor Principal";
+      case "scripture":   return "Salmos 23:1";
+      case "countdown":   return "Inicio Culto";
+      case "ticker":      return "Anuncios";
+      case "bug":         return "Culto Dominical";
+      case "giving":      return "Diezmos y Ofrendas";
+      default:            return "";
     }
   }
 
@@ -546,10 +572,12 @@
     const t = templateId ? getTemplateById(templateId, service) : list[0];
     const svc = SERVICES.find(s => s.id === service) || SERVICES[0];
     const baseTransform = Object.assign({}, defaultTransformForService(service), t.pos || {});
+    const initLabel = defaultLabelForService(service);
     return {
       id: "ov-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
       service,
-      name: svc.name + " — " + t.name,
+      name: initLabel ? (svc.name + " — " + initLabel) : svc.name,
+      customLabel: initLabel,
       templateId: t.id,
       visible: false,
       locked: false,

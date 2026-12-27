@@ -355,6 +355,12 @@ public:
         return true;
     }
 
+    void revoke(const QString &token)
+    {
+        QMutexLocker locker(&mtx_);
+        tokens_.remove(token);
+    }
+
     void revokeAll()
     {
         QMutexLocker locker(&mtx_);

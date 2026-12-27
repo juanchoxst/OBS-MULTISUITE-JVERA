@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/jveraRemote">
+    <file alias="index.html">web/index.html</file>
+    <file alias="remote.css">web/remote.css</file>
+    <file alias="remote.js">web/remote.js</file>
+    <file alias="qr.js">../../overlays/data/web/qr-svg.js</file>
+  </qresource>
+</RCC>

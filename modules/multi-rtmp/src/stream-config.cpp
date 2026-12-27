@@ -152,6 +152,41 @@ bool writeConfigFile(const SuiteGlobalConfig &config,
     return true;
 }
 
+bool parseConfig(const QJsonObject &root, SuiteGlobalConfig &outConfig, QString &outError)
+{
+    if (!root.value("targets").isArray() ||
+        (root.contains("module") && root.value("module").toString() != QStringLiteral("iglesia-multi-rtmp"))) {
+        outError = QStringLiteral("Selecciona un respaldo de canales Multi-RTMP. Este archivo no corresponde al módulo.");
+        return false;
+    }
+    SuiteGlobalConfig loaded;
+    loaded.safeModeEnabled = root.value(QStringLiteral("safeModeEnabled")).toBool(true);
+    loaded.globalSyncWithObs = root.value(QStringLiteral("globalSyncWithObs")).toBool(true);
+    loaded.autoCheckUpdates = root.value(QStringLiteral("autoCheckUpdates")).toBool(true);
+    loaded.skippedUpdateVersion = root.value(QStringLiteral("skippedUpdateVersion")).toString();
+
+    QSet<QString> seenIds;
+    const QJsonArray arr = root.value(QStringLiteral("targets")).toArray();
+    for (const auto &val : arr) {
+        const QJsonObject entry = val.toObject();
+        if (entry.value("platformId").toString().trimmed().isEmpty() &&
+            entry.value("serverUrl").toString().trimmed().isEmpty()) {
+            outError = QStringLiteral("El canal %1 no contiene una plataforma ni un servidor. No se aplicó el respaldo.")
+                           .arg(loaded.targets.size() + 1);
+            return false;
+        }
+        StreamTargetConfig t = targetFromJson(entry);
+        if (seenIds.contains(t.id))
+            t.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        seenIds.insert(t.id);
+        loaded.targets.append(t);
+    }
+
+    outError.clear();
+    outConfig = loaded;
+    return true;
+}
+
 } // namespace
 
 StreamTargetConfig StreamTargetConfig::createDefault(const QString &platformId)
@@ -164,7 +199,7 @@ StreamTargetConfig StreamTargetConfig::createDefault(const QString &platformId)
     cfg.serverUrl = preset.defaultServerUrl;
     cfg.videoBitrateKbps = preset.recommendedBitrateKbps;
     cfg.qualityMode = QualityMode::SameAsObs;
-    cfg.syncWithObs = true;
+    cfg.syncWithObs = false;
     cfg.autoReconnect = true;
     return cfg;
 }
@@ -173,7 +208,7 @@ QString StreamTargetConfig::humanQualitySummary() const
 {
     switch (qualityMode) {
     case QualityMode::SameAsObs:
-        return QStringLiteral("Misma señal de OBS (0% CPU extra)");
+        return QStringLiteral("Automático · Resolución OBS");
     case QualityMode::IndependentBalanced:
         return QStringLiteral("Independiente • 720p • 3.0 Mbps");
     case QualityMode::IndependentHigh:
@@ -201,7 +236,7 @@ double StreamTargetConfig::estimatedUploadMbps() const
 {
     switch (qualityMode) {
     case QualityMode::SameAsObs:
-        return 5.0;
+        return (videoBitrateKbps + 128) / 1000.0;
     case QualityMode::IndependentBalanced:
         return 3.2;
     case QualityMode::IndependentHigh:
@@ -225,21 +260,24 @@ QString ConfigStore::defaultConfigFilePath()
 
 SuiteGlobalConfig ConfigStore::load()
 {
+    return loadFromPath(defaultConfigFilePath());
+}
+
+SuiteGlobalConfig ConfigStore::loadFromPath(const QString &path)
+{
     SuiteGlobalConfig config;
-    const QString path = defaultConfigFilePath();
     QJsonObject rawObj;
-    bool recovered = false;
-    if (jvera::core::readJsonWithBackupFallback(path, rawObj, &recovered)) {
-        if (recovered) {
-            logWarn("Archivo principal danado; configuracion recuperada automaticamente desde .bak.");
-        }
-        QString err;
-        if (importFromFile(path, config, err)) {
-            if (jvera::core::createPreUpgradeSnapshot(path, QString::fromUtf8(IGLESIA_PLUGIN_VERSION), rawObj)) {
-                save(config);
-            }
-            return config;
-        }
+    QString err;
+    const auto status = jvera::core::readJsonObjectWithStatus(path, rawObj);
+    if (status == jvera::core::JsonReadStatus::Ok && parseConfig(rawObj, config, err)) {
+        if (jvera::core::createPreUpgradeSnapshot(path, QString::fromUtf8(IGLESIA_PLUGIN_VERSION), rawObj))
+            writeConfigFile(config, path, true, true, true);
+    } else if (jvera::core::readJsonObjectFromFile(path + QStringLiteral(".bak"), rawObj) &&
+               parseConfig(rawObj, config, err)) {
+        logWarn("Configuracion Multi-RTMP recuperada desde .bak.");
+        // Preserve the known-good backup and never overwrite a temporarily locked file.
+        if (status != jvera::core::JsonReadStatus::OpenError)
+            jvera::core::atomicWriteJson(path, rawObj, false);
     }
     return config;
 }
@@ -272,27 +310,7 @@ bool ConfigStore::importFromFile(const QString &filePath,
         return false;
     }
 
-    SuiteGlobalConfig loaded;
-    loaded.safeModeEnabled = root.value(QStringLiteral("safeModeEnabled")).toBool(true);
-    loaded.globalSyncWithObs = root.value(QStringLiteral("globalSyncWithObs")).toBool(true);
-    loaded.autoCheckUpdates = root.value(QStringLiteral("autoCheckUpdates")).toBool(true);
-    loaded.skippedUpdateVersion = root.value(QStringLiteral("skippedUpdateVersion")).toString();
-
-    QSet<QString> seenIds;
-    const QJsonArray arr = root.value(QStringLiteral("targets")).toArray();
-    for (const auto &val : arr) {
-        if (val.isObject()) {
-            StreamTargetConfig t = targetFromJson(val.toObject());
-            if (seenIds.contains(t.id)) {
-                t.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            }
-            seenIds.insert(t.id);
-            loaded.targets.append(t);
-        }
-    }
-
-    outConfig = loaded;
-    return true;
+    return parseConfig(root, outConfig, outError);
 }
 
 } // namespace iglesia

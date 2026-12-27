@@ -4,6 +4,7 @@
 #include "ui/sparkline-widget.hpp"
 
 #include <QFrame>
+#include <QAction>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
@@ -44,7 +45,6 @@ private:
     int cachedStateKey_ = -1;
     int cachedHealthKey_ = -1;
     int cachedRunBtnKey_ = -1;
-    int cachedQuickBtnKey_ = -1;
 
     QLabel *iconLabel_ = nullptr;
     QLabel *nameLabel_ = nullptr;
@@ -65,11 +65,11 @@ private:
 
     QPushButton *toggleStreamBtn_ = nullptr;
     QPushButton *quickKeyBtn_ = nullptr;
-    QPushButton *moveUpBtn_ = nullptr;
-    QPushButton *moveDownBtn_ = nullptr;
+    QAction *moveUpBtn_ = nullptr;
+    QAction *moveDownBtn_ = nullptr;
     QPushButton *editBtn_ = nullptr;
-    QPushButton *duplicateBtn_ = nullptr;
-    QPushButton *deleteBtn_ = nullptr;
+    QAction *duplicateBtn_ = nullptr;
+    QAction *deleteBtn_ = nullptr;
 };
 
 } // namespace iglesia::ui

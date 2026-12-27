@@ -51,7 +51,7 @@ inline QList<PlatformPreset> getPlatformPresets()
                 "3. En 'Configuración de la emisión', copia la 'Clave de emisión' y pégala aquí.\n"
                 "   (Tip: Puedes crear una clave reutilizable para todos los domingos)."
             ),
-            QStringLiteral("Ideal como canal principal de la iglesia. Acepta 1080p60 sin límite de duración y guarda la prédica automáticamente. Recomendado: 'Igual que OBS'.")
+            QStringLiteral("Ideal como canal principal de la iglesia. Acepta 1080p60 sin límite de duración y guarda la prédica automáticamente. Recomendado: Automático.")
         },
         {
             QStringLiteral("facebook"),
@@ -216,10 +216,10 @@ inline QList<PlatformPreset> getPlatformPresets()
         },
         {
             QStringLiteral("church_web"),
-            QStringLiteral("Web Iglesia / RTMP Propio"),
+            QStringLiteral("RTMP personalizado"),
             QStringLiteral("RTMP"),
             QStringLiteral("Personalizado"),
-            QStringLiteral("BoxCast, Resi, Mux, Owncast, Nginx-RTMP o radio TV"),
+            QStringLiteral("Servidor y clave manuales"),
             QStringLiteral("rtmp://"),
             QStringLiteral("RTMP / RTMPS"),
             QStringLiteral("Según tu servidor (720p / 1080p)"),

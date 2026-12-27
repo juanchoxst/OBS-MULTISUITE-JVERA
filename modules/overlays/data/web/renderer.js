@@ -220,9 +220,9 @@
     let rest = text;
     while (rest.length > limit) {
       let cut = -1;
-      // Preferir cortes naturales: punto, punto y coma, dos puntos, coma, espacio
+      // Preferir cortes naturales: salto de linea, punto, punto y coma, dos puntos, coma, espacio
       const windowStr = rest.slice(0, limit + 1);
-      for (const sep of [". ", "; ", ": ", "! ", "? ", ", "]) {
+      for (const sep of ["\n", ". ", "; ", ": ", "! ", "? ", ", "]) {
         const idx = windowStr.lastIndexOf(sep);
         if (idx >= Math.floor(limit * 0.45)) {
           cut = idx + sep.length;
@@ -294,7 +294,7 @@
       ? computeAutoFitVerseScale(resolveVerseDisplay(item.content).text)
       : 1.0;
 
-    return [
+    const vars = [
       `--jv-primary:${sanitizeCssColor(st.primary, "#2563EB")}`,
       `--jv-accent:${sanitizeCssColor(st.accent, "#F59E0B")}`,
       `--jv-bg-rgba:${hexToRgba(st.bg || "#0F172A", st.bgOpacity ?? 92)}`,
@@ -317,7 +317,21 @@
       `--jv-maxw:${maxw}`,
       `--jv-autofit:${autoFit.toFixed(2)}`,
       `--jv-dur:${Math.max(150, Math.min(2000, Number(anim.durationMs ?? 520)))}ms`
-    ].join(";").replace(/"/g, "'");
+    ];
+    if (item.service === "giving") {
+      const gc = item.content || {};
+      const qrSize = Math.max(110, Math.min(420, Number(gc.qrSize ?? 220)));
+      const qrPad = Math.max(6, Math.min(28, Number(gc.qrPadding ?? 12)));
+      const qrRad = Math.max(0, Math.min(28, Number(gc.qrRadius ?? 14)));
+      const qrBg = sanitizeCssColor(gc.qrBgColor, "#FFFFFF");
+      vars.push(
+        `--jv-qr-size:${qrSize}px`,
+        `--jv-qr-pad:${qrPad}px`,
+        `--jv-qr-radius:${qrRad}px`,
+        `--jv-qr-bg:${qrBg}`
+      );
+    }
+    return vars.join(";").replace(/"/g, "'");
   }
 
   // Llave determinista para diffing real: si no cambia, NO reconstruimos el DOM
@@ -785,17 +799,61 @@
     }
 
     // ========================================================================
-    // 6. GIVING / OFRENDAS / QR / REDES (9 geometrias reales)
+    // 6. GIVING / OFRENDAS / QR / REDES (9 geometrias + control broadcast de QR)
     // ========================================================================
     const safeQr = sanitizeAssetUrl(c.qrImageUrl);
+    const qrLayout = ["auto", "left", "right", "top", "qr-only", "hide"].includes(c.qrLayout) ? c.qrLayout : "auto";
     const offlineQrSvg = (!safeQr && c.qrText && global.JVERA_QR)
-      ? global.JVERA_QR.generateSvg(c.qrText)
+      ? global.JVERA_QR.generateSvg(c.qrText, {
+          fg: c.qrFgColor || "#0F172A",
+          bg: c.qrBgColor || "#FFFFFF",
+          quiet: 4
+        })
       : "";
-    const qrHtml = `<div class="jv-gv-qrbox jv-layer-anchor">${
-      safeQr
-        ? `<img src="${escHtml(safeQr)}" alt="QR">`
-        : (offlineQrSvg || `<div class="jv-gv-qrplaceholder">PEGA URL O<br>SUBE TU QR</div>`)
-    }</div>`;
+    const qrCapText = String(c.qrCaption || "").trim();
+    const qrHtml = qrLayout === "hide" ? "" : `<div class="jv-gv-qrwrap jv-layer-anchor">
+      <div class="jv-gv-qrbox">${
+        safeQr
+          ? `<img src="${escHtml(safeQr)}" alt="QR">`
+          : (offlineQrSvg || `<div class="jv-gv-qrplaceholder">PEGA URL O<br>SUBE TU QR</div>`)
+      }</div>
+      ${qrCapText ? `<div class="jv-gv-qrcap">${escHtml(qrCapText)}</div>` : ""}
+    </div>`;
+
+    if (qrLayout === "qr-only") {
+      return `<div class="${cls}" style="${styleAttr}">
+        <div class="jv-gv-col jv-gv-qronly">
+          ${c.kicker ? `<div class="jv-kicker jv-layer-kicker" style="margin:0;">${escHtml(c.kicker)}</div>` : ""}
+          ${qrHtml}
+          ${c.title ? `<div class="jv-title jv-layer-title">${escHtml(c.title)}</div>` : ""}
+          ${c.handle ? `<div class="jv-gv-handle jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
+        </div>
+      </div>`;
+    }
+    if (qrLayout === "top") {
+      return `<div class="${cls}" style="${styleAttr}">
+        <div class="jv-gv-col">
+          ${c.kicker ? `<div class="jv-kicker jv-layer-kicker" style="margin:0;">${escHtml(c.kicker)}</div>` : ""}
+          ${qrHtml}
+          <div class="jv-title jv-layer-title">${escHtml(c.title || "Ofrendas")}</div>
+          ${c.details ? `<div class="jv-sub jv-layer-sub" style="margin:0;">${escHtml(c.details)}</div>` : ""}
+          ${c.handle ? `<div class="jv-gv-handle jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
+        </div>
+      </div>`;
+    }
+    if (qrLayout === "left" || qrLayout === "right") {
+      return `<div class="${cls}" style="${styleAttr}">
+        <div class="jv-gv-row ${qrLayout === "right" ? "qr-right" : ""}">
+          ${qrHtml}
+          <div style="flex:1;min-width:0;">
+            ${c.kicker ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.kicker)}</div>` : ""}
+            <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegría")}</div>
+            ${c.details ? `<div class="jv-sub jv-layer-sub">${escHtml(c.details)}</div>` : ""}
+            ${c.handle ? `<div class="jv-gv-handle jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
+          </div>
+        </div>
+      </div>`;
+    }
 
     if (variant === "gv-compact-qr" || variant === "gv-vertical-side") {
       return `<div class="${cls}" style="${styleAttr}">
@@ -811,7 +869,7 @@
     if (variant === "gv-split-color") {
       return `<div class="${cls}" style="${styleAttr}">
         <div class="jv-gv-split">
-          <div class="jv-gv-sc-left">${qrHtml}</div>
+          ${qrHtml ? `<div class="jv-gv-sc-left">${qrHtml}</div>` : ""}
           <div class="jv-gv-sc-right">
             ${c.kicker ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.kicker)}</div>` : ""}
             <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegría")}</div>
@@ -883,7 +941,7 @@
         ${qrHtml}
         <div style="flex:1;min-width:0;">
           ${c.kicker ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.kicker)}</div>` : ""}
-          <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegria")}</div>
+          <div class="jv-title jv-layer-title">${escHtml(c.title || "Siembra con alegría")}</div>
           ${c.details ? `<div class="jv-sub jv-layer-sub">${escHtml(c.details)}</div>` : ""}
           ${c.handle ? `<div class="jv-gv-handle jv-layer-sub">${escHtml(c.handle)}</div>` : ""}
         </div>
@@ -1001,10 +1059,18 @@
     if (!mergedStyle.surface) {
       mergedStyle.surface = resolveSurfaceClass(mergedStyle).replace(/^surf-/, "");
     }
+    let customLabel = def.customLabel || "";
+    if (raw && typeof raw.customLabel === "string") {
+      customLabel = raw.customLabel;
+    } else if (raw && typeof raw.name === "string") {
+      const sepIdx = raw.name.indexOf(" — ");
+      if (sepIdx >= 0) customLabel = raw.name.slice(sepIdx + 3).trim();
+    }
     return {
       id: (raw && raw.id) || def.id,
       service: svc,
       name: (raw && raw.name) || def.name,
+      customLabel,
       templateId: (raw && raw.templateId) || def.templateId,
       visible: Boolean(raw && raw.visible),
       locked: Boolean(raw && raw.locked),

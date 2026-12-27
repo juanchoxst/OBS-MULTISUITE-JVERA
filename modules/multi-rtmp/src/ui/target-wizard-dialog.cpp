@@ -10,6 +10,7 @@
 #include <QMessageBox>
 #include <QScrollArea>
 #include <QSize>
+#include <QSignalBlocker>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -213,7 +214,13 @@ QWidget *TargetWizardDialog::buildStep1Platform()
     platformGroup_ = new QButtonGroup(this);
     platformGroup_->setExclusive(true);
 
-    const auto presets = getPlatformPresets();
+    auto presets = getPlatformPresets();
+    for (int i = 0; i < presets.size(); ++i) {
+        if (presets[i].id == QStringLiteral("church_web")) {
+            presets.move(i, 0);
+            break;
+        }
+    }
     for (int i = 0; i < presets.size(); ++i) {
         const auto &p = presets[i];
         auto *card = new QPushButton(gridHost);
@@ -251,7 +258,12 @@ QWidget *TargetWizardDialog::buildStep1Platform()
         grid->addWidget(card, i / 2, i % 2);
 
         connect(card, &QPushButton::clicked, this, [this, id = p.id]() {
-            applySelectedPlatform(id, !isEditing_);
+            if (id == workingConfig_.platformId) return;
+            keyEdit_->clear();
+            authUserEdit_->clear();
+            authPassEdit_->clear();
+            useAuthCheck_->setChecked(false);
+            applySelectedPlatform(id, true);
         });
     }
 
@@ -420,7 +432,7 @@ QWidget *TargetWizardDialog::buildStep2Connection()
 
     // Comportamiento automático
     syncObsCheck_ = new QCheckBox(
-        QStringLiteral("Iniciar y detener este canal automáticamente al pulsar 'Iniciar transmisión' en OBS"),
+        QStringLiteral("Permitir inicio y parada con OBS si la sincronización del panel está activa"),
         page);
     syncObsCheck_->setStyleSheet(QStringLiteral("color: #E2E8F0; font-weight: 600;"));
     connect(syncObsCheck_, &QCheckBox::toggled, this, &TargetWizardDialog::updateSummaryBox);
@@ -450,6 +462,13 @@ QWidget *TargetWizardDialog::buildStep3Quality()
     layout->setContentsMargins(0, 4, 4, 4);
     layout->setSpacing(10);
 
+    layout->addWidget(new QLabel(QStringLiteral("Orientación de este destino"), page));
+    orientation_ = new QComboBox(page);
+    orientation_->addItem(QStringLiteral("Horizontal · Programa completo de OBS"));
+    orientation_->addItem(QStringLiteral("Vertical 9:16 · Encuadre compartido"));
+    orientation_->setCurrentIndex(-1);
+    layout->addWidget(orientation_);
+
     qualityGroup_ = new QButtonGroup(this);
     qualityGroup_->setExclusive(true);
 
@@ -459,9 +478,8 @@ QWidget *TargetWizardDialog::buildStep3Quality()
     };
     const QOption options[3] = {
         {
-            QStringLiteral("⭐ Igual que OBS (Recomendado • 0% CPU extra)"),
-            QStringLiteral("Reutiliza exactamente el mismo video y audio que ya procesa OBS. "
-                           "No cansa la computadora. Requiere tener activa la transmisión principal de OBS.")
+            QStringLiteral("Automático · Resolución de salida de OBS"),
+            QStringLiteral("Iniciar canal usa codificación propia. Si OBS inicia este canal automáticamente, comparte sus codificadores.")
         },
         {
             QStringLiteral("📶 Independiente — Ahorro / Facebook (720p • 3.0 Mbps)"),
@@ -469,9 +487,8 @@ QWidget *TargetWizardDialog::buildStep3Quality()
                            "Funciona incluso sin pulsar el botón 'Iniciar transmisión' principal de OBS.")
         },
         {
-            QStringLiteral("🎬 Independiente — Alta / Personalizada (1080p, Vertical 9:16 o pista propia)"),
-            QStringLiteral("Te deja elegir resolución (incluido Vertical 9:16), velocidad (Mbps), pista de audio OBS y codificador. "
-                           "Funciona de forma 100% independiente de OBS.")
+            QStringLiteral("Personalizada · Resolución, audio y codificador"),
+            QStringLiteral("En vertical todos los destinos comparten el recorte del programa completo. Ajusta el marco en Multi-RTMP o en Monitor Wi-Fi.")
         }
     };
 
@@ -510,11 +527,27 @@ QWidget *TargetWizardDialog::buildStep3Quality()
 
     custLayout->addWidget(new QLabel(QStringLiteral("Resolución:"), customQualityBox_), 0, 0);
     resolutionCombo_ = new QComboBox(customQualityBox_);
-    resolutionCombo_->addItem(QStringLiteral("1920 × 1080 (Full HD 16:9 — Recomendado)"), QSize(1920, 1080));
-    resolutionCombo_->addItem(QStringLiteral("1280 × 720 (HD 16:9 — Ahorro de internet)"), QSize(1280, 720));
-    resolutionCombo_->addItem(QStringLiteral("1080 × 1920 (Vertical 9:16 — Instagram / TikTok)"), QSize(1080, 1920));
-    resolutionCombo_->addItem(QStringLiteral("720 × 1280 (Vertical 9:16 — Ahorro móvil)"), QSize(720, 1280));
-    resolutionCombo_->addItem(QStringLiteral("Igual al lienzo/salida de OBS"), QSize(0, 0));
+    connect(orientation_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        const bool vertical = index == 1;
+        const QSize previous = resolutionCombo_->currentData().toSize();
+        const bool hd = previous == QSize(1280, 720) || previous == QSize(720, 1280) || qualityCard_[1]->isChecked();
+        {
+            QSignalBlocker block(resolutionCombo_);
+            resolutionCombo_->clear();
+            if (vertical) {
+                resolutionCombo_->addItem(QStringLiteral("1080 × 1920 · Full HD"), QSize(1080, 1920));
+                resolutionCombo_->addItem(QStringLiteral("720 × 1280 · Ahorro"), QSize(720, 1280));
+            } else {
+                resolutionCombo_->addItem(QStringLiteral("1920 × 1080 · Full HD"), QSize(1920, 1080));
+                resolutionCombo_->addItem(QStringLiteral("1280 × 720 · Ahorro"), QSize(1280, 720));
+                resolutionCombo_->addItem(QStringLiteral("Resolución de OBS"), QSize(0, 0));
+            }
+            resolutionCombo_->setCurrentIndex(hd ? 1 : 0);
+        }
+        qualityCard_[0]->setVisible(!vertical);
+        qualityCard_[1]->setVisible(!vertical);
+        selectQualityOption(vertical ? 2 : 0);
+    });
     connect(resolutionCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &TargetWizardDialog::updateSummaryBox);
     custLayout->addWidget(resolutionCombo_, 0, 1);
@@ -605,6 +638,7 @@ QWidget *TargetWizardDialog::buildStep3Quality()
 
 void TargetWizardDialog::populateFromConfig(const StreamTargetConfig &cfg)
 {
+    orientation_->setCurrentIndex(cfg.isVertical() ? 1 : 0);
     applySelectedPlatform(cfg.platformId, false);
     for (auto *btn : platformCards_) {
         if (btn->property("platformId").toString() == cfg.platformId) {
@@ -687,6 +721,7 @@ void TargetWizardDialog::applySelectedPlatform(const QString &platformId, bool o
         bitrateSlider_->setValue(preset.recommendedBitrateKbps);
     }
 
+    advancedServerToggleBtn_->setVisible(platformId != QStringLiteral("church_web"));
     advancedServerToggleBtn_->setChecked(preset.serverEditableByDefault);
     advancedServerBox_->setVisible(preset.serverEditableByDefault);
     updateSummaryBox();
@@ -716,7 +751,7 @@ void TargetWizardDialog::goToStep(int index)
         subheadingLabel_->setText(QStringLiteral("Ponle un nombre fácil de reconocer y pega la clave de transmisión."));
     } else {
         headingLabel_->setText(QStringLiteral("Elige la calidad sin complicaciones"));
-        subheadingLabel_->setText(QStringLiteral("Si no sabes cuál elegir, deja 'Igual que OBS' para no consumir recursos extra."));
+        subheadingLabel_->setText(QStringLiteral("Horizontal conserva el programa completo. Vertical usa el mismo encuadre en todas las plataformas."));
         updateSummaryBox();
     }
 
@@ -749,7 +784,7 @@ void TargetWizardDialog::updateSummaryBox()
                                .arg(preview.name.isEmpty() ? findPlatformPreset(preview.platformId).name : preview.name));
 
     const QString syncText = preview.syncWithObs
-                                 ? QStringLiteral("Se iniciará automáticamente con OBS")
+                                 ? QStringLiteral("Sincronizable con OBS")
                                  : QStringLiteral("Inicio manual desde el panel");
 
     summaryDetails_->setText(QStringLiteral("%1  •  %2\nInternet de subida recomendado: ~%3 Mbps")
@@ -794,25 +829,6 @@ bool TargetWizardDialog::validateStep(int stepIndex)
             return false;
         }
     }
-    if (stepIndex == 2 && qualityCard_[2]->isChecked()) {
-        const QSize sz = resolutionCombo_->currentData().toSize();
-        if (sz.width() > 0 && sz.height() > sz.width()) {
-            obs_video_info ovi{};
-            if (obs_get_video_info(&ovi) && ovi.base_width > ovi.base_height) {
-                const auto ans = QMessageBox::question(
-                    this,
-                    QStringLiteral("Aviso de aspecto Vertical 9:16"),
-                    QStringLiteral("Tu lienzo actual de OBS es horizontal (%1×%2), pero elegiste salida Vertical (%3×%4).\n\n"
-                                   "El reescalado directo de OBS estira la imagen (no recorta los lados). "
-                                   "Para una transmisión vertical sin deformación, configura un Perfil Vertical (1080×1920) en OBS Studio.\n\n"
-                                   "¿Deseas guardar esta resolución Vertical de todas formas?")
-                        .arg(ovi.base_width).arg(ovi.base_height).arg(sz.width()).arg(sz.height()),
-                    QMessageBox::Yes | QMessageBox::No,
-                    QMessageBox::No);
-                if (ans != QMessageBox::Yes) return false;
-            }
-        }
-    }
     return true;
 }
 
@@ -844,6 +860,7 @@ StreamTargetConfig TargetWizardDialog::resultConfig() const
 
     if (qualityCard_[0]->isChecked()) {
         cfg.qualityMode = QualityMode::SameAsObs;
+        cfg.scaleWidth = cfg.scaleHeight = 0;
     } else if (qualityCard_[1]->isChecked()) {
         cfg.qualityMode = QualityMode::IndependentBalanced;
         cfg.videoBitrateKbps = 3000;

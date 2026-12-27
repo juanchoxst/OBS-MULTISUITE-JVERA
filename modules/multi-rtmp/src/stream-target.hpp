@@ -48,11 +48,30 @@ struct StreamTelemetry {
     QVector<double> bitrateHistory; // Ultimas 60 muestras (1 muestra/seg)
 };
 
+// All vertical encoders read one program crop. The last user releases its OBS view.
+class PortraitOutput final : public QObject {
+    Q_OBJECT
+public:
+    static constexpr uint32_t width = 1080, height = 1920;
+    video_t *acquire();
+    void release();
+    int pan() const { return pan_; }
+    void setPan(int percent);
+signals:
+    void panChanged(int percent);
+private:
+    int pan_ = 50;
+    int users_ = 0;
+    obs_view_t *view_ = nullptr;
+    obs_source_t *source_ = nullptr;
+    video_t *video_ = nullptr;
+};
+
 class StreamTarget : public QObject {
     Q_OBJECT
 
 public:
-    explicit StreamTarget(const StreamTargetConfig &config, QObject *parent = nullptr);
+    explicit StreamTarget(const StreamTargetConfig &config, PortraitOutput &portrait, QObject *parent = nullptr);
     ~StreamTarget() override;
 
     const StreamTargetConfig &config() const { return config_; }
@@ -63,15 +82,15 @@ public:
     bool isRunning() const;
     bool isLive() const { return telemetry_.state == StreamState::Live; }
     bool usesSharedObsEncoders() const {
-        return isRunning() ? activeUsesSharedEncoders_ : (config_.qualityMode == QualityMode::SameAsObs);
+        return isRunning() && activeUsesSharedEncoders_;
     }
 
     static QList<QPair<QString, QString>> availableVideoEncoders();
     static QString resolveVideoEncoderId(const QString &preferredId);
     static QString resolveAudioEncoderId();
 
-public slots:
-    bool start();
+    bool start(bool synced = false);
+    bool startedByObs() const { return startedByObs_; }
     void stop(bool force = false);
     void clearError();
 
@@ -108,6 +127,9 @@ private:
     obs_encoder_t *videoEncoder_ = nullptr;
     obs_encoder_t *audioEncoder_ = nullptr;
     bool signalsConnected_ = false;
+    bool startedByObs_ = false;
+    PortraitOutput &portrait_;
+    bool usingPortrait_ = false;
     bool activeUsesSharedEncoders_ = false;
     uint64_t sessionId_ = 0;
 

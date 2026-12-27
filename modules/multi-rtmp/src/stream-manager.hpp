@@ -30,6 +30,7 @@ public:
     void loadConfig();
     void saveConfig() const;
 
+    PortraitOutput &portrait() { return portrait_; }
     const QList<StreamTarget *> &targets() const { return targets_; }
     StreamTarget *findById(const QString &id) const;
 
@@ -71,6 +72,8 @@ public:
     bool importConfig(const QString &filePath, QString &outError);
 
 signals:
+    void replacingChannels();
+    void shuttingDown();
     void targetsChanged();
     void summaryChanged();
     void settingsChanged();
@@ -81,6 +84,7 @@ private:
     void clearAllTargetsSafely();
     void startSyncedTargetsWithRetry(int attempt, uint64_t epoch);
 
+    PortraitOutput portrait_;
     QList<StreamTarget *> targets_;
     UpdateChecker *updateChecker_ = nullptr;
     bool safeModeEnabled_ = true;

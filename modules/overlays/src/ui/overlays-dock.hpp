@@ -78,7 +78,6 @@ private:
     QPushButton *addToObsBtn_ = nullptr;
     QPushButton *addToAllScenesBtn_ = nullptr;
     QPushButton *openStudioBtn_ = nullptr;
-    QPushButton *deckBtn_ = nullptr;
     QLineEdit *quickStudioUrlEdit_ = nullptr;
     QPushButton *quickStudioCopyBtn_ = nullptr;
     QPushButton *hideAllBtn_ = nullptr;
@@ -95,9 +94,6 @@ private:
     QLineEdit *studioUrlEdit_ = nullptr;
     QPushButton *studioOpenBtn_ = nullptr;
     QPushButton *studioCopyBtn_ = nullptr;
-    QLineEdit *deckUrlEdit_ = nullptr;
-    QPushButton *deckOpenBtn_ = nullptr;
-    QPushButton *deckCopyBtn_ = nullptr;
 
     QCheckBox *lanToggleCheck_ = nullptr;
     QLabel *pinBadgeLabel_ = nullptr;
@@ -107,8 +103,6 @@ private:
     QLabel *altIpsLabel_ = nullptr;
     QLineEdit *lanStudioUrlEdit_ = nullptr;
     QPushButton *lanStudioCopyBtn_ = nullptr;
-    QLineEdit *lanDeckUrlEdit_ = nullptr;
-    QPushButton *lanDeckCopyBtn_ = nullptr;
     QPushButton *assetsBtn_ = nullptr;
 };
 

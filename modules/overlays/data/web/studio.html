@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JVERA Overlays Studio v1.0.0 — 180 Plantillas, Biblia Offline & Control Deck</title>
+<title>JVERA Overlays Studio — Plantillas, Biblia Offline & Control Wi-Fi</title>
 <link rel="icon" type="image/png" href="./favicon.png" />
 <link rel="stylesheet" href="./fonts.css" />
 <link rel="stylesheet" href="./styles-stage.css" />
 <link rel="stylesheet" href="./styles-studio.css" />
 </head>
-<body class="mode-design">
+<body>
 
 <!-- PANTALLA DE DESBLOQUEO CON PIN (SOLO PARA CONEXIONES WI-FI LAN) -->
 <div id="pinLockOverlay" class="pin-lock-overlay">
@@ -31,67 +31,73 @@
     <img src="./favicon.png" class="brand-mark-img" alt="JV" />
     <div class="brand-titles">
       <strong style="font-size:13px;">JVERA Overlays Studio</strong>
-      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.0</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
+      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.1</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
     </div>
     <span id="connPill" class="conn-pill">● OBS</span>
+    <span id="topLiveCountPill" class="top-live-pill" title="Overlays actualmente visibles en OBS">0 EN AIRE</span>
     <button id="updatePillBtn" class="upd-pill" onclick="openModal('aboutModal')" title="Nueva versión disponible de JVERA OBS MultiSuite"></button>
   </div>
 
-  <!-- SELECTOR DE MODO (RESUELVE PANTALLAS PEQUEÑAS EN 1 CLIC) -->
-  <div class="mode-switch" role="tablist" aria-label="Modo de trabajo">
-    <button id="btnModeWorship" class="mode-btn" onclick="setViewMode('worship')" title="Oculta el editor derecho y maximiza el buscador bíblico y la operación en vivo">🔴 Modo Culto</button>
-    <button id="btnModeDesign" class="mode-btn active" onclick="setViewMode('design')" title="Muestra el Inspector completo para diseñar colores, fuentes y animaciones">🎨 Modo Diseño</button>
-  </div>
-
   <div class="top-actions">
-    <button id="btnUndo" class="btn btn-sm" onclick="undoAction()" disabled title="Deshacer (Ctrl+Z)">↶</button>
-    <button id="btnRedo" class="btn btn-sm" onclick="redoAction()" disabled title="Rehacer (Ctrl+Y)">↷</button>
+    <button id="btnUndo" class="btn btn-sm top-desk-only" onclick="undoAction()" disabled title="Deshacer (Ctrl+Z)">↶</button>
+    <button id="btnRedo" class="btn btn-sm top-desk-only" onclick="redoAction()" disabled title="Rehacer (Ctrl+Y)">↷</button>
+    <button id="btnSaveState" class="btn btn-sm save-btn is-idle" onclick="manualSaveNow()" title="Guardar cambios (Ctrl+S)">✓ Al día</button>
     <button class="btn btn-sm btn-amber" onclick="openModal('bibleManagerModal')" title="Instalar, descargar o gestionar Biblias offline">📖 Biblias</button>
-    <button class="btn btn-sm" onclick="openModal('messagesModal')" title="Saludos, preguntas y peticiones de oración en pantalla">💬 Mensajes</button>
-    <a class="btn btn-sm" href="./deck" target="_blank" rel="noopener" style="text-decoration:none;" title="Abrir JVERA Control Deck táctil para tablet / celular">🎛 Deck</a>
-    <button class="btn btn-sm" onclick="openModal('brandModal')" title="Colores, logo y fuente de tu iglesia">🎨 Marca</button>
-    <button class="btn btn-sm" onclick="openModal('themesModal')" title="Importar y exportar proyectos o paquetes de plantillas">📦 Proyecto</button>
-    <button class="btn btn-sm" onclick="openModal('connectModal')" title="OBS, Wi-Fi PIN y Stream Deck">📱 OBS / Wi-Fi</button>
-    <button class="btn btn-sm" onclick="openModal('aboutModal')" title="Actualizaciones y Acerca de Juan Vera · Juda Services">ℹ</button>
-    <button class="btn btn-sm btn-red" onclick="clearAllLive()" title="Atajo de pánico: Shift + ESC">■ OCULTAR TODO</button>
+    <button class="btn btn-sm top-desk-only" onclick="openModal('brandModal')" title="Colores, logo y fuente de tu iglesia">🎨 Marca</button>
+    <button class="btn btn-sm top-desk-only" onclick="openModal('themesModal')" title="Importar y exportar proyectos o paquetes de plantillas">📦 Proyecto</button>
+    <button id="btnWifiTop" class="btn btn-sm" onclick="openModal('connectModal')" title="Control desde tablet, móvil u otro PC por Wi-Fi y conexión con OBS">📱 Control Wi-Fi</button>
+    <button class="btn btn-sm top-desk-only" onclick="openModal('aboutModal')" title="Actualizaciones y Acerca de Juan Vera · Juda Services">ℹ</button>
+    <button class="btn btn-sm btn-red top-desk-only" onclick="clearAllLive()" title="Atajo de pánico: Shift + ESC">■ OCULTAR TODO</button>
   </div>
 </header>
 
 <main class="workspace">
-  <!-- IZQUIERDA: SERVICIOS + ESCALETA EN VIVO -->
+  <!-- IZQUIERDA: ESCALETA EN VIVO LIMPIA + MENU + AGREGAR OVERLAY -->
   <aside class="panel-left">
-    <div class="sec-hdr"><span>+ Crear overlay</span><span style="color:#60a5fa;">6 servicios</span></div>
-    <div id="addServicesGrid" class="add-grid"></div>
-
     <div class="sec-hdr">
       <span>Escaleta (1-9 / Alt+1-9)</span>
       <span id="liveCountBadge" style="color:#4ade80;">0 EN AIRE</span>
     </div>
+    <div class="add-menu-wrap">
+      <button id="btnAddOverlayMenu" class="btn btn-sm btn-blue add-menu-trigger" onclick="toggleAddOverlayPopover(event)">+ Agregar overlay ▾</button>
+      <div id="addServicesGrid" class="add-menu-popover" onclick="event.stopPropagation()"></div>
+    </div>
     <div id="rundownList" class="rundown-list"></div>
+    <div id="rdCardMenu" class="rd-card-menu" onclick="event.stopPropagation()"></div>
   </aside>
 
   <!-- CENTRO: LIENZO 16:9 ADAPTATIVO + DOCK INFERIOR CON PESTANAS (PLANTILLAS / BIBLIA RAPIDA) -->
   <section class="panel-center">
     <div class="stage-toolbar">
-      <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-        <select id="bgModeSelect" style="width:auto; padding:4px 7px; font-size:11px;" onchange="setPreviewBg(this.value)">
-          <option value="bg-church-dark">Culto Oscuro</option>
-          <option value="bg-church-warm">Alabanza Cálido</option>
-          <option value="bg-checker">Transparente</option>
-          <option value="bg-chroma">Chroma Verde</option>
+      <div class="stage-toolbar-left">
+        <select id="bgModeSelect" style="width:auto; padding:4px 6px; font-size:10.5px;" onchange="setPreviewBg(this.value)" title="Fondo de vista previa">
+          <option value="bg-church-dark">Oscuro</option>
+          <option value="bg-church-warm">Cálido</option>
+          <option value="bg-checker">Transp.</option>
+          <option value="bg-chroma">Chroma</option>
         </select>
-        <button id="btnGuides" class="btn btn-sm active" onclick="toggleGuides()" title="SMPTE ST 2046-1: Action Safe 93% + Title Safe 90%">⊞ SMPTE</button>
-        <button class="btn btn-sm" onclick="centerSelectedHorizontally()" title="Centra horizontalmente el overlay seleccionado al milímetro en 1920px">⫯ Centrar H</button>
-        <button id="btnMobileGuide" class="btn btn-sm" onclick="toggleMobileGuide()" title="Zona de controles YouTube/Instagram móvil">📱 Móvil</button>
-        <button id="btnVerticalGuide" class="btn btn-sm" onclick="toggleVerticalGuide()" title="Zona central 9:16 para TikTok Live / Instagram Reels / Shorts">📐 9:16</button>
-        <button id="btnPreviewSelected" class="btn btn-sm active" onclick="togglePreviewSelected()" title="Previsualizar el overlay seleccionado aunque esté oculto en OBS">👁 Previo</button>
-        <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()" title="Al editar texto de un gráfico EN AIRE guarda borrador hasta pulsar Actualizar">🛡 Borrador</button>
-        <button id="btnExclusive" class="btn btn-sm active" onclick="toggleExclusiveChannel()" title="Oculta automáticamente otro Lower Third o Versículo del mismo canal">⇄ Exclusivo</button>
-        <button id="btnCompactStage" class="btn btn-sm" onclick="toggleCompactStage()" title="Compactar lienzo para dar más espacio a Biblia y plantillas">⤡ Compacto</button>
+        <div class="guides-menu-wrap">
+          <button id="btnGuidesMenu" class="btn btn-sm active" onclick="toggleGuidesPopover(event)" title="Mostrar u ocultar guías SMPTE 90%, zona móvil y 9:16">⊞ Guías ▾</button>
+          <div id="guidesPopover" class="guides-popover" onclick="event.stopPropagation()">
+            <button id="btnGuides" class="btn btn-sm active" onclick="toggleGuides()">⊞ SMPTE 90% / 93%</button>
+            <button id="btnMobileGuide" class="btn btn-sm" onclick="toggleMobileGuide()">📱 Zona UI Móvil</button>
+            <button id="btnVerticalGuide" class="btn btn-sm" onclick="toggleVerticalGuide()">📐 Marco 9:16 Vertical</button>
+          </div>
+        </div>
+        <button class="btn btn-sm" onclick="centerSelectedHorizontally()" title="Centra horizontalmente el overlay seleccionado en 1920px">⫯ Centrar</button>
+        <button id="btnPreviewSelected" class="btn btn-sm" onclick="togglePreviewSelected()" title="Previsualizar el overlay seleccionado en el lienzo">👁 Previo</button>
+        <div class="guides-menu-wrap">
+          <button id="btnStageOptsMenu" class="btn btn-sm" onclick="toggleStageOptsPopover(event)" title="Opciones de operación en vivo (Borrador seguro, Exclusivo, Compactar)">⚙</button>
+          <div id="stageOptsPopover" class="guides-popover" onclick="event.stopPropagation()">
+            <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()">🛡 Borrador seguro en aire</button>
+            <button id="btnExclusive" class="btn btn-sm active" onclick="toggleExclusiveChannel()">⇄ Canal exclusivo (LT / Biblia)</button>
+            <button id="btnCompactStage" class="btn btn-sm stage-desk-only" onclick="toggleCompactStage()">⤡ Compactar lienzo</button>
+          </div>
+        </div>
       </div>
-      <div style="display:flex; gap:5px;">
+      <div class="stage-toolbar-right">
         <button class="btn btn-sm" onclick="testSelectedAnim()" title="Probar animación de entrada">▶ Anim</button>
-        <button id="btnStageLiveToggle" class="btn btn-sm btn-green" onclick="toggleSelectedLive()">▶ PONER EN AIRE</button>
+        <button id="btnStageLiveToggle" class="btn btn-sm btn-blue" onclick="toggleSelectedLive()">▶ Mostrar en OBS</button>
       </div>
     </div>
 
@@ -157,46 +163,58 @@
       <!-- PANE 1: GALERÍA DE PLANTILLAS (SEPARACIÓN CLARA: OFICIALES PROTEGIDAS vs MIS PLANTILLAS) -->
       <div id="pane-templates" class="dock-pane active">
         <div class="gallery-bar">
-          <div class="source-switch">
-            <button id="src-all" class="src-btn active" onclick="setTemplateScope('all')">Todas</button>
-            <button id="src-official" class="src-btn" onclick="setTemplateScope('official')">🛡 Oficiales (<span id="cntOfficial">30</span>)</button>
-            <button id="src-custom" class="src-btn" onclick="setTemplateScope('custom')">⭐ Mis Plantillas (<span id="cntCustom">0</span>)</button>
+          <div class="gallery-bar-top">
+            <div class="source-switch">
+              <button id="src-all" class="src-btn active" onclick="setTemplateScope('all')">Todas</button>
+              <button id="src-official" class="src-btn" onclick="setTemplateScope('official')">🛡 Oficiales (<span id="cntOfficial">30</span>)</button>
+              <button id="src-custom" class="src-btn" onclick="setTemplateScope('custom')">⭐ Mías (<span id="cntCustom">0</span>)</button>
+            </div>
+            <input id="tplSearch" type="text" placeholder="Buscar plantilla..." style="width:132px; padding:4px 7px; font-size:11px;" oninput="renderGallery()" />
+            <div class="gallery-bar-actions">
+              <label class="chk-line" style="font-size:10.5px; white-space:nowrap;">
+                <input type="checkbox" id="chkKeepColors" />
+                <span>Mantener colores</span>
+              </label>
+              <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda el diseño actual como una plantilla propia aparte de las oficiales">⭐ Guardar Mía</button>
+              <button id="btnFactoryReset" class="btn btn-sm" onclick="openFactoryResetModal()" title="Restaurar valores de fábrica solo para este servicio">↺ Fábrica ▾</button>
+            </div>
           </div>
-          <input id="tplSearch" type="text" placeholder="Buscar plantilla..." style="width:140px; padding:4px 8px; font-size:11px;" oninput="renderGallery()" />
           <div id="galleryFilterPills" class="gallery-pills"></div>
-          <div style="margin-left:auto; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <label class="chk-line" style="font-size:11px;">
-              <input type="checkbox" id="chkKeepColors" />
-              <span>Mantener colores</span>
-            </label>
-            <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda el diseño actual como una plantilla propia aparte de las oficiales">⭐ Guardar como Mi Plantilla</button>
-            <button class="btn btn-sm" onclick="resetSelectedToFactory()" title="Restaura el overlay actual a los valores originales de su plantilla base">↺ Fábrica</button>
-          </div>
         </div>
         <div id="galleryGrid" class="gallery-grid"></div>
       </div>
 
-      <!-- PANE 2: PANEL BÍBLICO ULTRARRÁPIDO (3 COLUMNAS + DOBLE CLIC EN AIRE) -->
+      <!-- PANE 2: PANEL BÍBLICO ULTRARRÁPIDO (3 COLUMNAS EN ESCRITORIO / SUB-PESTAÑAS EN MÓVIL) -->
       <div id="pane-bible" class="dock-pane">
         <div class="bible-toolbar">
-          <div class="bible-search-box">
-            <input id="bibleSearchInput" type="text" placeholder="Escribe rápido: jn3:16, 1co13:4-7, sal 23 o palabra clave... (Enter = Al Aire)" oninput="onBibleQueryInput(this.value)" onkeydown="onBibleKeyDown(event)" />
+          <div class="bible-tb-search">
+            <div class="bible-search-box">
+              <input id="bibleSearchInput" type="text" placeholder="Cita (jn3:16, 1co13:4-7) o palabra..." oninput="onBibleQueryInput(this.value)" onkeydown="onBibleKeyDown(event)" />
+            </div>
+            <select id="bibleVersionSelect" onchange="onBibleSourceChanged(this.value)" title="Cambiar traducción al vuelo"></select>
           </div>
-          <select id="bibleVersionSelect" style="width:160px; padding:5px 7px; font-size:11px;" onchange="onBibleSourceChanged(this.value)" title="Cambiar traducción al vuelo"></select>
-          <button id="btnBibleInstant" class="btn btn-sm active" onclick="toggleBibleInstantAir()" title="Doble clic, Enter y Ant/Sig proyectan directo en vivo sin pasar por borrador">⚡ Directo al Aire</button>
-          <button class="btn btn-sm" onclick="stepBibleVerse(-1)" title="Versículo anterior (Flecha Arriba)">◀ Ant</button>
-          <button class="btn btn-sm" onclick="stepBibleVerse(1)" title="Siguiente versículo (Flecha Abajo)">Sig ▶</button>
-          <span id="biblePageControls" class="bib-page-ctl" style="display:none;">
-            <button class="btn btn-sm" onclick="stepBiblePage(-1)" title="Página anterior (Flecha Izquierda)">‹</button>
-            <span id="biblePageLbl" class="bib-page-lbl">1/2</span>
-            <button class="btn btn-sm" onclick="stepBiblePage(1)" title="Siguiente página (Flecha Derecha)">›</button>
-          </span>
-          <button id="btnBibleClearAir" class="btn btn-sm btn-red" onclick="hideScriptureAir()" title="Quitar versículo del aire inmediatamente" style="display:none;">■ Quitar Biblia</button>
-          <button class="btn btn-sm" onclick="addCurrentVerseToQueue()" title="Guardar cita actual en la Cola de Prédica">📌 +Cola</button>
-          <button class="btn btn-sm btn-blue" onclick="openModal('bibleManagerModal')">📥 Instalar</button>
+          <div class="bible-tb-actions">
+            <button id="btnBibleInstant" class="btn btn-sm active" onclick="toggleBibleInstantAir()" title="Doble clic, Enter y Ant/Sig proyectan directo en vivo sin pasar por borrador">⚡ Al Aire</button>
+            <button class="btn btn-sm" onclick="stepBibleVerse(-1)" title="Versículo anterior (Flecha Arriba)">◀ Ant</button>
+            <button class="btn btn-sm" onclick="stepBibleVerse(1)" title="Siguiente versículo (Flecha Abajo)">Sig ▶</button>
+            <span id="biblePageControls" class="bib-page-ctl" style="display:none;">
+              <button class="btn btn-sm" onclick="stepBiblePage(-1)" title="Página anterior (Flecha Izquierda)">‹</button>
+              <span id="biblePageLbl" class="bib-page-lbl">1/2</span>
+              <button class="btn btn-sm" onclick="stepBiblePage(1)" title="Siguiente página (Flecha Derecha)">›</button>
+            </span>
+            <button id="btnBibleClearAir" class="btn btn-sm btn-red" onclick="hideScriptureAir()" title="Ocultar versículo del aire inmediatamente" style="display:none;">■ Ocultar</button>
+            <button class="btn btn-sm" onclick="addCurrentVerseToQueue()" title="Guardar cita actual en la Cola de Prédica">📌 +Cola</button>
+            <button class="btn btn-sm btn-blue" onclick="openModal('bibleManagerModal')" title="Instalar o gestionar Biblias offline">📥 Biblias</button>
+          </div>
         </div>
 
-        <div class="bible-nav-grid">
+        <div id="bibleMobileSubtabs" class="bib-mob-subtabs">
+          <button class="bib-mob-tab" data-bib-mob="books" onclick="setBibleMobileCol('books')">📚 Libros</button>
+          <button class="bib-mob-tab" data-bib-mob="chapters" onclick="setBibleMobileCol('chapters')">🔢 Cap.</button>
+          <button class="bib-mob-tab active" data-bib-mob="verses" onclick="setBibleMobileCol('verses')">📖 Versículos</button>
+        </div>
+
+        <div id="bibleNavGrid" class="bible-nav-grid mob-col-verses">
           <!-- COLUMNA 1: LIBROS (AT / NT) -->
           <div class="bib-col bib-col-books">
             <div class="bib-col-hdr">
@@ -236,7 +254,7 @@
     </div>
   </section>
 
-  <!-- DERECHA: INSPECTOR COMPLETO (OCULTO EN MODO CULTO) -->
+  <!-- DERECHA: INSPECTOR COMPLETO -->
   <aside class="panel-right">
     <div class="insp-tabs">
       <button class="insp-tab active" id="itab-content" onclick="switchInspTab('content')">Contenido</button>
@@ -245,8 +263,39 @@
       <button class="insp-tab" id="itab-pos" onclick="switchInspTab('pos')">Pos / Anim</button>
     </div>
     <div id="inspectorBody" class="insp-body"></div>
+    <div id="inspSaveFooter" class="insp-save-footer">
+      <span id="inspSaveHint" class="insp-save-hint">✓ Todos los cambios guardados</span>
+      <button id="btnSaveInspector" class="btn btn-sm save-btn is-idle" onclick="manualSaveNow()" title="Guardar todos los cambios actuales (Ctrl+S)">✓ Al día</button>
+    </div>
   </aside>
 </main>
+
+<!-- MODAL: RESTAURAR DE FÁBRICA (SOLO EN EL CONTEXTO DEL SERVICIO ACTIVO) -->
+<div id="factoryResetModal" class="modal-bg">
+  <div class="modal-card" style="max-width:490px;">
+    <div class="modal-hdr">
+      <h3 id="factoryModalTitle">↺ Restaurar de fábrica</h3>
+      <button class="btn btn-sm" onclick="closeModal('factoryResetModal')">✕</button>
+    </div>
+    <div id="factoryModalScopeBanner" style="font-size:11.5px; color:#bae6fd; background:#0d1829; border:1px solid #1e3a5f; border-radius:8px; padding:8px 10px; line-height:1.45;"></div>
+
+    <div class="box-card">
+      <strong id="factoryOptOneTitle" style="font-size:12px; color:#f8fafc;">1. Solo esta plantilla</strong>
+      <div id="factoryOptOneDesc" style="font-size:11px; color:#94a3b8; line-height:1.4;"></div>
+      <button id="btnFactoryOne" class="btn btn-blue" onclick="executeFactoryReset('single')">↺ Restaurar solo esta plantilla</button>
+    </div>
+
+    <div class="box-card" style="border-color:#78350f;">
+      <strong id="factoryOptAllTitle" style="font-size:12px; color:#fde68a;">2. Todas las plantillas de este servicio</strong>
+      <div id="factoryOptAllDesc" style="font-size:11px; color:#cbd5e1; line-height:1.4;"></div>
+      <button id="btnFactoryAllService" class="btn btn-amber" onclick="executeFactoryReset('service')">↺ Restaurar todas las plantillas de este servicio</button>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end;">
+      <button class="btn" onclick="closeModal('factoryResetModal')">Cancelar</button>
+    </div>
+  </div>
+</div>
 
 <!-- MODAL: GUARDAR COMO MI PLANTILLA PROPIA -->
 <div id="saveTplModal" class="modal-bg">
@@ -281,26 +330,66 @@
       <div id="installedBiblesList" style="display:flex; flex-direction:column; gap:6px;"></div>
     </div>
 
-    <!-- 2. INSTALAR DESDE ARCHIVO LOCAL (6 FORMATOS) -->
+    <!-- 2. INSTALAR DESDE ARCHIVO LOCAL (FORMATOS ESTANDAR + PREVISUALIZACION) -->
     <div class="box-card">
       <strong style="font-size:12px;">Instalar Biblia desde archivo en tu PC (RVR1960, NVI, NTV, LBLA, etc.)</strong>
       <div style="font-size:11px; color:#94a3b8; line-height:1.45;">
-        Compatible con <strong>6 formatos estándar</strong>: <code>Zefania XML</code>, <code>OpenSong XML</code>, <code>OSIS XML</code>, <code>USFX XML</code>, <code>Beblia XML</code>, <code>JSON / .fsb</code> y <code>CSV</code>. Se convierte y guarda localmente para operar 100% sin internet.
+        Compatible con <code>Zefania XML</code>, <code>OpenSong XML</code>, <code>OSIS XML</code>, <code>USFX XML</code>, <code>Beblia XML</code>, <code>JSON / .fsb</code> y <code>CSV / TSV</code>. Detecta automáticamente <code>UTF-8</code>, <code>UTF-16</code>, <code>Windows-1252</code> e <code>ISO-8859-1</code> y muestra una previsualización antes de instalar.
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <button class="btn btn-blue" onclick="document.getElementById('fileBibleInput').click()">📂 Seleccionar archivo de Biblia (.xml / .json / .fsb / .csv)</button>
+        <button class="btn btn-blue" onclick="document.getElementById('fileBibleInput').click()">📂 Seleccionar archivo de Biblia (.xml / .xmm / .json / .fsb / .csv)</button>
         <span id="bibleImportStageMsg" style="font-size:11px; color:#93c5fd;"></span>
       </div>
-      <div id="bibleImportConfirmBox" style="display:none; background:#0f1422; border:1px solid #334155; border-radius:9px; padding:10px; gap:8px; flex-direction:column;">
-        <div id="bibleImportSummary" style="font-size:11.5px; color:#4ade80; font-weight:700;"></div>
+      <div id="bibleImportConfirmBox" class="bib-imp-preview">
+        <div class="bib-imp-badges">
+          <strong id="bibleImportSummary" style="font-size:11.5px; color:#4ade80;"></strong>
+          <span id="impBibFormatBadge" class="bib-imp-pill"></span>
+          <span id="impBibEncodingBadge" class="bib-imp-pill enc"></span>
+        </div>
+
+        <div id="impBibEncRow" class="bib-imp-enc-row">
+          <label for="impBibEncodingSelect">Codificación:</label>
+          <select id="impBibEncodingSelect" onchange="onBibleImportEncodingChanged(this.value)">
+            <option value="auto">Automática (recomendada)</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="utf-16le">UTF-16 LE</option>
+            <option value="utf-16be">UTF-16 BE</option>
+            <option value="windows-1252">Windows-1252 (ANSI)</option>
+            <option value="iso-8859-1">ISO-8859-1 (Latin-1)</option>
+          </select>
+          <span id="impBibEncHint" style="font-size:10.5px; color:#94a3b8;"></span>
+        </div>
+
+        <div class="bib-imp-stats">
+          <div class="bib-imp-stat"><strong id="impBibStatBooks">0</strong><span>Libros reales</span></div>
+          <div class="bib-imp-stat"><strong id="impBibStatChapters">0</strong><span>Capítulos reales</span></div>
+          <div class="bib-imp-stat"><strong id="impBibStatVerses">0</strong><span>Versículos reales</span></div>
+        </div>
+
         <div class="row2">
-          <div class="field"><label>Sigla (aparece en la cita)</label><input id="impBibVersion" type="text" placeholder="Ej: RVR1960" /></div>
+          <div class="field"><label>Abreviatura / Sigla (aparece en la cita)</label><input id="impBibVersion" type="text" placeholder="Ej: RVR1960" oninput="refreshBibleImportCollisionNotice()" /></div>
           <div class="field"><label>Nombre completo</label><input id="impBibTitle" type="text" placeholder="Ej: Reina-Valera 1960" /></div>
         </div>
+
+        <div class="field">
+          <label>Muestra de versículos (verifica acentos, ñ, puntuación y numeración)</label>
+          <div id="bibleImportSampleList" class="bib-imp-sample"></div>
+        </div>
+
+        <div id="bibleImportWarningsBox" class="bib-imp-warns">
+          <strong style="font-size:11px; color:#fbbf24;">⚠️ Advertencias detectadas</strong>
+          <div id="bibleImportWarningsList" style="display:flex; flex-direction:column; gap:3px;"></div>
+        </div>
+
+        <div id="bibleImportCollisionBox" class="bib-imp-collision">
+          <div id="bibleImportCollisionMsg"></div>
+          <label class="chk-line" style="font-size:11px; color:#fecaca;"><input type="checkbox" id="impBibAllowOverwrite" /> Confirmar reemplazo de la Biblia existente con esta sigla</label>
+        </div>
+
         <label class="chk-line"><input type="checkbox" id="impBibDefault" checked /> Usar como Biblia por defecto</label>
         <div style="display:flex; gap:8px; justify-content:flex-end;">
           <button class="btn btn-sm" onclick="cancelPendingBibleImport()">Cancelar</button>
-          <button class="btn btn-sm btn-green" onclick="confirmInstallPendingBible()">✔ Instalar Biblia Offline</button>
+          <button id="btnConfirmImportBible" class="btn btn-sm btn-green" onclick="confirmInstallPendingBible()">✔ Confirmar e Instalar Offline</button>
         </div>
       </div>
     </div>
@@ -330,7 +419,8 @@
     </div>
     <div class="field">
       <label>Tipografía Principal de la Iglesia</label>
-      <select id="bkFont"></select>
+      <select id="bkFont" onchange="updateBrandFontPreview(this.value)"></select>
+      <div id="bkFontPreview" class="brand-font-preview">El Señor es mi pastor • Culto Dominical 123</div>
     </div>
     <div class="field">
       <label>Logo de la Iglesia (guardado 100% offline en tu PC)</label>
@@ -373,40 +463,83 @@
   </div>
 </div>
 
-<!-- MODAL: CONECTAR OBS, WI-FI CON PIN, HOTKEYS Y STREAM DECK / COMPANION -->
+<!-- MODAL: CONTROL REMOTO WI-FI (TABLET / MÓVIL / OTRO PC) Y CAPA EN OBS -->
 <div id="connectModal" class="modal-bg">
-  <div class="modal-card">
+  <div class="modal-card" style="max-width:610px;">
     <div class="modal-hdr">
-      <h3>📱 OBS Studio, Control Wi-Fi con PIN y Stream Deck</h3>
+      <h3>📱 Servidor Wi-Fi & Seguridad</h3>
       <button class="btn btn-sm" onclick="closeModal('connectModal')">✕</button>
     </div>
-    <div class="field">
-      <label>1. Conectar Capa Transparente en OBS (1 clic automático o URL manual 1920×1080)</label>
-      <div id="infoObsLayerStatus" style="font-size:11.5px; color:#fde68a; margin-bottom:4px; font-weight:700;"></div>
+
+    <!-- 1. SERVIDOR WI-FI: ACTIVAR / DESACTIVAR + PIN + SEGURIDAD + REINICIO -->
+    <div class="box-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <div style="min-width:0; flex:1;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:12.5px;">🌐 Servidor Wi-Fi en red local</strong>
+            <span id="wifiStatusPill" class="wifi-status-pill is-off">○ APAGADO</span>
+          </div>
+          <div style="font-size:11px; color:#94a3b8; margin-top:3px;">
+            Controla Biblia, predicadores y overlays desde tablet, móvil u otro PC en tu mismo Wi-Fi con acceso protegido por PIN.
+          </div>
+        </div>
+        <button id="btnToggleLan" class="btn btn-green" onclick="toggleLanRemote()">▶ Activar Servidor Wi-Fi</button>
+      </div>
+
+      <div id="wifiActiveGrid" class="wifi-remote-grid" style="display:none;">
+        <div id="wifiQrBox" class="wifi-qr-box" title="Escanea desde tu móvil o tablet en la misma red Wi-Fi"></div>
+        <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:8px;">
+          <div style="font-size:10.5px; color:#86efac; font-weight:800;">
+            ● Escuchando en red local • <span id="infoClientsCount">0 dispositivo(s)</span>
+          </div>
+          <div class="field" style="gap:3px;">
+            <label style="font-size:10.5px;">Dirección para abrir en tablet, móvil u otro PC:</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <div id="infoLanUrl" class="url-box" style="flex:1; font-size:11.5px; color:#e0f2fe;">http://192.168.1.10:4480/studio</div>
+              <button class="btn btn-sm btn-blue" onclick="copyTextById('infoLanUrl')">📋 Copiar</button>
+            </div>
+          </div>
+
+          <div id="wifiPinControls" style="display:flex; flex-direction:column; gap:7px;">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              <span id="infoPinBadge" class="wifi-pin-pill">PIN: ------</span>
+              <button id="btnRenewPin" class="btn btn-sm" onclick="renewLanPin()" title="Genera un PIN aleatorio de 6 dígitos, cierra todas las sesiones y reinicia el servidor">🔄 PIN aleatorio</button>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input id="customLanPinInput" type="text" inputmode="numeric" maxlength="8" placeholder="Nuevo PIN manual (4-8 dígitos)..." style="flex:1; font-family:'JetBrains Mono',Consolas,monospace; font-weight:700;" />
+              <button id="btnApplyCustomPin" class="btn btn-sm btn-amber" onclick="applyCustomLanPin()">✓ Cambiar PIN</button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button id="btnLogoutAllLan" class="btn btn-sm" onclick="logoutAllRemoteSessions()" title="Revoca cookies/sesiones activas de tablets y móviles y reinicia el servidor">🔒 Cerrar sesiones</button>
+              <button id="btnRestartLan" class="btn btn-sm" onclick="restartLanServer()" title="Reinicia el servidor HTTP/SSE limpiamente">↻ Reiniciar servidor</button>
+            </div>
+            <div style="font-size:10px; color:#fde68a; background:#231b0e; border:1px solid #78350f; border-radius:6px; padding:5px 8px; line-height:1.35;">
+              🛡 Seguridad: al cambiar el PIN, cerrar sesiones o desactivar el servidor Wi-Fi, todos los dispositivos remotos pierden sesión al instante y el servidor se reinicia.
+            </div>
+          </div>
+
+          <div id="wifiRemoteSelfLogout" style="display:none;">
+            <button class="btn btn-sm btn-red" onclick="logoutRemoteSession()">🔒 Cerrar mi sesión en este dispositivo</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="wifiInactiveHint" style="font-size:11px; color:#94a3b8; background:#0d111b; border:1px dashed #334155; border-radius:8px; padding:9px 10px;">
+        El servidor Wi-Fi está <strong>apagado</strong> (modo seguro solo este PC <code>127.0.0.1</code>). Pulsa <strong>▶ Activar Servidor Wi-Fi</strong> para habilitar el acceso remoto con PIN.
+      </div>
+    </div>
+
+    <!-- 2. CAPA TRANSPARENTE EN OBS STUDIO -->
+    <div class="box-card">
+      <strong style="font-size:12px;">🎬 Conexión con OBS Studio (Capa 1920×1080)</strong>
+      <div id="infoObsLayerStatus" style="font-size:11.5px; color:#fde68a; font-weight:700;"></div>
       <div id="infoStageUrl" class="url-box">http://127.0.0.1:4480/stage</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn btn-sm btn-green" onclick="attachOverlayInObs('current')">➕ Conectar Escena Actual</button>
         <button class="btn btn-sm" onclick="attachOverlayInObs('all')">🌐 Todas las Escenas</button>
         <button class="btn btn-sm" onclick="sendObsTestPulse()">👁 Probar señal (3s)</button>
         <button class="btn btn-sm btn-blue" onclick="copyTextById('infoStageUrl')">📋 Copiar URL OBS</button>
-        <a class="btn btn-sm" href="./deck" target="_blank" rel="noopener" style="text-decoration:none;">🎛 Abrir Control Deck</a>
       </div>
-    </div>
-    <div class="field">
-      <label>2. URL Wi-Fi para Tablet / Otra Laptop (protegida por PIN de 6 dígitos)</label>
-      <div id="infoLanUrl" class="url-box">Activa "Permitir control por Wi-Fi" en el Dock de OBS</div>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <button class="btn btn-sm btn-green" onclick="copyTextById('infoLanUrl')">📋 Copiar Enlace Tablet</button>
-        <span id="infoPinBadge" style="font-family:monospace; font-size:12px; color:#fde68a; background:#2b2110; border:1px solid #d97706; padding:4px 9px; border-radius:6px;">PIN: ------</span>
-      </div>
-    </div>
-    <div class="box-card">
-      <strong style="font-size:12px;">3. Integración Stream Deck / Bitfocus Companion (HTTP POST local)</strong>
-      <div id="infoCompanionBox" class="url-box" style="font-size:11px; line-height:1.55;"></div>
-      <button class="btn btn-sm" style="align-self:flex-start;" onclick="copyTextById('infoCompanionBox')">📋 Copiar endpoints Companion</button>
-    </div>
-    <div style="font-size:11.5px; color:#94a3b8; line-height:1.45;">
-      <strong>Atajos en Estudio:</strong> <code>F7</code> / <code>Ctrl+B</code> abre Biblia y enfoca el buscador • <code>Doble clic</code> o <code>Enter</code> saca versículo EN AIRE • <code>Shift+ESC</code> oculta todo • <code>Alt+1..9</code> dispara escaleta desde cualquier pestaña.
     </div>
   </div>
 </div>
@@ -423,7 +556,7 @@
     <div class="box-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <strong style="font-size:12.5px;">🔄 Actualizaciones de JVERA OBS MultiSuite</strong>
-        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.0</span>
+        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.1</span>
       </div>
       <div id="updMsgModal" style="font-size:11.5px;color:#cbd5e1;line-height:1.45;">
         Comprueba si hay una nueva versión oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.
@@ -464,38 +597,10 @@
   </div>
 </div>
 
-<!-- MODAL: MENSAJES, SALUDOS Y PETICIONES DE ORACIÓN EN PANTALLA -->
-<div id="messagesModal" class="modal-bg">
-  <div class="modal-card" style="max-width:600px;">
-    <div class="modal-hdr">
-      <h3>💬 Mensajes, Saludos & Peticiones en Pantalla</h3>
-      <button class="btn btn-sm" onclick="closeModal('messagesModal')">✕</button>
-    </div>
-    <div class="box-card">
-      <div class="row2">
-        <div class="field"><label>Nombre / Persona</label><input id="msgAuthor" type="text" placeholder="Ej: Familia Gómez / Hno. Carlos" /></div>
-        <div class="field">
-          <label>Plataforma y Tipo</label>
-          <div style="display:flex;gap:6px;">
-            <select id="msgPlatform"><option>YouTube</option><option>Facebook</option><option>Instagram</option><option>TikTok</option><option>WhatsApp</option><option>Iglesia</option></select>
-            <select id="msgCategory"><option>Saludo</option><option>Oración</option><option>Pregunta</option><option>Testimonio</option></select>
-          </div>
-        </div>
-      </div>
-      <div class="field"><label>Mensaje o petición</label><textarea id="msgText" rows="2" placeholder="Escribe o pega el comentario de la transmisión..."></textarea></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button class="btn btn-sm btn-blue" onclick="window.__msgAdd(false)">+ Guardar en lista</button>
-        <button class="btn btn-sm btn-green" onclick="window.__msgAdd(true)">▶ Guardar y Poner EN AIRE</button>
-      </div>
-    </div>
-    <div id="liveMessagesList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;"></div>
-  </div>
-</div>
-
 <!-- INPUTS OCULTOS PARA SUBIDA LOCAL OFFLINE -->
 <input id="fileImageInput" type="file" accept="image/*" style="display:none;" onchange="handleAssetFilePicked(this, 'image')" />
 <input id="fileFontInput" type="file" accept=".ttf,.otf,.woff,.woff2" style="display:none;" onchange="handleAssetFilePicked(this, 'font')" />
-<input id="fileBibleInput" type="file" accept=".xml,.json,.fsb,.csv,.txt,.sqlite,.bblx" style="display:none;" onchange="handleBibleFilePicked(this)" />
+<input id="fileBibleInput" type="file" accept=".xml,.xmm,.json,.fsb,.csv,.tsv,.txt,.sqlite,.bblx" style="display:none;" onchange="handleBibleFilePicked(this)" />
 
 <!-- MODAL GENÉRICO NO BLOQUEANTE (REEMPLAZA alert/confirm/prompt NATIVOS) -->
 <div id="dialogModal" class="modal-bg">
@@ -517,10 +622,11 @@
 
 <!-- BARRA TÁCTIL INFERIOR PARA TABLETS / MÓVILES (<=1024px) -->
 <nav id="mobileTabBar" class="mobile-tab-bar" aria-label="Control rápido móvil">
-  <button class="mob-nav-btn active" data-mob-view="rundown" onclick="setMobilePane('rundown')">📋 Escaleta</button>
-  <button class="mob-nav-btn" data-mob-view="stage" onclick="setMobilePane('stage')">📺 Lienzo</button>
-  <button class="mob-nav-btn" data-mob-view="bible" onclick="setMobilePane('bible')">📖 Biblia</button>
-  <button class="mob-nav-btn mob-panic" onclick="clearAllLive()">■ Pánico</button>
+  <button class="mob-nav-btn active" data-mob-view="bible" onclick="setMobilePane('bible')">📖 Biblia</button>
+  <button class="mob-nav-btn" data-mob-view="rundown" onclick="setMobilePane('rundown')">📋 Escaleta</button>
+  <button class="mob-nav-btn" data-mob-view="edit" onclick="setMobilePane('edit')">✏️ Editar</button>
+  <button class="mob-nav-btn" data-mob-view="stage" onclick="setMobilePane('stage')">📺 Previo</button>
+  <button class="mob-nav-btn mob-panic" onclick="clearAllLive()">■ Todo Off</button>
 </nav>
 
 <div id="jvToastWrap" class="jv-toast-wrap" aria-live="polite"></div>
@@ -529,7 +635,6 @@
 <script src="./templates-catalog.js"></script>
 <script src="./renderer.js"></script>
 <script src="./bible-engine.js"></script>
-<script src="./messages-ui.js"></script>
 <script src="./studio-app.js"></script>
 </body>
 </html>

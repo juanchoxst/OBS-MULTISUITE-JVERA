@@ -16,7 +16,7 @@ env:
 
 jobs:
   build-windows-x64:
-    name: Windows x64 (DLL + Instalador + ZIP)
+    name: Windows x64 (Instalador MultiSuite)
     runs-on: windows-latest
 
     steps:
@@ -79,23 +79,12 @@ jobs:
           ctest --test-dir build_x64 -C RelWithDebInfo --output-on-failure
           cmake --install build_x64 --config RelWithDebInfo --prefix "release/windows-x64"
 
-      - name: Crear paquete ZIP portable (sin simbolos .pdb, con desinstalador limpio)
-        shell: pwsh
-        env:
-          SUITE_VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          New-Item -ItemType Directory -Force -Path dist, portable-stage | Out-Null
-          Copy-Item -Path "release/windows-x64/*" -Destination "portable-stage/" -Recurse -Force
-          Get-ChildItem -Path "portable-stage" -Recurse -Filter "*.pdb" | Remove-Item -Force
-          Copy-Item -Path "installer/Desinstalar-Portable.bat", "installer/Desinstalar-Portable.ps1", "LICENSE", "THIRD-PARTY-NOTICES.md", "CHANGELOG.md", "README.md", "MANUAL-USUARIO.md" -Destination "portable-stage/" -Force
-          $zipPath = "dist/JVERA-OBS-MultiSuite-v$env:SUITE_VERSION-Windows-x64-Portable.zip"
-          Compress-Archive -Path "portable-stage/*" -DestinationPath $zipPath -Force
-
       - name: Generar instalador .exe con componentes opcionales (Inno Setup)
         shell: pwsh
         env:
           SUITE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
           $isccCandidates = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
@@ -150,5 +139,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.exe
-            dist/*.zip
             dist/SHA256SUMS.txt

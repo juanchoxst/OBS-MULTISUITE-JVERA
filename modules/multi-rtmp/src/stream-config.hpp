@@ -6,7 +6,7 @@
 namespace iglesia {
 
 enum class QualityMode {
-    SameAsObs = 0,           // Reutiliza los codificadores principales de OBS (0% CPU extra)
+    SameAsObs = 0,           // Comparte codificadores solo en el inicio sincronizado
     IndependentBalanced = 1, // 720p @ 3000 kbps (ideal Facebook / internet moderado)
     IndependentHigh = 2,     // 1080p @ 4500 kbps (alta calidad independiente)
     IndependentCustom = 3    // Parametros elegidos por el usuario
@@ -23,7 +23,7 @@ struct StreamTargetConfig {
     QString username;
     QString password;
 
-    bool syncWithObs = true;
+    bool syncWithObs = false;
     bool autoReconnect = true;
     int reconnectDelaySec = 5;
     int maxReconnectRetries = 20;
@@ -38,6 +38,9 @@ struct StreamTargetConfig {
     int keyframeIntervalSec = 2;
 
     static StreamTargetConfig createDefault(const QString &platformId = QStringLiteral("youtube"));
+    bool isVertical() const {
+        return qualityMode == QualityMode::IndependentCustom && scaleWidth > 0 && scaleHeight > scaleWidth;
+    }
     QString humanQualitySummary() const;
     double estimatedUploadMbps() const;
 };
@@ -54,6 +57,7 @@ class ConfigStore {
 public:
     static QString defaultConfigFilePath();
     static SuiteGlobalConfig load();
+    static SuiteGlobalConfig loadFromPath(const QString &path);
     static bool save(const SuiteGlobalConfig &config);
 
     static bool exportToFile(const SuiteGlobalConfig &config,

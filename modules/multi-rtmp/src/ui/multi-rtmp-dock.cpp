@@ -1,5 +1,9 @@
 #include "ui/multi-rtmp-dock.hpp"
 #include "platform-presets.hpp"
+#include "remote.hpp"
+#include <QComboBox>
+#include <QSlider>
+#include <QDesktopServices>
 #include "plugin-macros.hpp"
 #include "ui/info-guide-dialog.hpp"
 #include "ui/stream-card-widget.hpp"
@@ -88,7 +92,84 @@ void MultiRtmpDock::buildUi()
     connect(aboutQuickBtn, &QPushButton::clicked, this, [this]() {
         onOpenInfoGuide(InfoGuideDialog::TabAbout);
     });
+    auto *monitor = new QPushButton(QStringLiteral("Monitor Wi-Fi"), this);
+    monitor->setObjectName(QStringLiteral("BtnGhost"));
+    bsL->addWidget(monitor);
     bsL->addWidget(aboutQuickBtn);
+    auto *remote = new Remote(manager_->portrait(), [mgr = manager_] {
+        return mgr ? mgr->targets() : QList<StreamTarget *>{};
+    }, this);
+    connect(manager_, &StreamManager::shuttingDown, remote, &Remote::stop);
+    auto *dialog = new QDialog(this);
+    dialog->setWindowTitle(QStringLiteral("JVERA · Monitor de encuadre"));
+    dialog->setMinimumWidth(390);
+    auto *layout = new QVBoxLayout(dialog);
+    layout->setSpacing(12);
+    auto *intro = new QLabel(QStringLiteral("Elige la red del equipo. En la misma Wi-Fi, abre la dirección e introduce el PIN. El monitor solo permite ver el programa y mover el encuadre vertical."), dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto *network = new QComboBox(dialog);
+    layout->addWidget(network);
+    auto *address = new QLabel(dialog);
+    address->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    address->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#7DD3FC"));
+    layout->addWidget(address);
+    auto *open = new QPushButton(QStringLiteral("Abrir monitor y QR en este PC"), dialog);
+    layout->addWidget(open);
+    auto *renew = new QPushButton(QStringLiteral("Renovar PIN y desconectar a todos"), dialog);
+    layout->addWidget(renew);
+    auto *toggle = new QPushButton(dialog);
+    layout->addWidget(toggle);
+    auto *note = new QLabel(QStringLiteral("Usa una red privada de confianza. La conexión HTTP no está cifrada. Cerrar esta ventana mantiene el acceso activo. Desactívalo para invalidar el PIN y las sesiones."), dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto refresh = [=] {
+        const bool active = remote->active();
+        if (!active) {
+            network->clear();
+            const auto preferred = jvera::core::preferredLanIpv4();
+            for (const auto &ip : jvera::core::localIpv4Addresses()) {
+                const auto n = QHostAddress(ip).toIPv4Address();
+                if (n >> 24 == 10 || n >> 20 == 0xac1 || n >> 16 == 0xc0a8)
+                    network->addItem(ip, ip);
+            }
+            network->addItem(QStringLiteral("Solo este PC"), QStringLiteral("127.0.0.1"));
+            network->setCurrentIndex(std::max(0, network->findData(preferred)));
+        }
+        monitor->setText(active ? QStringLiteral("Monitor ●") : QStringLiteral("Monitor Wi-Fi"));
+        network->setEnabled(!active);
+        toggle->setText(active ? QStringLiteral("Desactivar monitor") : QStringLiteral("Activar monitor"));
+        address->setVisible(active);
+        open->setVisible(active);
+        renew->setVisible(active);
+        if (active) address->setText(remote->url() + QStringLiteral("\nPIN   ") + remote->pin());
+    };
+    connect(manager_, &StreamManager::replacingChannels, dialog, [=] {
+        if (!remote->active()) return;
+        remote->stop();
+        refresh();
+    });
+    connect(renew, &QPushButton::clicked, dialog, [=] {
+        remote->renewPin();
+        refresh();
+    });
+    connect(toggle, &QPushButton::clicked, dialog, [=] {
+        if (remote->active()) remote->stop();
+        else if (!remote->start(QHostAddress(network->currentData().toString()))) {
+            QMessageBox::warning(dialog, QStringLiteral("No se pudo abrir el puerto 4500"), remote->error());
+            return;
+        }
+        refresh();
+    });
+    connect(open, &QPushButton::clicked, dialog, [=] {
+        if (remote->active()) QDesktopServices::openUrl(QUrl(remote->url()));
+    });
+    connect(monitor, &QPushButton::clicked, dialog, [=] {
+        refresh();
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
+    });
     root->addWidget(brandStrip);
 
     // 1. Cabecera visual de estado general
@@ -105,7 +186,7 @@ void MultiRtmpDock::buildUi()
     statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #64748B;"));
     topLine->addWidget(statusDotLabel_);
 
-    headerTitleLabel_ = new QLabel(QStringLiteral("LISTO PARA TRANSMITIR"), headerCard);
+    headerTitleLabel_ = new QLabel(headerCard);
     headerTitleLabel_->setObjectName(QStringLiteral("HeaderTitle"));
     topLine->addWidget(headerTitleLabel_, 1);
 
@@ -213,7 +294,7 @@ void MultiRtmpDock::buildUi()
 
     // 3. Switch de sincronización con OBS
     globalSyncCheck_ = new QCheckBox(
-        QStringLiteral("Activar canales al pulsar 'Iniciar transmisión' en OBS"),
+        QStringLiteral("Sincronizar canales marcados con OBS"),
         this);
     globalSyncCheck_->setObjectName(QStringLiteral("SyncCheck"));
     globalSyncCheck_->setCursor(Qt::PointingHandCursor);
@@ -221,7 +302,31 @@ void MultiRtmpDock::buildUi()
         if (manager_)
             manager_->setGlobalSyncWithObs(checked);
     });
+    globalSyncCheck_->setToolTip(QStringLiteral("Al iniciar la transmisión principal se activan los canales marcados. Al detener OBS solo se cierran los que inició automáticamente."));
     root->addWidget(globalSyncCheck_);
+    auto *hint = new QLabel(QStringLiteral("Iniciar canal usa la clave de ese destino. Detener solo afecta a este panel."), this);
+    hint->setWordWrap(true);
+    hint->setStyleSheet(QStringLiteral("color:#94A3B8;font-size:11px;"));
+    root->addWidget(hint);
+
+    panBar_ = new QWidget(this);
+    auto *panRow = new QHBoxLayout(panBar_);
+    panRow->setContentsMargins(0, 0, 0, 0);
+    auto *pan = new QSlider(Qt::Horizontal, panBar_);
+    pan->setRange(0, 100);
+    auto *portrait = &manager_->portrait();
+    pan->setValue(portrait->pan());
+    pan->setAccessibleName(QStringLiteral("Encuadre compartido de todos los canales verticales"));
+    pan->setToolTip(QStringLiteral("Mueve todos los destinos verticales a la vez. La señal horizontal se mantiene completa."));
+    auto *center = new QPushButton(QStringLiteral("Centrar"), panBar_);
+    center->setObjectName(QStringLiteral("BtnGhost"));
+    panRow->addWidget(new QLabel(QStringLiteral("Vertical 9:16"), panBar_));
+    panRow->addWidget(pan, 1);
+    panRow->addWidget(center);
+    connect(pan, &QSlider::valueChanged, portrait, &PortraitOutput::setPan);
+    connect(portrait, &PortraitOutput::panChanged, pan, &QSlider::setValue);
+    connect(center, &QPushButton::clicked, pan, [pan] { pan->setValue(50); });
+    root->addWidget(panBar_);
 
     // 4. Estado vacío amigable (primera vez)
     emptyStateCard_ = new QFrame(this);
@@ -404,6 +509,11 @@ void MultiRtmpDock::buildUi()
         }
 
         const QString modCfgDir = QFileInfo(ConfigStore::defaultConfigFilePath()).absolutePath();
+        if (!manager_ || manager_->hasAnyActiveStream()) {
+            QMessageBox::warning(this, QStringLiteral("Canales activos"),
+                                 QStringLiteral("Se canceló la restauración porque comenzó una transmisión."));
+            return;
+        }
         int cnt = 0;
         QString err;
         if (jvera::core::importFullSuiteBackup(p, cnt, err, passphrase, modCfgDir)) {
@@ -435,14 +545,7 @@ void MultiRtmpDock::buildUi()
 
     root->addLayout(footerRow);
 
-    auto *creditLbl = new QLabel(
-        QStringLiteral("JVERA OBS MultiSuite v%1  •  <a href=\"https://judaservices.com\" style=\"color:#38BDF8;text-decoration:none;font-weight:700;\">Juan Vera · JudaServices.com</a>")
-            .arg(QString::fromUtf8(IGLESIA_PLUGIN_VERSION)),
-        this);
-    creditLbl->setOpenExternalLinks(true);
-    creditLbl->setAlignment(Qt::AlignRight);
-    creditLbl->setStyleSheet(QStringLiteral("font-size: 10px; color: #94A3B8; padding-right: 2px;"));
-    root->addWidget(creditLbl);
+
 }
 
 void MultiRtmpDock::rebuildCards()
@@ -521,7 +624,9 @@ void MultiRtmpDock::refreshHeader()
         statusDotLabel_->setStyleSheet(missingKeys > 0
                                            ? QStringLiteral("font-size: 16px; color: #F59E0B;")
                                            : QStringLiteral("font-size: 16px; color: #38BDF8;"));
-        headerTitleLabel_->setText(QStringLiteral("LISTO PARA TRANSMITIR"));
+        headerTitleLabel_->setText(missingKeys ? QStringLiteral("FALTAN CLAVES")
+                                              : s.totalCount ? QStringLiteral("LISTO PARA TRANSMITIR")
+                                                             : QStringLiteral("CONFIGURA TU PRIMER CANAL"));
         if (s.totalCount == 0) {
             headerSubLabel_->setText(QStringLiteral("Agrega tus plataformas para transmitir en simultáneo."));
         } else if (missingKeys > 0) {
@@ -546,11 +651,21 @@ void MultiRtmpDock::refreshHeader()
 
     uploadMeterBar_->setValue(std::clamp(static_cast<int>(s.totalBitrateKbps), 0, 25000));
 
+    const auto &channels = manager_->targets();
+    panBar_->setVisible(std::any_of(channels.begin(), channels.end(),
+                                    [](const auto *t) { return t->config().isVertical(); }));
     const int runningTotal = s.liveCount + s.connectingCount + s.stoppingCount;
     const bool anyRunning = runningTotal > 0;
     const bool anyStopped = (s.totalCount > runningTotal);
 
+    startAllBtn_->setVisible(s.totalCount > 1);
+    stopAllBtn_->setVisible(s.totalCount > 1);
+    globalSyncCheck_->setVisible(s.totalCount > 0);
+    addBtn_->setVisible(s.totalCount > 0);
+    uploadMeterBar_->setVisible(anyRunning);
     startAllBtn_->setEnabled(s.totalCount > 0 && anyStopped);
+    const bool closing = s.stoppingCount > 0 && !s.liveCount && !s.connectingCount;
+    stopAllBtn_->setText(closing ? QStringLiteral("Forzar cierre") : QStringLiteral("■  DETENER TODOS"));
     stopAllBtn_->setEnabled(anyRunning);
     refreshUpdateBannerVisibility();
 }
@@ -576,7 +691,7 @@ void MultiRtmpDock::onAddChannelClicked()
     }
 }
 
-void MultiRtmpDock::onQuickKeyChannel(const QString &id)
+void MultiRtmpDock::onQuickKeyChannel(QString id)
 {
     StreamTarget *t = manager_->findById(id);
     if (!t || t->isRunning())
@@ -652,8 +767,9 @@ void MultiRtmpDock::onQuickKeyChannel(const QString &id)
     btnRow->addWidget(saveBtn);
     vl->addLayout(btnRow);
 
-    if (dlg.exec() == QDialog::Accepted) {
-        manager_->updateStreamKey(id, keyEdit->text());
+    if (dlg.exec() == QDialog::Accepted && manager_ && !manager_->updateStreamKey(id, keyEdit->text())) {
+        QMessageBox::warning(this, QStringLiteral("Clave sin guardar"),
+                             QStringLiteral("El canal cambió o está activo. Detén la emisión antes de cambiar la clave."));
     }
 }
 
@@ -667,7 +783,7 @@ void MultiRtmpDock::onMoveChannelDown(const QString &id)
     manager_->moveTarget(id, +1);
 }
 
-void MultiRtmpDock::onEditChannel(const QString &id)
+void MultiRtmpDock::onEditChannel(QString id)
 {
     if (!manager_) return;
     StreamTarget *t = manager_->findById(id);
@@ -693,7 +809,7 @@ void MultiRtmpDock::onDuplicateChannel(const QString &id)
     if (manager_) manager_->duplicateTarget(id);
 }
 
-void MultiRtmpDock::onDeleteChannel(const QString &id)
+void MultiRtmpDock::onDeleteChannel(QString id)
 {
     if (!manager_) return;
     StreamTarget *t = manager_->findById(id);
@@ -728,7 +844,7 @@ void MultiRtmpDock::onStartChannel(const QString &id)
     }
 }
 
-void MultiRtmpDock::onStopChannel(const QString &id)
+void MultiRtmpDock::onStopChannel(QString id)
 {
     if (!manager_) return;
     StreamTarget *t = manager_->findById(id);
@@ -756,45 +872,7 @@ void MultiRtmpDock::onStopChannel(const QString &id)
 
 void MultiRtmpDock::onStartAllClicked()
 {
-    const bool obsStreaming = obs_frontend_streaming_active();
-    int sharedStopped = 0;
-    int independentStopped = 0;
-    for (auto *t : manager_->targets()) {
-        if (!t->isRunning()) {
-            if (t->usesSharedObsEncoders())
-                sharedStopped++;
-            else
-                independentStopped++;
-        }
-    }
-
-    if (!obsStreaming && sharedStopped > 0 && independentStopped == 0) {
-        QMessageBox::information(
-            this,
-            QStringLiteral("Esperando el botón principal de OBS"),
-            QStringLiteral("Tus %1 canal(es) están configurados en modo 'Igual que OBS (0% CPU extra)'.\n\n"
-                           "Pulsa primero 'Iniciar transmisión' en OBS Studio (se activarán automáticamente si dejaste marcada la casilla de sincronización), "
-                           "o edita un canal y selecciona 'Calidad independiente' para transmitir por separado.")
-                .arg(sharedStopped));
-        return;
-    }
-
-    if (!obsStreaming && sharedStopped > 0 && independentStopped > 0) {
-        for (auto *t : manager_->targets()) {
-            if (!t->isRunning() && !t->usesSharedObsEncoders()) {
-                t->start();
-            }
-        }
-        QMessageBox::information(
-            this,
-            QStringLiteral("Canales independientes iniciados"),
-            QStringLiteral("Se iniciaron %1 canal(es) independiente(s).\n\n"
-                           "Los %2 canal(es) en modo 'Igual que OBS' se iniciarán en cuanto pulses 'Iniciar transmisión' en OBS.")
-                .arg(independentStopped)
-                .arg(sharedStopped));
-        return;
-    }
-
+    if (!manager_) return;
     manager_->startAll();
 }
 
@@ -860,8 +938,7 @@ void MultiRtmpDock::onExportBackup(bool includeKeys)
 
 void MultiRtmpDock::onImportBackup()
 {
-    const BroadcastSummary s = manager_->summary();
-    if (s.liveCount + s.connectingCount > 0) {
+    if (!manager_ || manager_->hasAnyActiveStream()) {
         QMessageBox::warning(
             this,
             QStringLiteral("Transmisión en curso"),
@@ -878,6 +955,7 @@ void MultiRtmpDock::onImportBackup()
         return;
 
     QString err;
+    if (!manager_) return;
     if (manager_->importConfig(path, err)) {
         QMessageBox::information(
             this,

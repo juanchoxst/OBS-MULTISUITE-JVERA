@@ -1,4 +1,5 @@
 #include "stream-target.hpp"
+#include "portrait.hpp"
 #include "platform-presets.hpp"
 #include "plugin-macros.hpp"
 
@@ -75,7 +76,7 @@ QString sanitizeServerUrlForLog(const QString &raw)
     u.setUserInfo(QString());
     u.setQuery(QString());
     u.setFragment(QString());
-    return u.toString();
+    return u.host();
 }
 
 bool isValidRtmpUrl(const QString &raw)
@@ -127,8 +128,8 @@ QString friendlyEncoderName(const QString &id)
 
 } // namespace
 
-StreamTarget::StreamTarget(const StreamTargetConfig &config, QObject *parent)
-    : QObject(parent), config_(config)
+StreamTarget::StreamTarget(const StreamTargetConfig &config, PortraitOutput &portrait, QObject *parent)
+    : QObject(parent), config_(config), portrait_(portrait)
 {
     telemetry_.bitrateHistory.reserve(kMaxHistoryPoints);
     pollTimer_.setInterval(1000);
@@ -153,6 +154,7 @@ void StreamTarget::updateConfig(const StreamTargetConfig &newConfig)
         return;
     }
     config_ = newConfig;
+    clearError();
     emit configChanged();
 }
 
@@ -235,7 +237,49 @@ QString StreamTarget::resolveAudioEncoderId()
     return QStringLiteral("ffmpeg_aac");
 }
 
-bool StreamTarget::start()
+video_t *PortraitOutput::acquire()
+{
+    if (!video_) {
+        video_ = createPortraitVideo(width, height, pan_, view_, source_);
+        if (!video_) {
+            if (view_) obs_view_destroy(view_);
+            if (source_) obs_source_release(source_);
+            view_ = nullptr;
+            source_ = nullptr;
+            return nullptr;
+        }
+    }
+    ++users_;
+    return video_;
+}
+
+void PortraitOutput::release()
+{
+    Q_ASSERT(users_ > 0);
+    if (--users_) return;
+    obs_view_remove(view_);
+    obs_view_destroy(view_);
+    obs_source_release(source_);
+    video_ = nullptr;
+    view_ = nullptr;
+    source_ = nullptr;
+}
+
+void PortraitOutput::setPan(int percent)
+{
+    percent = std::clamp(percent, 0, 100);
+    if (pan_ == percent) return;
+    pan_ = percent;
+    if (source_) {
+        obs_data_t *settings = obs_data_create();
+        obs_data_set_int(settings, "pan", pan_);
+        obs_source_update(source_, settings);
+        obs_data_release(settings);
+    }
+    emit panChanged(pan_);
+}
+
+bool StreamTarget::start(bool synced)
 {
     if (isRunning()) {
         return true;
@@ -244,7 +288,8 @@ bool StreamTarget::start()
     stoppingWatchdogTimer_.stop();
     cleanupObsObjects();
     ++sessionId_;
-    activeUsesSharedEncoders_ = (config_.qualityMode == QualityMode::SameAsObs);
+    startedByObs_ = synced;
+    activeUsesSharedEncoders_ = synced && (config_.qualityMode == QualityMode::SameAsObs);
 
     const QString server = config_.serverUrl.trimmed();
     if (!isValidRtmpUrl(server)) {
@@ -270,10 +315,10 @@ bool StreamTarget::start()
                 obs_output_release(mainOutput);
             }
             setErrorState(
-                QStringLiteral("Esperando el botón principal de OBS"),
-                QStringLiteral("Este canal reutiliza la señal principal de OBS (0% CPU extra). "
-                               "Pulsa primero 'Iniciar transmisión' en OBS, o edita este canal y elige "
-                               "'Calidad independiente' para transmitir por separado."),
+                QStringLiteral("OBS dejó de emitir durante la sincronización"),
+                QStringLiteral("No hay señal que compartir. "
+                               "Pulsa Iniciar canal para emitir de forma independiente "
+                               "sin utilizar la clave principal de OBS."),
                 true);
             return false;
         }
@@ -337,7 +382,13 @@ bool StreamTarget::start()
         int trackIndex = std::clamp(config_.audioTrackIndex, 0, 5);
         int keyintSec = std::clamp(config_.keyframeIntervalSec, 1, 10);
 
-        if (config_.qualityMode == QualityMode::IndependentBalanced) {
+        if (config_.qualityMode == QualityMode::SameAsObs) {
+            // Inicio manual incluso en perfiles antiguos con ajustes personalizados residuales.
+            scaleW = scaleH = 0;
+            audioBitrate = 128;
+            trackIndex = 0;
+            keyintSec = 2;
+        } else if (config_.qualityMode == QualityMode::IndependentBalanced) {
             bitrateKbps = 3000;
             audioBitrate = 128;
             scaleW = 1280;
@@ -353,7 +404,7 @@ bool StreamTarget::start()
             keyintSec = 2;
         }
 
-        const QString vEncId = resolveVideoEncoderId(config_.videoEncoderId);
+        const QString vEncId = resolveVideoEncoderId(config_.qualityMode == QualityMode::SameAsObs ? QStringLiteral("auto") : config_.videoEncoderId);
         const QString aEncId = resolveAudioEncoderId();
 
         obs_data_t *vSettings = obs_data_create();
@@ -374,17 +425,25 @@ bool StreamTarget::start()
             cleanupObsObjects();
             setErrorState(
                 QStringLiteral("No se pudo iniciar el codificador de video"),
-                QStringLiteral("El codificador '%1' no respondió. Edita el canal y prueba con 'Automático' o 'Igual que OBS'.").arg(vEncId));
+                QStringLiteral("El codificador '%1' no respondió. Edita el canal y prueba con 'Automático' o 'x264'.").arg(vEncId));
             return false;
         }
 
+        if (scaleW && scaleH > scaleW) {
+            obsVideo = portrait_.acquire();
+            if (!obsVideo) {
+                cleanupObsObjects();
+                setErrorState(QStringLiteral("OBS no pudo crear la salida vertical"),
+                              QStringLiteral("Prueba 720 × 1280 o revisa los recursos de vídeo disponibles."));
+                return false;
+            }
+            usingPortrait_ = true;
+        }
         obs_encoder_set_video(videoEncoder_, obsVideo);
         if (scaleW > 0 && scaleH > 0) {
-            obs_video_info ovi{};
-            const bool sameAsObsOut = obs_get_video_info(&ovi) &&
-                                      ovi.output_width == scaleW &&
-                                      ovi.output_height == scaleH;
-            if (!sameAsObsOut) {
+            const bool needsScale = video_output_get_width(obsVideo) != scaleW ||
+                                    video_output_get_height(obsVideo) != scaleH;
+            if (needsScale) {
                 obs_encoder_set_scaled_size(videoEncoder_, scaleW, scaleH);
                 obs_encoder_set_gpu_scale_type(videoEncoder_, OBS_SCALE_BICUBIC);
             }
@@ -489,7 +548,7 @@ bool StreamTarget::start()
         const QString rawQ = rawErr ? QString::fromUtf8(rawErr) : QString();
         QString title, detail;
         translateObsError(
-            activeUsesSharedEncoders_ ? OBS_OUTPUT_CONNECT_FAILED : OBS_OUTPUT_ENCODE_ERROR,
+            OBS_OUTPUT_ERROR,
             rawQ,
             title,
             detail);
@@ -635,7 +694,7 @@ void StreamTarget::onObsOutputReconnectSuccess(void *data, calldata_t *)
 
 void StreamTarget::handleStartedOnUiThread(uint64_t sid)
 {
-    if (sid != sessionId_ || !output_) return;
+    if (sid != sessionId_ || !output_ || telemetry_.state == StreamState::Stopping) return;
 
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
@@ -688,7 +747,7 @@ void StreamTarget::handleStoppedOnUiThread(uint64_t sid, int code, const QString
 
 void StreamTarget::handleReconnectingOnUiThread(uint64_t sid)
 {
-    if (sid != sessionId_ || !output_) return;
+    if (sid != sessionId_ || !output_ || telemetry_.state == StreamState::Stopping) return;
 
     pollTimer_.stop();
     telemetry_.state = StreamState::Reconnecting;
@@ -705,7 +764,7 @@ void StreamTarget::handleReconnectingOnUiThread(uint64_t sid)
 
 void StreamTarget::handleReconnectedOnUiThread(uint64_t sid)
 {
-    if (sid != sessionId_ || !output_) return;
+    if (sid != sessionId_ || !output_ || telemetry_.state == StreamState::Stopping) return;
 
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
@@ -818,6 +877,10 @@ void StreamTarget::cleanupObsObjects()
         obs_encoder_release(audioEncoder_);
         audioEncoder_ = nullptr;
     }
+    if (usingPortrait_) {
+        usingPortrait_ = false;
+        portrait_.release();
+    }
 }
 
 void StreamTarget::setErrorState(const QString &title, const QString &detail, bool waitingForObs)
@@ -847,11 +910,11 @@ void StreamTarget::translateObsError(int code,
         break;
     case OBS_OUTPUT_CONNECT_FAILED:
         outTitle = QStringLiteral("No se pudo conectar con %1").arg(preset.name);
-        outDetail = QStringLiteral("Comprueba tu conexión a internet o que el firewall no bloquee el puerto RTMP.");
+        outDetail = QStringLiteral("Comprueba el servidor, el puerto, RTMP/RTMPS y tu conexión. No se pudo confirmar la clave.");
         break;
     case OBS_OUTPUT_INVALID_STREAM:
-        outTitle = QStringLiteral("Clave de transmisión rechazada");
-        outDetail = QStringLiteral("Verifica que pegaste la clave correcta de %1 y que el evento en vivo esté habilitado.").arg(preset.name);
+        outTitle = QStringLiteral("El servidor rechazó la publicación");
+        outDetail = QStringLiteral("Revisa la clave de %1, su vigencia, los permisos del evento y si otro equipo ya está emitiendo con ella.").arg(preset.name);
         break;
     case OBS_OUTPUT_DISCONNECTED:
         outTitle = QStringLiteral("Se perdió la conexión con %1").arg(preset.name);
@@ -863,19 +926,37 @@ void StreamTarget::translateObsError(int code,
         break;
     case OBS_OUTPUT_ENCODE_ERROR:
         outTitle = QStringLiteral("Error o sobrecarga en el codificador");
-        outDetail = QStringLiteral("El codificador no pudo iniciar otro video independiente (límite NVENC o carga GPU). Cambia a 'Igual que OBS (0% CPU extra)'.");
+        outDetail = QStringLiteral("Revisa la carga de CPU/GPU y el límite de sesiones. Prueba 720p u otro codificador.");
+        break;
+    case OBS_OUTPUT_HDR_DISABLED:
+        outTitle = QStringLiteral("Salida HDR incompatible");
+        outDetail = QStringLiteral("Revisa el formato y espacio de color en Ajustes → Avanzado de OBS.");
         break;
     default:
-        outTitle = QStringLiteral("La transmisión se detuvo inesperadamente");
-        outDetail = QStringLiteral("Ocurrió un problema de conexión con %1. Intenta nuevamente.").arg(preset.name);
+        outTitle = QStringLiteral("OBS no pudo mantener la salida a %1").arg(preset.name);
+        outDetail = QStringLiteral("Revisa el registro de OBS en Ayuda → Archivos de registro y prueba 720p. La causa no está confirmada.");
         break;
     }
 
-    const QString cleanRaw = rawError.trimmed();
-    if (!cleanRaw.isEmpty()) {
-        logWarn("Detalle OBS (" + config_.name.toStdString() + "): " + cleanRaw.toStdString());
-        outDetail += QStringLiteral("\nDetalle técnico: %1").arg(cleanRaw.left(220));
+    // Los mensajes libres pueden incluir la URL completa o credenciales.
+    const auto contains = [&rawError](const char *term) {
+        return rawError.contains(QString::fromLatin1(term), Qt::CaseInsensitive);
+    };
+    if (contains("unauthorized") || contains("authentication failed") || contains("forbidden")) {
+        outTitle = QStringLiteral("Acceso denegado por el servidor");
+        outDetail = QStringLiteral("Comprueba usuario, contraseña, clave y permisos de publicación del destino.");
+    } else if (contains("host not found") || contains("host no encontrado")) {
+        outTitle = QStringLiteral("No se encontró el servidor");
+        outDetail = QStringLiteral("Revisa el dominio en Editar → Servidor y la conexión DNS de este equipo.");
+    } else if (contains("timed out") || contains("timeout") || contains("agotado el tiempo")) {
+        outTitle = QStringLiteral("El servidor tardó demasiado en responder");
+        outDetail = QStringLiteral("Comprueba el servidor, el puerto y tu conexión a internet.");
+    } else if (contains("nvenc") || contains("encoder")) {
+        outTitle = QStringLiteral("OBS informó de un problema de codificación");
+        outDetail = QStringLiteral("Revisa el controlador de vídeo y prueba con x264 o una resolución menor.");
     }
+    outDetail += QStringLiteral(" · OBS %1 · %2").arg(code).arg(
+        activeUsesSharedEncoders_ ? QStringLiteral("señal compartida") : QStringLiteral("salida independiente"));
 }
 
 } // namespace iglesia

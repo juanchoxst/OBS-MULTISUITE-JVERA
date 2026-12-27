@@ -323,7 +323,7 @@ QWidget *InfoGuideDialog::buildCompatibilityTab()
     addRow(0, QStringLiteral("OBS Studio:"), QStringLiteral("Compatible con OBS Studio 30.x, 31.x y 32.x (64-bit)."));
     addRow(1, QStringLiteral("Sistemas:"), QStringLiteral("Windows 10 / 11 (x64) con instalador gráfico .exe oficial. Compilable en Linux/macOS."));
     addRow(2, QStringLiteral("Protocolos:"), QStringLiteral("RTMP y RTMPS (TLS cifrado), con autenticación opcional por usuario/contraseña."));
-    addRow(3, QStringLiteral("Codificadores:"), QStringLiteral("Modo 'Igual que OBS' (0% CPU extra) o independiente con NVIDIA NVENC, Intel QSV, AMD AMF, Apple VT y x264 (incluido Vertical 9:16)."));
+    addRow(3, QStringLiteral("Codificadores:"), QStringLiteral("Iniciar canal emite sin iniciar OBS. Detener todos solo afecta a Multi-RTMP. Elige Vertical 9:16 para compartir el encuadre del panel con los demás destinos verticales."));
     addRow(4, QStringLiteral("Audio y Atajos:"), QStringLiteral("AAC (128 / 160 / 192 kbps), pistas de audio OBS 1–6 y atajos globales nativos en Ajustes → Atajos de OBS."));
     addRow(5, QStringLiteral("Seguridad:"), QStringLiteral("100% local sin servidores intermedios ni anuncios. Tus claves se guardan únicamente en tu equipo."));
     addRow(6, QStringLiteral("Desinstalación:"), QStringLiteral("Instalación aislada (C:\\Program Files\\JVERA OBS MultiSuite) y desinstalador propio sin residuos. Nunca toca OBS."));
@@ -524,7 +524,7 @@ QWidget *InfoGuideDialog::buildAboutTab()
                        "(fundador de <b>Juda Services</b>) para equipar a iglesias, ministerios, creadores y equipos de producción "
                        "con herramientas nativas en C++/Qt6, sin suscripciones ocultas, sin anuncios y 100% locales.<br><br>"
                        "<b>Módulos incluidos en esta suite:</b><br>"
-                       "• <b>JVERA Multi-RTMP:</b> Multi-transmisión visual a 9+ plataformas con telemetría y modo 0% CPU extra.<br>"
+                       "• <b>JVERA Multi-RTMP:</b> Multi-transmisión visual a 9+ plataformas con telemetría y codificación compartida opcional.<br>"
                        "• <b>JVERA Overlays Studio:</b> 180 plantillas broadcast profesionales, motor Bíblico offline, QR SVG y control Wi-Fi."),
         heroCard);
     sub->setWordWrap(true);

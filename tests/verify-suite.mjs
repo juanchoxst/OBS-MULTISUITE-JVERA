@@ -27,6 +27,16 @@ function test(name, fn) {
     process.exitCode = 1;
   }
 }
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    console.error(`  [FAIL] ${name}\n         ${err.message}`);
+    process.exitCode = 1;
+  }
+}
 
 console.log("=== JVERA OBS MultiSuite v1.0.0 — Automated Verification ===\n");
 
@@ -44,8 +54,9 @@ for (const file of ["lyrics-engine.js", "lyrics-motion.js", "lyrics-studio.js", 
 
 // Cargar modulos en un sandbox compartido para pruebas funcionales
 const sandbox = {
-  window: {}, globalThis: {}, Date, Math, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, Error,
-  Int8Array, Uint8Array, TextEncoder, parseInt, parseFloat, isNaN, encodeURIComponent, unescape
+  window: {}, globalThis: {}, Date, Math, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, Error, Promise,
+  ArrayBuffer, Int8Array, Uint8Array, TextEncoder, AbortController, setTimeout, clearTimeout,
+  parseInt, parseFloat, isNaN, encodeURIComponent, unescape
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -318,12 +329,14 @@ test("Importador universal de 6 formatos de Biblia: Zefania, OpenSong, OSIS, USF
   const openSongXml = `<?xml version="1.0"?><bible><b n="Juan"><c n="3"><v n="16">Porque de tal manera amo Dios al mundo.</v></c></b></bible>`;
   const osParsed = BIB.parseImportedBible(openSongXml, "mi-opensong.xml");
   assert.equal(osParsed.books[0].n, "Juan");
-  assert.equal(osParsed.books[0].c[0][0], "Porque de tal manera amo Dios al mundo.");
+  assert.equal(osParsed.books[0].c[2][15], "Porque de tal manera amo Dios al mundo.");
+  assert.equal(BIB.parseReference(osParsed, "Juan 3:16").text, "Porque de tal manera amo Dios al mundo.");
 
   const zefaniaXml = `<?xml version="1.0"?><XMLBIBLE biblename="Mi RVR"><BIBLEBOOK bname="Salmos"><CHAPTER cnumber="23"><VERS vnumber="1">El Senor es mi pastor.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`;
   const zfParsed = BIB.parseImportedBible(zefaniaXml, "mi-zefania.xml");
   assert.equal(zfParsed.books[0].n, "Salmos");
-  assert.equal(zfParsed.books[0].c[0][0], "El Senor es mi pastor.");
+  assert.equal(zfParsed.books[0].c[22][0], "El Senor es mi pastor.");
+  assert.equal(BIB.parseReference(zfParsed, "Salmos 23:1").text, "El Senor es mi pastor.");
 
   // USFX XML (eBible.org VBL/BES/PDT/WEB) con tags <w> y nota al pie <f> que debe limpiarse
   const usfxXml = `<?xml version="1.0"?><usfx><book id="FRT"><p>Intro</p></book><book id="GEN"><toc level="2">Génesis</toc><c id="1" /><p><v id="1" bcv="GEN.1.1" />En el <w s="H7225">principio</w>, <w s="H0430">Dios</w> creó.<f caller="+"><fr>1:1</fr><ft>Nota que no debe salir</ft></f><ve /></p></book></usfx>`;
@@ -338,25 +351,438 @@ test("Importador universal de 6 formatos de Biblia: Zefania, OpenSong, OSIS, USF
   assert.equal(osisParsed.books.length, 1);
   assert.equal(osisParsed.books[0].c[2][15], "For God so loved the world.");
 
-  // Beblia XML
+  // Beblia XML (con y sin <testament>)
   const bebliaXml = `<bible translation="English KJV"><testament name="Old"><book number="1"><chapter number="1"><verse number="1">In the beginning God created.</verse></chapter></book></testament></bible>`;
   const bebParsed = BIB.parseImportedBible(bebliaXml, "EnglishKJBible.xml");
   assert.equal(bebParsed.books[0].c[0][0], "In the beginning God created.");
+  const bebliaNoTest = `<bible translation="NVI Demo"><book number="43" name="Juan"><chapter number="3"><verse number="16">Porque tanto amó Dios al mundo.</verse></chapter></book></bible>`;
+  const bebNoTestParsed = BIB.parseImportedBible(bebliaNoTest, "nvi.xml");
+  assert.equal(bebNoTestParsed.books[0].c[2][15], "Porque tanto amó Dios al mundo.");
 
-  // Archivo .fsb JSON
-  const fsbJson = JSON.stringify({ name: "Demo FSB", abbreviation: "FSD", books: [{ name: "Salmos", chapters: [{ number: 1, verses: [{ number: 1, value: "Bienaventurado el varon." }] }] }] });
+  // Archivo .fsb JSON con numeracion explicita discontinua
+  const fsbJson = JSON.stringify({ name: "Demo FSB", abbreviation: "FSD", books: [{ name: "Salmos", number: 19, chapters: [{ number: 23, verses: [{ number: 1, value: "Bienaventurado el varón." }, { number: 4, value: "Aunque ande en valle." }] }] }] });
   const fsbParsed = BIB.parseImportedBible(fsbJson, "demo.fsb");
   assert.equal(fsbParsed.version, "FSD");
-  assert.equal(fsbParsed.books[0].c[0][0], "Bienaventurado el varon.");
+  assert.equal(fsbParsed.books[0].c[22][0], "Bienaventurado el varón.");
+  assert.equal(fsbParsed.books[0].c[22][3], "Aunque ande en valle.");
+  assert.equal(BIB.parseReference(fsbParsed, "Salmos 23:2"), null);
 
-  // CSV
-  const csvTxt = `libro,capitulo,versiculo,texto\nJuan,3,16,"Porque de tal manera amo Dios al mundo"`;
+  // JSON plano y JSON arreglo de libros
+  const flatJson = JSON.stringify({ name: "Plano Demo", abbrev: "PLN", verses: [{ book_name: "Juan", book_number: 43, chapter: 3, verse: 16, text: "Texto exacto con ñ y áéíóú." }] });
+  const flatParsed = BIB.parseImportedBible(flatJson, "plano.json");
+  assert.equal(flatParsed.version, "PLN");
+  assert.equal(flatParsed.books[0].c[2][15], "Texto exacto con ñ y áéíóú.");
+
+  // CSV con punto y coma dentro del texto (no debe corromper ";" a ",") y celda multilinea
+  const csvTxt = `libro,capitulo,versiculo,texto\nJuan,3,16,"Porque de tal manera amó Dios al mundo; dio a su Hijo."\nSalmos,23,1,"Jehová es mi pastor;\nnada me faltará."`;
   const csvParsed = BIB.parseImportedBible(csvTxt, "mi-biblia.csv");
   assert.equal(csvParsed.books[0].n, "Juan");
-  assert.equal(csvParsed.books[0].c[2][15], "Porque de tal manera amo Dios al mundo");
+  assert.equal(csvParsed.books[0].c[2][15], "Porque de tal manera amó Dios al mundo; dio a su Hijo.");
+  assert.equal(csvParsed.books[1].c[22][0], "Jehová es mi pastor;\nnada me faltará.");
 
-  // SQLite binario -> mensaje humano claro
+  // SQLite binario y ZIP -> mensaje humano claro
   assert.throws(() => BIB.parseImportedBible("SQLite format 3\0...", "test.sqlite"), /SQLite/i);
+  assert.throws(() => BIB.parseImportedBible(new Uint8Array([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00]), "biblia.zip"), /ZIP/i);
+});
+
+test("Importador Biblico Pro: codificaciones (UTF-8, BOM, UTF-16 LE/BE, Windows-1252, ISO-8859-1) y correccion manual", () => {
+  const encodeUtf8 = (s) => new Uint8Array(Buffer.from(s, "utf8"));
+  const encodeUtf8Bom = (s) => new Uint8Array([0xEF, 0xBB, 0xBF, ...Buffer.from(s, "utf8")]);
+  const encodeUtf16LE = (s, withBom = true) => {
+    const body = Buffer.from(s, "utf16le");
+    return withBom ? new Uint8Array([0xFF, 0xFE, ...body]) : new Uint8Array(body);
+  };
+  const encodeUtf16BE = (s, withBom = true) => {
+    const le = Buffer.from(s, "utf16le");
+    const be = Buffer.alloc(le.length);
+    for (let i = 0; i < le.length; i += 2) { be[i] = le[i + 1]; be[i + 1] = le[i]; }
+    return withBom ? new Uint8Array([0xFE, 0xFF, ...be]) : new Uint8Array(be);
+  };
+  const CP1252_REV = new Map([
+    [0x20AC, 0x80], [0x201A, 0x82], [0x0192, 0x83], [0x201E, 0x84], [0x2026, 0x85],
+    [0x2018, 0x91], [0x2019, 0x92], [0x201C, 0x93], [0x201D, 0x94], [0x2013, 0x96], [0x2014, 0x97]
+  ]);
+  const encodeWin1252 = (s) => {
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      const cp = s.charCodeAt(i);
+      out[i] = CP1252_REV.has(cp) ? CP1252_REV.get(cp) : (cp & 0xFF);
+    }
+    return out;
+  };
+  const encodeLatin1 = (s) => new Uint8Array(Buffer.from(s, "latin1"));
+
+  const sampleVerse = "¡En el principio, Señor! ¿Quién creó áéíóú ñ Ñ ü? —dijo “Amén”…";
+  const latin1Verse = "¡En el principio, Señor! ¿Quién creó áéíóú ñ Ñ ü?";
+  const makeZef = (encDecl, vText) =>
+    `${encDecl ? `<?xml version="1.0" encoding="${encDecl}"?>\n` : ""}<XMLBIBLE biblename="Reina-Valera Prueba" acronym="RVP"><BIBLEBOOK bnumber="1" bname="Génesis"><CHAPTER cnumber="1"><VERS vnumber="1">${vText}</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`;
+
+  // 1. UTF-8 sin BOM
+  const rUtf8 = BIB.inspectBibleImport(encodeUtf8(makeZef("UTF-8", sampleVerse)), "rvp-utf8.xml");
+  assert.equal(rUtf8.encoding, "utf-8");
+  assert.equal(rUtf8.bible.books[0].n, "Génesis");
+  assert.equal(rUtf8.bible.books[0].c[0][0], sampleVerse);
+
+  // 2. UTF-8 con BOM
+  const rBom = BIB.inspectBibleImport(encodeUtf8Bom(makeZef("UTF-8", sampleVerse)), "rvp-bom.xml");
+  assert.equal(rBom.encoding, "utf-8-bom");
+  assert.equal(rBom.encodingSource, "bom");
+  assert.equal(rBom.bible.books[0].c[0][0], sampleVerse);
+
+  // 3. UTF-16 LE con BOM y sin BOM
+  const r16le = BIB.inspectBibleImport(encodeUtf16LE(makeZef("UTF-16", sampleVerse), true), "rvp-16le.xml");
+  assert.equal(r16le.encoding, "utf-16le");
+  assert.equal(r16le.bible.books[0].c[0][0], sampleVerse);
+  const r16leNoBom = BIB.inspectBibleImport(encodeUtf16LE(makeZef("UTF-16LE", sampleVerse), false), "rvp-16le-nb.xml");
+  assert.equal(r16leNoBom.encoding, "utf-16le");
+  assert.equal(r16leNoBom.bible.books[0].c[0][0], sampleVerse);
+
+  // 4. UTF-16 BE con BOM y sin BOM
+  const r16be = BIB.inspectBibleImport(encodeUtf16BE(makeZef("UTF-16", sampleVerse), true), "rvp-16be.xml");
+  assert.equal(r16be.encoding, "utf-16be");
+  assert.equal(r16be.bible.books[0].c[0][0], sampleVerse);
+  const r16beNoBom = BIB.inspectBibleImport(encodeUtf16BE(makeZef("", sampleVerse), false), "rvp-16be-nb.xml");
+  assert.equal(r16beNoBom.encoding, "utf-16be");
+  assert.equal(r16beNoBom.bible.books[0].c[0][0], sampleVerse);
+
+  // 5. Windows-1252 con declaracion XML y sin declaracion (deteccion automatica por rango 0x80-0x9F)
+  const r1252Decl = BIB.inspectBibleImport(encodeWin1252(makeZef("windows-1252", sampleVerse)), "rvp-1252.xml");
+  assert.equal(r1252Decl.encoding, "windows-1252");
+  assert.equal(r1252Decl.encodingSource, "xml-declaration");
+  assert.equal(r1252Decl.bible.books[0].c[0][0], sampleVerse);
+
+  const r1252Auto = BIB.inspectBibleImport(encodeWin1252(makeZef("", sampleVerse)), "rvp-1252-auto.xml");
+  assert.equal(r1252Auto.encoding, "windows-1252");
+  assert.equal(r1252Auto.ambiguous, true);
+  assert.equal(r1252Auto.bible.books[0].c[0][0], sampleVerse);
+
+  // 6. ISO-8859-1 con declaracion XML y sin declaracion
+  const rIsoDecl = BIB.inspectBibleImport(encodeLatin1(makeZef("ISO-8859-1", latin1Verse)), "rvp-iso.xml");
+  assert.equal(rIsoDecl.encoding, "iso-8859-1");
+  assert.equal(rIsoDecl.encodingSource, "xml-declaration");
+  assert.equal(rIsoDecl.bible.books[0].c[0][0], latin1Verse);
+
+  const rIsoAuto = BIB.inspectBibleImport(encodeLatin1(makeZef("", latin1Verse)), "rvp-iso-auto.xml");
+  assert.equal(rIsoAuto.encoding, "iso-8859-1");
+  assert.equal(rIsoAuto.ambiguous, true);
+  assert.equal(rIsoAuto.bible.books[0].c[0][0], latin1Verse);
+
+  // 7. Declaracion XML contradictoria (declara ISO-8859-1 pero bytes reales son UTF-8) + correccion manual
+  const mismatchedBytes = encodeUtf8(makeZef("ISO-8859-1", latin1Verse));
+  const rMismatch = BIB.inspectBibleImport(mismatchedBytes, "rvp-mismatch.xml");
+  assert.equal(rMismatch.encoding, "iso-8859-1");
+  assert.equal(rMismatch.ambiguous, true);
+  assert.ok(rMismatch.warnings.some(w => /UTF-8/i.test(w)), "Debe advertir posible UTF-8 mal declarado");
+  const rManualFix = BIB.inspectBibleImport(mismatchedBytes, "rvp-mismatch.xml", { encoding: "utf-8" });
+  assert.equal(rManualFix.encoding, "utf-8");
+  assert.equal(rManualFix.encodingSource, "manual");
+  assert.equal(rManualFix.bible.books[0].c[0][0], latin1Verse);
+});
+
+test("Importador Biblico Pro: CDATA, entidades HTML, etiquetas anidadas, saltos de linea, comentarios y numeracion discontinua", () => {
+  const complexZefania = `<?xml version="1.0" encoding="UTF-8"?>
+<XMLBIBLE biblename="Biblia Fidelidad Total" version="2.0.1.18">
+  <INFORMATION>
+    <title>Biblia Fidelidad Total</title>
+    <identifier>BFT</identifier>
+    <language>es</language>
+    <rights>Dominio Prueba</rights>
+  </INFORMATION>
+  <!-- <BIBLEBOOK bnumber="99" bname="Falso"><CHAPTER cnumber="1"><VERS vnumber="1">No debe existir</VERS></CHAPTER></BIBLEBOOK> -->
+  <BIBLEBOOK bnumber="43" bname="Juan" bsname="Jn">
+    <CHAPTER cnumber="3">
+      <CAPTION vref="16">El amor de Dios</CAPTION>
+      <VERS vnumber="16"><![CDATA[Porque de tal manera amó Dios al mundo: "A & B" <literal>,
+que ha dado a su Hijo unigénito.]]></VERS>
+    </CHAPTER>
+  </BIBLEBOOK>
+  <BIBLEBOOK bnumber="40" bname='Mateo' bsname='Mt'>
+    <CHAPTER cnumber="17">
+      <VERS vnumber="20">Jes&uacute;s les dijo: &ldquo;Si tuvierais fe&rdquo; &mdash;ni&ntilde;o&mdash; &amp;lt;fe&amp;gt;.<NOTE>Nota al pie ignorada</NOTE></VERS>
+      <VERS vnumber="22">Y estando <STYLE css="color:#ff0000"><GRAM str="G1161">ellos</GRAM></STYLE> en Galilea;<br/>les dijo Jes&uacute;s: &#147;Am&eacute;n&#148;.</VERS>
+    </CHAPTER>
+    <CHAPTER cnumber="19">
+      <VERS vnumber="14">Pero Jesús dijo: Dejad a los niños venir a mí.</VERS>
+    </CHAPTER>
+  </BIBLEBOOK>
+</XMLBIBLE>`;
+
+  const res = BIB.inspectBibleImport(complexZefania, "bft.xml");
+  assert.equal(res.format, "zefania");
+  assert.equal(res.bible.version, "BFT");
+  assert.equal(res.bible.title, "Biblia Fidelidad Total");
+
+  // Estadisticas REALES (no cuenta capitulos ni versiculos ausentes!)
+  assert.equal(res.stats.bookCount, 2);
+  assert.equal(res.stats.chapterCount, 3);
+  assert.equal(res.stats.verseCount, 4);
+  assert.ok(res.sampleVerses.length >= 2, "Debe incluir muestra de versiculos para previsualizacion");
+  assert.ok(res.warnings.some(w => /orden/i.test(w)), "Debe advertir libros fuera de orden reordenados por bnumber");
+  assert.ok(res.warnings.some(w => /discontinu/i.test(w)), "Debe advertir capitulos/versiculos discontinuos");
+
+  // Libros ordenados por bnumber explicito: Mateo (40) antes de Juan (43)
+  assert.equal(res.bible.books[0].n, "Mateo");
+  assert.equal(res.bible.books[0].num, 40);
+  assert.equal(res.bible.books[1].n, "Juan");
+  assert.equal(res.bible.books[1].num, 43);
+
+  // CDATA preservado integramente (con <literal>, &, comillas y salto de linea)
+  const jn316 = BIB.parseReference(res.bible, "jn 3:16");
+  assert.ok(jn316);
+  assert.equal(jn316.text, 'Porque de tal manera amó Dios al mundo: "A & B" <literal>,\nque ha dado a su Hijo unigénito.');
+
+  // Entidades HTML + CP1252 + sin doble decodificacion &amp;lt; + nota eliminada + etiquetas anidadas + <br/>
+  const mt1720 = BIB.parseReference(res.bible, "Mateo 17:20");
+  assert.equal(mt1720.text, "Jesús les dijo: “Si tuvierais fe” —niño— &lt;fe&gt;.");
+  const mt1722 = BIB.parseReference(res.bible, "Mateo 17:22");
+  assert.equal(mt1722.text, "Y estando ellos en Galilea;\nles dijo Jesús: “Amén”.");
+
+  // Versiculo ausente (Mateo 17:21) NO se inventa ni desplaza el 22
+  assert.equal(BIB.parseReference(res.bible, "Mateo 17:21"), null);
+  const mtRange = BIB.parseReference(res.bible, "Mateo 17:20-22");
+  assert.equal(mtRange.reference, "Mateo 17:20, 22");
+  assert.ok(mtRange.text.includes("20 ") && mtRange.text.includes("22 ") && !mtRange.text.includes("21 "));
+
+  // Navegacion stepVerse salta huecos de versiculos (17:20 <-> 17:22) y capitulos ausentes (17:22 <-> 19:14)
+  assert.equal(BIB.stepVerse(res.bible, "Mateo 17:20", 1).reference, "Mateo 17:22");
+  assert.equal(BIB.stepVerse(res.bible, "Mateo 17:22", -1).reference, "Mateo 17:20");
+  assert.equal(BIB.stepVerse(res.bible, "Mateo 17:22", 1).reference, "Mateo 19:14");
+  assert.equal(BIB.stepVerse(res.bible, "Mateo 19:14", -1).reference, "Mateo 17:22");
+
+  // Biblia parcial NT-only: buscar Genesis NO debe caer en Mateo; buscar Joao (portugues) encuentra Juan
+  assert.equal(BIB.parseReference(res.bible, "gen 1:1"), null);
+  assert.equal(BIB.parseReference(res.bible, "João 3:16").reference, "Juan 3:16");
+
+  // OpenSong con etiqueta <b> negrita anidada dentro de <v> no debe romper libros
+  const osNestedBold = `<bible name="OpenSong Negrita"><b n="1ª Corintios" number="46"><c n="13"><v n="4">El amor es <b>sufrido</b>, es benigno.</v></c></b></bible>`;
+  const osRes = BIB.inspectBibleImport(osNestedBold, "os-bold.xml");
+  assert.equal(osRes.stats.bookCount, 1);
+  assert.equal(BIB.parseReference(osRes.bible, "1ª Corintios 13:4").text, "El amor es sufrido, es benigno.");
+
+  // Zefania sin bname (solo bnumber), versiculo 0 (epigrafe) y versiculo duplicado -> no desplaza v.1 y emite advertencias
+  const zefEdge = `<?xml version="1.0" encoding="UTF-8"?><XMLBIBLE biblename="Zefania Bordes"><BIBLEBOOK bnumber="19"><CHAPTER cnumber="23"><VERS vnumber="0">Salmo de David.</VERS><VERS vnumber="1">Jehová es mi pastor.</VERS><VERS vnumber="1">Nada me faltará.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`;
+  const zefEdgeRes = BIB.inspectBibleImport(zefEdge, "bordes.xml");
+  assert.equal(zefEdgeRes.bible.books[0].n, "Salmos");
+  assert.equal(zefEdgeRes.stats.verseCount, 1);
+  assert.ok(BIB.parseReference(zefEdgeRes.bible, "Salmos 23:1").text.includes("Jehová es mi pastor.") && BIB.parseReference(zefEdgeRes.bible, "Salmos 23:1").text.includes("Nada me faltará."));
+  assert.ok(zefEdgeRes.warnings.some(w => /versículo 0/i.test(w)), "Debe advertir sobre versiculo 0");
+  assert.ok(zefEdgeRes.warnings.some(w => /duplicado/i.test(w)), "Debe advertir sobre versiculo duplicado");
+  assert.ok(zefEdgeRes.warnings.some(w => /nombre/i.test(w)), "Debe advertir sobre nombre de libro inferido por bnumber");
+
+  // OSIS formato contenedor (<verse osisID="...">texto</verse>) con titulo de libro y <lb/>
+  const osisCont = `<?xml version="1.0" encoding="UTF-8"?><osis><osisText><div type="book" osisID="Ps"><title>Salmos</title><verse osisID="Ps.23.1">Jehová es mi pastor;<lb/>nada me faltará.<note>nota</note></verse></div></osisText></osis>`;
+  const osisContRes = BIB.inspectBibleImport(osisCont, "osis-cont.xml");
+  assert.equal(osisContRes.bible.books[0].n, "Salmos");
+  assert.equal(BIB.parseReference(osisContRes.bible, "Salmos 23:1").text, "Jehová es mi pastor;\nnada me faltará.");
+
+  // CSV con punto y coma, TSV tabulado y CSV de 5 columnas + JSON arreglo de libros (Bodruk)
+  const semiCsv = `libro;capitulo;versiculo;texto\nJuan;3;16;Porque de tal manera, amó Dios al mundo.`;
+  assert.equal(BIB.parseReference(BIB.parseImportedBible(semiCsv, "semi.csv"), "Juan 3:16").text, "Porque de tal manera, amó Dios al mundo.");
+  const tsv5 = `43\tJuan\t3\t16\tTexto tabulado; con coma, ñ y á.`;
+  assert.equal(BIB.parseReference(BIB.parseImportedBible(tsv5, "bib.tsv"), "Juan 3:16").text, "Texto tabulado; con coma, ñ y á.");
+  const bodrukJson = JSON.stringify([{ name: "Génesis", abbrev: "gn", chapters: [["En el principio creó Dios los cielos y la tierra."]] }]);
+  assert.equal(BIB.parseReference(BIB.parseImportedBible(bodrukJson, "es_rvr.json"), "Génesis 1:1").text, "En el principio creó Dios los cielos y la tierra.");
+
+  // Compatibilidad retroactiva RV1909 + lookupSamePassage entre Biblia completa (66) y Biblia parcial (NT)
+  const rv1909Raw = new Uint8Array(fs.readFileSync(path.join(WEB, "bible-rvr1909.json")));
+  const rvInsp = BIB.inspectBibleImport(rv1909Raw, "bible-rvr1909.json");
+  assert.equal(rvInsp.stats.bookCount, 66);
+  assert.equal(rvInsp.stats.chapterCount, 1189);
+  assert.equal(rvInsp.stats.verseCount, 31084);
+  const mappedToPartial = BIB.lookupSamePassage(res.bible, 42, 3, 16, 16, { n: "Juan", num: 43 });
+  assert.ok(mappedToPartial && mappedToPartial.reference === "Juan 3:16", "lookupSamePassage debe mapear Juan 3:16 hacia una Biblia parcial NT");
+});
+
+test("Fidelidad Buscador -> Proyeccion OBS, Previsualizacion UI y Proteccion contra sobrescritura", () => {
+  // 1. Paridad exacta entre texto en buscador/capitulo y texto renderizado en OBS (/stage)
+  const specialXml = `<?xml version="1.0" encoding="UTF-8"?><XMLBIBLE biblename="Paridad OBS" acronym="PAR"><BIBLEBOOK bnumber="19" bname="Salmos"><CHAPTER cnumber="23"><VERS vnumber="1"><![CDATA[¡Jehová es mi pastor; <nada> & "nadie" me faltará!\nEn lugares de delicados pastos —niño— me hará descansar.]]></VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`;
+  const parsed = BIB.parseImportedBible(specialXml, "paridad.xml");
+  const searchHit = BIB.searchText(parsed, "delicados pastos", 5)[0];
+  const chapterEntry = BIB.getChapterVerses(parsed.books[0], 23)[0];
+  assert.ok(searchHit && chapterEntry);
+  assert.equal(searchHit.text, chapterEntry.text);
+
+  const scItem = CAT.createNewOverlayItem("scripture", "sc-01");
+  scItem.content.reference = searchHit.reference;
+  scItem.content.version = searchHit.version;
+  scItem.content.verse = searchHit.text;
+  scItem.content.paginateLong = false;
+  const stageHtml = RND.renderInnerCardHtml(scItem, { logoUrl: "" }, 0);
+  const m = stageHtml.match(/<div class="jv-sc-verse[^"]*">([\s\S]*?)<\/div>/);
+  assert.ok(m, "No se encontro .jv-sc-verse en HTML de proyeccion OBS");
+  const decodedStageVerse = BIB.decodeXmlEntities(m[1]);
+  assert.equal(decodedStageVerse, searchHit.text, "El texto proyectado en OBS difiere del texto en el buscador");
+
+  // Verificar que CSS preserva saltos de linea tanto en Studio (.bib-vtxt) como en OBS (.jv-sc-verse)
+  const stageCss = fs.readFileSync(path.join(WEB, "styles-stage.css"), "utf8");
+  const studioCss = fs.readFileSync(path.join(WEB, "styles-studio.css"), "utf8");
+  assert.ok(/\.jv-sc-verse\s*\{[^}]*white-space\s*:\s*pre-line/i.test(stageCss), ".jv-sc-verse debe usar white-space: pre-line");
+  assert.ok(/\.bib-vtxt\s*\{[^}]*white-space\s*:\s*pre-line/i.test(studioCss), ".bib-vtxt debe usar white-space: pre-line");
+
+  // 2. Verificar elementos de previsualizacion previa a importar y lectura binaria ArrayBuffer
+  const studioHtml = fs.readFileSync(path.join(WEB, "studio.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+  for (const id of ["impBibFormatBadge", "impBibEncodingBadge", "impBibEncodingSelect", "impBibStatBooks", "impBibStatChapters", "impBibStatVerses", "bibleImportSampleList", "bibleImportWarningsBox", "bibleImportCollisionBox", "impBibAllowOverwrite"]) {
+    assert.ok(studioHtml.includes(`id="${id}"`), `Falta elemento de previsualizacion #${id} en studio.html`);
+  }
+  assert.ok(studioJs.includes("readAsArrayBuffer") && studioJs.includes("inspectBibleImport") && studioJs.includes("onBibleImportEncodingChanged") && studioJs.includes("refreshBibleImportCollisionNotice"),
+    "studio-app.js debe leer ArrayBuffer, previsualizar con inspectBibleImport y soportar cambio manual de codificacion y aviso de colision");
+
+  // 3. Proteccion servidor C++ contra sobrescritura accidental (allowOverwrite=false por defecto) y rollback de saveBiblesIndex
+  const ovSrv = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "overlay-server.cpp"), "utf8");
+  const ovHdr = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "overlay-server.hpp"), "utf8");
+  assert.ok(ovSrv.includes("realBookCount") && ovSrv.includes("realChapterCount") && ovSrv.includes('toBool(false)') && ovSrv.includes("sendJson(socket, 409"),
+    "overlay-server.cpp debe contar libros/capitulos/versiculos reales, usar allowOverwrite=false por defecto y responder HTTP 409");
+  assert.ok(ovHdr.includes("bool saveBiblesIndex() const;"), "overlay-server.hpp debe declarar bool saveBiblesIndex() const");
+  assert.ok(ovSrv.includes("bool OverlayServer::saveBiblesIndex() const") && ovSrv.includes("if (!saveBiblesIndex())") && ovSrv.includes("atomicRestoreRawBytes") && ovSrv.includes("biblesIndex_ = prevIndex;"),
+    "overlay-server.cpp debe verificar saveBiblesIndex() y revertir estado/archivo en caso de fallo");
+  assert.equal(studioJs.includes("existing ? allowOverwrite : true"), false,
+    "studio-app.js no debe enviar allowOverwrite=true por defecto");
+  assert.ok(studioJs.includes("collisionSlug") && studioJs.includes("allowOverwrite: false"),
+    "studio-app.js debe vincular la confirmacion de reemplazo a la sigla especifica y usar allowOverwrite=false por defecto");
+});
+
+test("Regresion Biblias parciales, seleccion discontinua (16,18), cambio de traduccion EN AIRE y fidelidad E2E", () => {
+  // 1. Reproduccion exacta: Juan 1:1 NO debe devolver Mateo 1:1 en Biblia parcial cuando sourceBook esta definido
+  const mateoOnly = BIB.parseImportedBible(
+    `<XMLBIBLE biblename="Solo Mateo" acronym="SMT"><BIBLEBOOK bnumber="40" bname="Mateo"><CHAPTER cnumber="1"><VERS vnumber="1">Libro de la genealogía de Jesucristo.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`,
+    "solo-mateo.xml"
+  );
+  assert.equal(BIB.lookupSamePassage(mateoOnly, 0, 1, 1, 1, { n: "Juan", num: 43 }), null,
+    "lookupSamePassage con sourceBook=Juan no debe recurrir al indice posicional 0 (Mateo)");
+  assert.equal(BIB.lookupSamePassage(mateoOnly, 0, 1, 1, 1, { n: "Juan" }), null);
+  assert.equal(BIB.lookupSamePassage(mateoOnly, 0, 1, 1, 1, { num: 43 }), null);
+  assert.equal(BIB.lookupSamePassage(mateoOnly, 0, 1, 1, 1, {}), null);
+  const mateoHit = BIB.lookupSamePassage(mateoOnly, 42, 1, 1, 1, { n: "Mateo", num: 40 });
+  assert.ok(mateoHit && mateoHit.reference === "Mateo 1:1", "Debe encontrar Mateo por sourceBook aunque bookIdx sea distinto");
+
+  // 2. Preservacion exacta de seleccion discontinua [16, 18] (NUNCA expandir a 16, 17, 18)
+  const trSpanish = BIB.parseImportedBible(
+    `<XMLBIBLE biblename="Traduccion ES" acronym="TES">
+      <BIBLEBOOK bnumber="19" bname="Salmos"><CHAPTER cnumber="23"><VERS vnumber="1">Jehová es mi pastor; nada me faltará.</VERS></CHAPTER></BIBLEBOOK>
+      <BIBLEBOOK bnumber="43" bname="Juan"><CHAPTER cnumber="3">
+        <VERS vnumber="16">Porque de tal manera amó Dios al mundo.</VERS>
+        <VERS vnumber="17">Porque no envió Dios a su Hijo al mundo para condenar al mundo.</VERS>
+        <VERS vnumber="18">El que en él cree, no es condenado.</VERS>
+      </CHAPTER></BIBLEBOOK>
+    </XMLBIBLE>`,
+    "tes.xml"
+  );
+  const trEnglish = BIB.parseImportedBible(
+    `<XMLBIBLE biblename="English Translation" acronym="TEN">
+      <BIBLEBOOK bnumber="19" bname="Psalms"><CHAPTER cnumber="23"><VERS vnumber="1">The LORD is my shepherd; I shall not want.</VERS></CHAPTER></BIBLEBOOK>
+      <BIBLEBOOK bnumber="43" bname="John"><CHAPTER cnumber="3">
+        <VERS vnumber="16">For God so loved the world.</VERS>
+        <VERS vnumber="17">For God sent not his Son into the world to condemn the world.</VERS>
+        <VERS vnumber="18">He that believeth on him is not condemned.</VERS>
+      </CHAPTER></BIBLEBOOK>
+    </XMLBIBLE>`,
+    "ten.xml"
+  );
+  const trPartialNo18 = BIB.parseImportedBible(
+    `<XMLBIBLE biblename="Parcial Sin 18" acronym="P18">
+      <BIBLEBOOK bnumber="43" bname="Juan"><CHAPTER cnumber="3">
+        <VERS vnumber="16">Solo versiculo 16 presente.</VERS>
+      </CHAPTER></BIBLEBOOK>
+    </XMLBIBLE>`,
+    "p18.xml"
+  );
+
+  // lookupSamePassage con array discontinuo [16, 18]
+  const discHit = BIB.lookupSamePassage(trEnglish, 1, 3, [16, 18], null, { n: "Juan", num: 43 });
+  assert.ok(discHit);
+  assert.equal(discHit.reference, "John 3:16, 18");
+  assert.deepEqual(Array.from(discHit.verseNums), [16, 18]);
+  assert.equal(discHit.text.includes("condemn the world"), false, "No debe incluir versiculo 17 al mapear [16, 18]");
+
+  // parseReference directo con seleccion discontinua "Juan 3:16, 18"
+  const parsedDisc = BIB.parseReference(trEnglish, "Juan 3:16, 18");
+  assert.ok(parsedDisc);
+  assert.equal(parsedDisc.reference, "John 3:16, 18");
+  assert.deepEqual(Array.from(parsedDisc.verseNums), [16, 18]);
+
+  // 3. Cambio de traduccion cuando buscador (Salmos 23:1) != EN AIRE (Juan 3:16, 18)
+  const onAirHit = BIB.buildMultiVerseHit(trSpanish, 1, 3, [16, 18]);
+  assert.equal(onAirHit.reference, "Juan 3:16, 18");
+  const livePassageMeta = {
+    reference: onAirHit.reference,
+    bookName: onAirHit.bookName,
+    bookNum: onAirHit.bookNum,
+    chapter: onAirHit.chapter,
+    verseNums: onAirHit.verseNums.slice()
+  };
+
+  // Traducir la referencia realmente EN AIRE hacia trEnglish (con y sin passageMeta)
+  const resWithMeta = BIB.resolvePassageInBible(trEnglish, livePassageMeta);
+  assert.equal(resWithMeta.complete, true);
+  assert.equal(resWithMeta.hit.reference, "John 3:16, 18");
+  assert.deepEqual(Array.from(resWithMeta.hit.verseNums), [16, 18]);
+
+  const resByRefOnly = BIB.resolvePassageInBible(trEnglish, { reference: "Juan 3:16, 18" });
+  assert.equal(resByRefOnly.complete, true);
+  assert.equal(resByRefOnly.hit.reference, "John 3:16, 18");
+  assert.deepEqual(Array.from(resByRefOnly.hit.verseNums), [16, 18]);
+
+  // Si falta el libro o algun versiculo en la traduccion destino, detectar incompleto / no encontrado para conservar proyeccion
+  const resMissingBook = BIB.resolvePassageInBible(mateoOnly, livePassageMeta);
+  assert.equal(resMissingBook.hit, null);
+  assert.equal(resMissingBook.complete, false);
+
+  const resMissing18 = BIB.resolvePassageInBible(trPartialNo18, livePassageMeta);
+  assert.equal(resMissing18.complete, false);
+  assert.deepEqual(Array.from(resMissing18.missingVerses), [18]);
+
+  // Verificar que studio-app.js usa el controlador de sesion sin condiciones de carrera
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+  assert.ok(
+    studioJs.includes("buildPassageMeta") &&
+    studioJs.includes("createBibleSessionController") &&
+    studioJs.includes("sess.switchBible") &&
+    studioJs.includes("const prevVerses = Array.isArray(bibSelectedVerses)"),
+    "studio-app.js debe usar createBibleSessionController, preservar prevVerses exactos y traducir el overlay EN AIRE"
+  );
+
+  // 4. Fidelidad completa de punta a punta: archivo Windows-1252 + CDATA -> importacion -> almacenamiento JSON -> recarga -> buscador -> previsualizacion -> salida OBS
+  const CP1252_REV = new Map([
+    [0x201C, 0x93], [0x201D, 0x94], [0x2014, 0x97], [0x2026, 0x85]
+  ]);
+  const encodeWin1252 = (s) => {
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      const cp = s.charCodeAt(i);
+      out[i] = CP1252_REV.has(cp) ? CP1252_REV.get(cp) : (cp & 0xFF);
+    }
+    return out;
+  };
+  const expectedText = '¡Señor, tú eres bueno! —dijo “niño” <A & B>…\nEn el principio creó Dios áéíóú ñ Ñ.';
+  const rawXml = `<?xml version="1.0" encoding="windows-1252"?>\n<XMLBIBLE biblename="Fidelidad E2E" acronym="FE2E"><BIBLEBOOK bnumber="19" bname="Salmos"><CHAPTER cnumber="23"><VERS vnumber="1"><![CDATA[${expectedText}]]></VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`;
+
+  // Archivo -> Importacion + Previsualizacion
+  const inspected = BIB.inspectBibleImport(encodeWin1252(rawXml), "fe2e.xml");
+  assert.equal(inspected.encoding, "windows-1252");
+  assert.equal(inspected.sampleVerses[0].text, expectedText);
+
+  // Almacenamiento JSON -> Recarga (como hace overlay-server.cpp + loadBibleUrl)
+  const storedBytes = new Uint8Array(Buffer.from(JSON.stringify(inspected.bible), "utf8"));
+  const reloaded = BIB.parseImportedBible(storedBytes, "fe2e.json");
+  assert.equal(reloaded.books[0].c[22][0], expectedText);
+
+  // Buscador + Capitulo
+  const chapterVerse = BIB.getChapterVerses(reloaded.books[0], 23)[0];
+  const searchVerse = BIB.searchText(reloaded, "principio creo dios", 5)[0];
+  assert.equal(chapterVerse.text, expectedText);
+  assert.equal(searchVerse.text, expectedText);
+
+  // Salida OBS (/stage via renderer.js)
+  const scItem = CAT.createNewOverlayItem("scripture", "sc-01");
+  scItem.content.reference = searchVerse.reference;
+  scItem.content.version = searchVerse.version;
+  scItem.content.verse = searchVerse.text;
+  scItem.content.paginateLong = false;
+  const obsHtml = RND.renderInnerCardHtml(scItem, { logoUrl: "" }, 0);
+  const obsMatch = obsHtml.match(/<div class="jv-sc-verse[^"]*">([\s\S]*?)<\/div>/);
+  assert.ok(obsMatch, "No se encontro .jv-sc-verse en salida OBS");
+  assert.equal(BIB.decodeXmlEntities(obsMatch[1]), expectedText, "Texto proyectado en OBS debe ser identico al archivo original");
 });
 
 // 7. Activos 100% offline (fuentes reales presentes + 0 CDNs externos + stage diffing)
@@ -561,7 +987,8 @@ test("Regresion Red Team P0/P1: CSP sandbox SVG, 0 onclick XSS, DPAPI, lifecycle
   const portUninst = fs.readFileSync(path.join(ROOT, "installer", "Desinstalar-Portable.ps1"), "utf8");
   assert.ok(portUninst.includes("RunAs") && portUninst.includes("Administrator"), "Desinstalar-Portable.ps1 debe auto-elevar UAC");
   const ciTxt = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build-release.yml"), "utf8");
-  assert.ok(ciTxt.includes("MANUAL-USUARIO.md"), "CI/CD debe incluir MANUAL-USUARIO.md en el ZIP portable");
+  assert.ok(ciTxt.includes("IglesiaObsSuite.iss") && !ciTxt.includes("Compress-Archive"), "CI debe generar el instalador conjunto sin ZIP portable");
+  assert.ok(issTxt.includes("MANUAL-USUARIO.md"), "El instalador de MultiSuite debe incluir el manual");
 
   // 9. Auditoria forense 2: SignalToken thread-safe, Range 1MB, shutdown GPU true, POST-only step, purga PinRateLimiter, messages-ui r.ok
   const rtmpTgt = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "stream-target.cpp"), "utf8");
@@ -669,6 +1096,268 @@ test("Flujo UX OBS v1.0.0: deteccion por escena/ojito, orden superior, pulso 3s,
   const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
   assert.ok(studioJs.includes("/api/obs/attach") && studioJs.includes("/api/obs/test-pulse"),
     "Overlays studio-app.js debe integrar boton 1-clic de conexion OBS y pulso de prueba");
+});
+
+// ============================================================================
+// PRUEBAS FUNCIONALES DE COMPORTAMIENTO REAL (CONCURRENCIA, RANGOS LARGOS,
+// DOS OVERLAYS SCRIPTURE, RECUPERACION ANTE FALLO DE CARGA Y BINARIOS)
+// ============================================================================
+test("Rangos largos sin truncamiento: Juan 3:1-10, Salmo 119 completo (176 v.), seleccion discontinua > 8 v. y paginacion sin perdida", () => {
+  const rv1909 = JSON.parse(fs.readFileSync(path.join(WEB, "bible-rvr1909.json"), "utf8"));
+
+  // 1. Juan 3:1-10 (sin truncamiento silencioso a 1-8)
+  const jn1_10 = BIB.parseReference(rv1909, "Juan 3:1-10");
+  assert.ok(jn1_10);
+  assert.equal(jn1_10.reference, "Juan 3:1-10");
+  assert.deepEqual(Array.from(jn1_10.verseNums), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const jn1_10Res = BIB.resolvePassageInBible(rv1909, "Juan 3:1-10");
+  assert.equal(jn1_10Res.complete, true);
+  assert.equal(jn1_10Res.hit.verseNums.length, 10);
+
+  // Limite real del capitulo: Juan 3 tiene 36 versiculos -> 1-37 debe ser rechazado (no clampeado)
+  assert.equal(BIB.parseReference(rv1909, "Juan 3:1-36").verseNums.length, 36);
+  assert.equal(BIB.parseReference(rv1909, "Juan 3:1-37"), null);
+
+  // Paginacion automatica de Juan 3:1-10 sin perder contenido
+  const jnPages = RND.splitVersePages(jn1_10.text, 185);
+  assert.ok(jnPages.length >= 4, `Juan 3:1-10 debe paginarse en varias paginas legibles, obtuvo ${jnPages.length}`);
+  const jnJoined = jnPages.join(" ").replace(/\s+/g, " ").trim();
+  assert.equal(jnJoined, jn1_10.text.replace(/\s+/g, " ").trim(), "La paginacion de Juan 3:1-10 perdio contenido");
+
+  // 2. Salmo 119 completo (176 versiculos)
+  const ps119 = BIB.parseReference(rv1909, "Salmos 119:1-176");
+  assert.ok(ps119);
+  assert.equal(ps119.reference, "Salmos 119:1-176");
+  assert.equal(ps119.verseNums.length, 176);
+  assert.equal(ps119.verseStart, 1);
+  assert.equal(ps119.verseEnd, 176);
+  assert.equal(BIB.parseReference(rv1909, "Salmos 119:1-177"), null);
+
+  const ps119FullHit = BIB.buildChapterHit(rv1909, 18, 119);
+  assert.equal(ps119FullHit.reference, "Salmos 119:1-176");
+  assert.equal(ps119FullHit.text, ps119.text);
+
+  // Paginacion completa de Salmo 119 sin perdida de ningun versiculo
+  const ps119Pages = RND.splitVersePages(ps119.text, 185);
+  assert.ok(ps119Pages.length >= 70, `Salmo 119 completo debe paginarse en >=70 paginas, obtuvo ${ps119Pages.length}`);
+  assert.equal(ps119Pages.join(" ").replace(/\s+/g, " ").trim(), ps119.text.replace(/\s+/g, " ").trim(),
+    "La paginacion de Salmo 119 completo perdio contenido");
+  const lastPageDisp = RND.resolveVerseDisplay({ verse: ps119.text, paginateLong: true, pageIndex: ps119Pages.length - 1, maxCharsPerPage: 185 });
+  assert.equal(lastPageDisp.totalPages, ps119Pages.length);
+  assert.ok(lastPageDisp.text.includes("176 ") || ps119Pages[ps119Pages.length - 2].includes("176 "), "El ultimo versiculo 176 debe estar presente al final de la paginacion");
+
+  // 3. Seleccion discontinua superior a 8 versiculos (12 versiculos alternos)
+  const discQuery = "Juan 3:1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23";
+  const discExpected = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23];
+  const discHit = BIB.parseReference(rv1909, discQuery);
+  assert.ok(discHit);
+  assert.equal(discHit.reference, discQuery);
+  assert.deepEqual(Array.from(discHit.verseNums), discExpected);
+  const discRes = BIB.resolvePassageInBible(rv1909, discQuery);
+  assert.equal(discRes.complete, true);
+  assert.deepEqual(Array.from(discRes.hit.verseNums), discExpected);
+  assert.equal(discHit.text.includes("2 "), false, "No debe incluir versiculos no seleccionados en seleccion discontinua > 8");
+
+  // 4. Rechazo limpio de archivo binario/cifrado propietario (.bib u otros) + soporte extension .xmm con titulo acentuado
+  const fakeEncrypted = new Uint8Array(256);
+  for (let i = 0; i < fakeEncrypted.length; i++) fakeEncrypted[i] = (i * 37 + 11) & 0xFF;
+  assert.throws(() => BIB.inspectBibleImport(fakeEncrypted, "es_rv1960.bib"), /binario|cifrado/i);
+  const xmmSample = `\uFEFF<?xml version="1.0"?><bible><b n="Juan"><c n="3"><v n="16">\n Porque tanto amó Dios al mundo. </v></c></b></bible>`;
+  const xmmRes = BIB.inspectBibleImport(xmmSample, "Nueva Traducción Viviente.xmm");
+  assert.equal(xmmRes.format, "opensong");
+  assert.equal(xmmRes.bible.title, "Nueva Traducción Viviente");
+  assert.equal(xmmRes.bible.version, "NTV");
+  const rv60Res = BIB.inspectBibleImport(xmmSample, "Reina-Valera 1960.xmm");
+  assert.equal(rv60Res.bible.title, "Reina-Valera 1960");
+  assert.equal(rv60Res.bible.version, "RV1960");
+  assert.ok(fs.readFileSync(path.join(WEB, "studio.html"), "utf8").includes(".xmm"), "studio.html debe aceptar archivos .xmm en el selector");
+});
+
+await testAsync("Comportamiento real: concurrencia A -> B -> C desordenada, dos overlays scripture y recuperacion ante fallo de carga", async () => {
+  const makeBible = (ver, jn16, jn18, ps1) => BIB.parseImportedBible(
+    `<XMLBIBLE biblename="Biblia ${ver}" acronym="${ver}">
+      <BIBLEBOOK bnumber="19" bname="Salmos"><CHAPTER cnumber="23"><VERS vnumber="1">${ps1}</VERS></CHAPTER></BIBLEBOOK>
+      <BIBLEBOOK bnumber="43" bname="Juan"><CHAPTER cnumber="3">
+        <VERS vnumber="16">${jn16}</VERS>
+        <VERS vnumber="17">Versiculo 17 intermedio (${ver}).</VERS>
+        <VERS vnumber="18">${jn18}</VERS>
+      </CHAPTER></BIBLEBOOK>
+    </XMLBIBLE>`,
+    `${ver}.xml`
+  );
+
+  const bibles = {
+    INIT: makeBible("VER_INIT", "Texto INIT 3:16", "Texto INIT 3:18", "Salmo INIT 23:1"),
+    A: makeBible("VER_A", "Texto A 3:16", "Texto A 3:18", "Salmo A 23:1"),
+    B: makeBible("VER_B", "Texto B 3:16", "Texto B 3:18", "Salmo B 23:1"),
+    C: makeBible("VER_C", "Texto C 3:16", "Texto C 3:18", "Salmo C 23:1")
+  };
+  const metas = {
+    INIT: { id: "INIT", version: "VER_INIT", title: "Biblia Inicial", url: "/bibles/init.json" },
+    A: { id: "A", version: "VER_A", title: "Biblia A", url: "/bibles/a.json" },
+    B: { id: "B", version: "VER_B", title: "Biblia B", url: "/bibles/b.json" },
+    C: { id: "C", version: "VER_C", title: "Biblia C", url: "/bibles/c.json" },
+    FAIL: { id: "FAIL", version: "VER_FAIL", title: "Biblia Rota", url: "/bibles/fail.json" }
+  };
+
+  // Dos overlays biblicos simultaneos: scPrep preparado (visible=false) y scLive EN AIRE (visible=true)
+  const scPrep = CAT.createNewOverlayItem("scripture", "sc-01");
+  scPrep.id = "sc-prep";
+  scPrep.visible = false;
+  scPrep.content.reference = "Salmos 23:1";
+  scPrep.content.version = "VER_INIT";
+  scPrep.content.verse = "Salmo INIT 23:1";
+
+  const scLive = CAT.createNewOverlayItem("scripture", "sc-02");
+  scLive.id = "sc-live";
+  scLive.visible = true;
+  scLive.content.reference = "Juan 3:16, 18";
+  scLive.content.version = "VER_INIT";
+  scLive.content.verse = "16 Texto INIT 3:16 18 Texto INIT 3:18";
+  scLive.content.passageMeta = { reference: "Juan 3:16, 18", bookName: "Juan", bookNum: 43, chapter: 3, verseNums: [16, 18] };
+
+  const items = [scPrep, scLive];
+  const notifications = [];
+  const stateUpdates = [];
+  const abortedSignals = [];
+  const delays = { A: 55, B: 30, C: 10, FAIL: 15 };
+
+  const sess = BIB.createBibleSessionController({
+    initialBibleId: "INIT",
+    initialBibleData: Object.assign(bibles.INIT, { __loadedId: "INIT" }),
+    getBibleMeta: (id) => metas[id] || null,
+    loadBible: (meta, signal) => new Promise((resolve, reject) => {
+      if (signal) signal.addEventListener("abort", () => abortedSignals.push(meta.id));
+      setTimeout(() => {
+        if (meta.id === "FAIL") return reject(new Error("HTTP 500 disco ilegible"));
+        resolve(bibles[meta.id]);
+      }, delays[meta.id] ?? 10);
+    }),
+    getLiveScriptureItem: () => items.find(it => it.service === "scripture" && it.visible) || null,
+    isInstantAirEnabled: () => true,
+    onStateUpdated: (ev) => stateUpdates.push(ev),
+    onApplyLiveHit: (liveItem, hit) => {
+      liveItem.content.reference = hit.reference;
+      liveItem.content.version = hit.version;
+      liveItem.content.verse = hit.text;
+      liveItem.content.passageMeta = {
+        reference: hit.reference, bookName: hit.bookName, bookNum: hit.bookNum,
+        chapter: hit.chapter, verseNums: hit.verseNums.slice()
+      };
+    },
+    onNotify: (msg, kind) => notifications.push({ msg, kind })
+  });
+
+  // 1. Cambios rapidos A -> B -> C con respuestas desordenadas (C llega primero a 10ms, B a 30ms, A a 55ms)
+  const ctxBrowser = { prevBook: { n: "Salmos", num: 19 }, prevChapter: 23, prevVerses: [1] };
+  const pA = sess.switchBible("A", ctxBrowser);
+  const pB = sess.switchBible("B", ctxBrowser);
+  const pC = sess.switchBible("C", ctxBrowser);
+  const [rA, rB, rC] = await Promise.all([pA, pB, pC]);
+
+  assert.equal(rA.stale, true, "Solicitud A obsoleta debe descartarse");
+  assert.equal(rB.stale, true, "Solicitud B obsoleta debe descartarse");
+  assert.equal(rC.ok, true, "Ultima solicitud C debe ganar");
+  assert.equal(rC.stale, false);
+  assert.equal(sess.getState().activeBibleId, "C");
+  assert.equal(sess.getState().activeBibleData.version, "VER_C");
+  assert.ok(abortedSignals.includes("A") && abortedSignals.includes("B"), "Las solicitudes en vuelo A y B deben cancelarse via AbortController al elegir C");
+
+  // 2. Verificar que SOLO scLive (EN AIRE) se actualizo a VER_C (preservando [16,18]) y scPrep quedo intacto!
+  assert.equal(scLive.visible, true);
+  assert.equal(scLive.content.version, "VER_C");
+  assert.equal(scLive.content.reference, "Juan 3:16, 18");
+  assert.equal(scLive.content.verse, "16 Texto C 3:16 18 Texto C 3:18");
+  assert.equal(scPrep.visible, false, "Overlay preparado no debe encenderse al cambiar traduccion");
+  assert.equal(scPrep.content.version, "VER_INIT", "Overlay preparado no debe sobrescribirse al cambiar traduccion");
+  assert.equal(scPrep.content.reference, "Salmos 23:1");
+  assert.equal(scPrep.content.verse, "Salmo INIT 23:1");
+
+  // 3. Fallo de carga durante una proyeccion EN AIRE: conserva Biblia C y proyeccion actual sin pantalla vacia
+  notifications.length = 0;
+  const rFail = await sess.switchBible("FAIL", ctxBrowser);
+  assert.equal(rFail.ok, false);
+  assert.equal(rFail.stale, false);
+  assert.equal(rFail.livePreserved, true);
+  assert.equal(sess.getState().activeBibleId, "C", "Ante error de carga debe conservarse la Biblia anterior C");
+  assert.equal(sess.getState().activeBibleData.version, "VER_C");
+  assert.equal(scLive.visible, true, "La proyeccion EN AIRE nunca debe vaciarse ni apagarse por un fallo de carga");
+  assert.equal(scLive.content.reference, "Juan 3:16, 18");
+  assert.equal(scLive.content.verse, "16 Texto C 3:16 18 Texto C 3:18");
+  assert.ok(notifications.some(n => n.kind === "warn" && /conserva/i.test(n.msg)), "Debe mostrar aviso comprensible al operador");
+
+  // 4. Fallo tardio de solicitud obsoleta (FAIL a 40ms) despues de una seleccion posterior exitosa (B a 10ms)
+  notifications.length = 0;
+  delays.FAIL = 40;
+  delays.B = 10;
+  const pLateFail = sess.switchBible("FAIL", ctxBrowser);
+  const pWinB = sess.switchBible("B", ctxBrowser);
+  const [rLateFail, rWinB] = await Promise.all([pLateFail, pWinB]);
+  assert.equal(rLateFail.stale, true, "Un fallo obsoleto no debe afectar a la seleccion mas reciente");
+  assert.equal(rWinB.ok, true);
+  assert.equal(sess.getState().activeBibleId, "B");
+  assert.equal(scLive.content.version, "VER_B");
+  assert.equal(notifications.length, 0, "Un fallo obsoleto no debe emitir avisos falsos");
+});
+
+test("Ofrendas / QR Broadcast personalizable, clic para deseleccionar y boton Guardar humano", () => {
+  // 1. QR SVG con quiet zone ISO 4 modulos y colores personalizados
+  const baseMat = QR.encodeMatrix("https://tuiglesia.org/ofrendas");
+  const svgDefault = QR.generateSvg("https://tuiglesia.org/ofrendas");
+  const expectedDim = baseMat.size + 8; // quiet=4 en ambos lados
+  assert.ok(svgDefault.includes(`viewBox="0 0 ${expectedDim} ${expectedDim}"`), `QR debe incluir quiet zone ISO de 4 modulos (${expectedDim})`);
+
+  const svgCustom = QR.generateSvg("https://tuiglesia.org/ofrendas", { fg: "#1E3A8A", bg: "#FFFBEB", quiet: 5 });
+  assert.ok(svgCustom.includes('fill="#1E3A8A"') && svgCustom.includes('fill="#FFFBEB"'), "QR debe soportar colores personalizados sanitizados");
+  assert.ok(svgCustom.includes(`viewBox="0 0 ${baseMat.size + 10} ${baseMat.size + 10}"`), "QR debe respetar quiet zone configurable");
+
+  // 2. Renderizado Giving con qrSize, qrPadding, qrRadius, qrCaption y modos qrLayout
+  const gv = CAT.createNewOverlayItem("giving", "gv-01");
+  gv.content.qrText = "https://tuiglesia.org/dar";
+  gv.content.qrSize = 320;
+  gv.content.qrPadding = 16;
+  gv.content.qrRadius = 18;
+  gv.content.qrCaption = "ESCANEA AQUÍ";
+  gv.content.qrLayout = "qr-only";
+  const htmlOnly = RND.renderInnerCardHtml(gv, { logoUrl: "" }, 0);
+  assert.ok(htmlOnly.includes("--jv-qr-size:320px"), "Falta --jv-qr-size en tarjeta Giving");
+  assert.ok(htmlOnly.includes("--jv-qr-pad:16px"), "Falta --jv-qr-pad en tarjeta Giving");
+  assert.ok(htmlOnly.includes("--jv-qr-radius:18px"), "Falta --jv-qr-radius en tarjeta Giving");
+  assert.ok(htmlOnly.includes("jv-gv-qronly") && htmlOnly.includes("ESCANEA AQUÍ"), "Modo Solo QR Gigante debe renderizar .jv-gv-qronly y CTA");
+
+  gv.content.qrLayout = "hide";
+  const htmlHide = RND.renderInnerCardHtml(gv, { logoUrl: "" }, 0);
+  assert.equal(htmlHide.includes("jv-gv-qrbox"), false, "Modo Ocultar QR no debe renderizar .jv-gv-qrbox");
+
+  // 3. UI Studio: boton Guardar humano, clic para deseleccionar y controles QR
+  const studioHtml = fs.readFileSync(path.join(WEB, "studio.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+  assert.ok(studioHtml.includes('id="btnSaveState"') && studioHtml.includes('id="btnSaveInspector"') && studioHtml.includes('id="factoryResetModal"') && studioHtml.includes("manualSaveNow()"), "Faltan botones Guardar humanos (topbar + inspector) y modal Fabrica por servicio");
+  assert.ok(studioJs.includes("openFactoryResetModal") && studioJs.includes("executeFactoryReset") && studioJs.includes("renderVisualFontCardsHtml"), "Falta logica de Fabrica por servicio y selector visual de fuentes");
+  assert.ok(studioJs.includes("deselectCurrentOverlay") && studioJs.includes("rundownDeselectTimer") && studioJs.includes("bibDeselectTimer"), "Falta logica de clic para deseleccionar respetando doble clic");
+  assert.ok(studioJs.includes("buildGivingQrPreviewAndDiag") && studioJs.includes("__uQrPreset") && studioJs.includes("__uQrLayout"), "Faltan controles broadcast de QR en el inspector de Ofrendas");
+});
+
+test("Servidor Wi-Fi seguro: activar/desactivar, cambio PIN con cierre inmediato de sesion y reinicio diferido", () => {
+  const srvCpp = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "overlay-server.cpp"), "utf8");
+  const studioHtml = fs.readFileSync(path.join(WEB, "studio.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+
+  assert.ok(srvCpp.includes("broadcastAuthRevokedToRemoteSse") && srvCpp.includes("event: auth_revoked"), "Falta evento SSE auth_revoked para expulsar sesiones remotas al instante");
+  assert.ok(srvCpp.includes("revokeAllRemoteSessions") && srvCpp.includes("restartServer(deferRestart)"), "Cambiar PIN o revocar sesiones debe cerrar sesiones y reiniciar el servidor");
+  assert.ok(srvCpp.includes("/api/lan/pin") && srvCpp.includes("/api/lan/logout-all") && srvCpp.includes("/api/lan/restart") && srvCpp.includes("/api/auth/logout"), "Faltan endpoints de seguridad Wi-Fi en overlay-server.cpp");
+  assert.ok(srvCpp.includes("setLanAccess(enabled, /*deferRestart=*/true)"), "POST /api/lan debe usar reinicio diferido para no abortar el socket antes de enviar 200 OK");
+  assert.ok(srvCpp.includes("Max-Age=0; HttpOnly; SameSite=Strict"), "El servidor debe purgar cookie de sesion al cerrar sesion o responder 401");
+
+  assert.ok(studioHtml.includes('id="btnToggleLan"') && studioHtml.includes('id="customLanPinInput"') && studioHtml.includes('id="btnLogoutAllLan"') && studioHtml.includes('id="btnRestartLan"'), "Faltan controles de servidor Wi-Fi y seguridad en studio.html");
+  assert.ok(studioJs.includes('addEventListener("auth_revoked"') && studioJs.includes("forceRemoteLogout") && studioJs.includes("applyCustomLanPin") && studioJs.includes("logoutAllRemoteSessions") && studioJs.includes("restartLanServer"), "Falta cierre inmediato de sesion y controles Wi-Fi en studio-app.js");
+
+  // Opcion A: guardado explicito real + Escaleta limpia anti-accidentes + Dock OBS sin Deck ni ?pin= en URL
+  assert.ok(studioJs.includes("hasUnsavedChanges") && studioJs.includes("beforeunload") && studioJs.includes("__jveraOpenCardMenu"), "Falta guardado en borrador real (Opcion A) o menu contextual anti-accidentes");
+  assert.ok(studioHtml.includes('id="btnAddOverlayMenu"') && studioHtml.includes('id="rdCardMenu"') && studioHtml.includes('id="stageOptsPopover"'), "Faltan menus limpios de Escaleta y Opciones en studio.html");
+  const ovDock = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "ui", "overlays-dock.cpp"), "utf8");
+  assert.equal(ovDock.includes("deckBtn_"), false, "overlays-dock.cpp no debe mantener boton Deck eliminado");
+  assert.equal(ovDock.includes("studioLanAuthenticatedUrl"), false, "overlays-dock.cpp no debe exponer ?pin= en texto plano en enlaces Wi-Fi");
 });
 
 console.log(`\nResultado: ${passed} pruebas aprobadas.`);

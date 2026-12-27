@@ -3,6 +3,7 @@
 #include "ui/theme-styles.hpp"
 
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QVBoxLayout>
 
 namespace iglesia::ui {
@@ -54,29 +55,6 @@ void StreamCardWidget::buildUi()
     statusPill_->setAlignment(Qt::AlignCenter);
     statusPill_->setMinimumWidth(84);
     topRow->addWidget(statusPill_, 0, Qt::AlignTop);
-
-    auto *orderCol = new QVBoxLayout();
-    orderCol->setSpacing(2);
-    const QString orderStyle = QStringLiteral(
-        "QPushButton { background-color: #1F2636; color: #94A3B8; border: 1px solid #2F3A52; border-radius: 4px; font-size: 9px; font-weight: 700; padding: 0; }"
-        "QPushButton:hover { background-color: #2B3650; color: #FFFFFF; border-color: #38BDF8; }"
-        "QPushButton:disabled { background-color: #151923; color: #3B465E; border-color: #202738; }");
-
-    moveUpBtn_ = new QPushButton(QStringLiteral("▲"), this);
-    moveUpBtn_->setFixedSize(19, 17);
-    moveUpBtn_->setStyleSheet(orderStyle);
-    moveUpBtn_->setCursor(Qt::PointingHandCursor);
-    moveUpBtn_->setToolTip(QStringLiteral("Subir canal en la lista"));
-
-    moveDownBtn_ = new QPushButton(QStringLiteral("▼"), this);
-    moveDownBtn_->setFixedSize(19, 17);
-    moveDownBtn_->setStyleSheet(orderStyle);
-    moveDownBtn_->setCursor(Qt::PointingHandCursor);
-    moveDownBtn_->setToolTip(QStringLiteral("Bajar canal en la lista"));
-
-    orderCol->addWidget(moveUpBtn_);
-    orderCol->addWidget(moveDownBtn_);
-    topRow->addLayout(orderCol);
 
     root->addLayout(topRow);
 
@@ -170,27 +148,19 @@ void StreamCardWidget::buildUi()
     editBtn_->setMinimumHeight(32);
     editBtn_->setCursor(Qt::PointingHandCursor);
 
-    duplicateBtn_ = new QPushButton(QStringLiteral("⎘"), this);
-    duplicateBtn_->setStyleSheet(secStyle);
-    duplicateBtn_->setMinimumHeight(32);
-    duplicateBtn_->setFixedWidth(30);
-    duplicateBtn_->setCursor(Qt::PointingHandCursor);
-    duplicateBtn_->setToolTip(QStringLiteral("Duplicar canal"));
-
-    deleteBtn_ = new QPushButton(QStringLiteral("✕"), this);
-    deleteBtn_->setStyleSheet(QStringLiteral(
-        "QPushButton { background-color: #281E24; color: #FCA5A5; border: 1px solid #4C2631; border-radius: 7px; padding: 6px 8px; font-size: 11px; font-weight: 700; }"
-        "QPushButton:hover { background-color: #3D222B; color: #FFFFFF; }"
-        "QPushButton:disabled { background-color: #161B26; color: #475569; border-color: #222938; }"));
-    deleteBtn_->setMinimumHeight(32);
-    deleteBtn_->setFixedWidth(30);
-    deleteBtn_->setCursor(Qt::PointingHandCursor);
-    deleteBtn_->setToolTip(QStringLiteral("Eliminar canal"));
-
+    auto *more = new QPushButton(QStringLiteral("Más"), this);
+    more->setMinimumHeight(32);
+    more->setStyleSheet(secStyle);
+    auto *menu = new QMenu(more);
+    moveUpBtn_ = menu->addAction(QStringLiteral("Subir canal"));
+    moveDownBtn_ = menu->addAction(QStringLiteral("Bajar canal"));
+    duplicateBtn_ = menu->addAction(QStringLiteral("Duplicar canal"));
+    menu->addSeparator();
+    deleteBtn_ = menu->addAction(QStringLiteral("Eliminar canal"));
+    more->setMenu(menu);
     actionRow->addWidget(quickKeyBtn_);
     actionRow->addWidget(editBtn_);
-    actionRow->addWidget(duplicateBtn_);
-    actionRow->addWidget(deleteBtn_);
+    actionRow->addWidget(more);
 
     root->addLayout(actionRow);
 
@@ -216,11 +186,11 @@ void StreamCardWidget::buildUi()
         if (target_)
             emit quickKeyRequested(target_->config().id);
     });
-    connect(moveUpBtn_, &QPushButton::clicked, this, [this]() {
+    connect(moveUpBtn_, &QAction::triggered, this, [this]() {
         if (target_)
             emit moveUpRequested(target_->config().id);
     });
-    connect(moveDownBtn_, &QPushButton::clicked, this, [this]() {
+    connect(moveDownBtn_, &QAction::triggered, this, [this]() {
         if (target_)
             emit moveDownRequested(target_->config().id);
     });
@@ -228,11 +198,11 @@ void StreamCardWidget::buildUi()
         if (target_)
             emit editRequested(target_->config().id);
     });
-    connect(duplicateBtn_, &QPushButton::clicked, this, [this]() {
+    connect(duplicateBtn_, &QAction::triggered, this, [this]() {
         if (target_)
             emit duplicateRequested(target_->config().id);
     });
-    connect(deleteBtn_, &QPushButton::clicked, this, [this]() {
+    connect(deleteBtn_, &QAction::triggered, this, [this]() {
         if (target_)
             emit deleteRequested(target_->config().id);
     });
@@ -247,16 +217,16 @@ void StreamCardWidget::applyPlatformAccent()
     if (cachedPlatformId_ == platId && cachedAccentLive_ == isLiveInt) {
         return;
     }
-    const auto preset = findPlatformPreset(platId);
+
     const QString borderCol = isLiveInt ? QStringLiteral("#22C55E") : QStringLiteral("#2A344B");
     setStyleSheet(QStringLiteral(
         "QFrame#StreamCard {"
         "  background-color: #181E2C;"
         "  border: 1px solid %1;"
-        "  border-left: 4px solid %2;"
+
         "  border-radius: 10px;"
         "}")
-                      .arg(borderCol, preset.colorHex));
+                      .arg(borderCol));
     if (cachedPlatformId_ != platId) {
         iconLabel_->setPixmap(createPlatformBadgePixmap(platId, 36));
         cachedPlatformId_ = platId;
@@ -278,9 +248,11 @@ void StreamCardWidget::refreshFromTarget()
     nameLabel_->setText(cfg.name);
 
     QString sub = cfg.humanQualitySummary();
-    if (cfg.syncWithObs) {
-        sub += QStringLiteral("  •  Sync OBS");
+    if (target_->isRunning()) {
+        if (target_->usesSharedObsEncoders()) sub = QStringLiteral("Señal compartida");
+        sub += target_->startedByObs() ? QStringLiteral(" · Con OBS") : QStringLiteral(" · Manual");
     }
+    if (!cfg.isVertical()) sub.prepend(QStringLiteral("Horizontal · "));
     subtitleLabel_->setText(sub);
 
     // Semáforo de estado
@@ -331,6 +303,7 @@ void StreamCardWidget::refreshFromTarget()
 
     // Gráfica y métricas
     const bool live = (tel.state == StreamState::Live);
+    sparkline_->setVisible(live);
     sparkline_->setData(
         tel.bitrateHistory,
         tel.healthScore,
@@ -373,13 +346,14 @@ void StreamCardWidget::refreshFromTarget()
             healthLabel_->setText(QStringLiteral("🔑 Clave por sesión"));
             healthLabel_->setStyleSheet(QStringLiteral("font-size: 11px; font-weight: 600; color: #F59E0B;"));
         } else {
-            healthLabel_->setText(QStringLiteral("✓ Clave lista"));
+            healthLabel_->setText(cfg.streamKey.isEmpty() ? QStringLiteral("Sin clave") : QStringLiteral("Clave guardada"));
             healthLabel_->setStyleSheet(QStringLiteral("font-size: 11px; color: #64748B;"));
         }
     }
 
     // Banner de error humano
     const bool showError = (tel.state == StreamState::Error && !tel.lastErrorTitle.isEmpty());
+    toggleStreamBtn_->setVisible(!showError);
     errorBanner_->setVisible(showError);
     if (showError) {
         errorTitleLabel_->setText(QStringLiteral("⚠ ") + tel.lastErrorTitle);
@@ -411,22 +385,8 @@ void StreamCardWidget::refreshFromTarget()
         }
     }
 
-    // Resaltar botón 🔑 Clave en plataformas de clave por sesión (Instagram/TikTok) o cuando falta clave
-    const int quickBtnKey = (!running && (keyEmpty || !preset.keyIsReusable)) ? 1 : 0;
-    if (cachedQuickBtnKey_ != quickBtnKey) {
-        if (quickBtnKey == 1) {
-            quickKeyBtn_->setStyleSheet(QStringLiteral(
-                "QPushButton { background-color: #3A2910; color: #FDE68A; border: 1px solid #D97706; border-radius: 7px; padding: 6px 8px; font-size: 11px; font-weight: 700; }"
-                "QPushButton:hover { background-color: #B45309; color: #FFFFFF; border-color: #F59E0B; }"));
-        } else {
-            quickKeyBtn_->setStyleSheet(QStringLiteral(
-                "QPushButton { background-color: #212838; color: #CBD5E1; border: 1px solid #323D54; border-radius: 7px; padding: 6px 8px; font-size: 11px; font-weight: 600; }"
-                "QPushButton:hover { background-color: #2B354A; color: #FFFFFF; }"
-                "QPushButton:disabled { background-color: #161B26; color: #475569; border-color: #222938; }"));
-        }
-        cachedQuickBtnKey_ = quickBtnKey;
-    }
-
+    quickKeyBtn_->setVisible(!running);
+    editBtn_->setVisible(!showError && !running);
     quickKeyBtn_->setEnabled(!running);
     moveUpBtn_->setEnabled(!running && canMoveUp_);
     moveDownBtn_->setEnabled(!running && canMoveDown_);

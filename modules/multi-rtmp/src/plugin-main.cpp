@@ -1,4 +1,5 @@
 #include "plugin-macros.hpp"
+#include "portrait.hpp"
 #include "stream-manager.hpp"
 #include "ui/multi-rtmp-dock.hpp"
 
@@ -50,8 +51,8 @@ void onStopAllHotkey(void *, obs_hotkey_id, obs_hotkey_t *, bool pressed)
     }
     if (!mgr) return;
     QMetaObject::invokeMethod(mgr.data(), [mgr]() {
-        if (mgr)
-            mgr->stopAll(false);
+        if (mgr && g_dock)
+            g_dock->onStopAllClicked();
     }, Qt::QueuedConnection);
 }
 
@@ -123,6 +124,7 @@ const char *obs_module_description(void)
 
 bool obs_module_load(void)
 {
+    iglesia::registerPortraitSource();
     iglesia::logInfo(std::string("Cargando módulo JVERA Multi-RTMP v") + IGLESIA_PLUGIN_VERSION);
 
     auto *mainWin = static_cast<QMainWindow *>(obs_frontend_get_main_window());

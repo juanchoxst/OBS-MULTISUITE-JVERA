@@ -21,22 +21,24 @@ public:
     explicit MultiRtmpDock(StreamManager *manager, QWidget *parent = nullptr);
     ~MultiRtmpDock() override = default;
 
+public slots:
+    void onStopAllClicked();
+
 private slots:
     void rebuildCards();
     void refreshHeader();
     void refreshSettings();
 
     void onAddChannelClicked();
-    void onQuickKeyChannel(const QString &id);
+    void onQuickKeyChannel(QString id);
     void onMoveChannelUp(const QString &id);
     void onMoveChannelDown(const QString &id);
-    void onEditChannel(const QString &id);
+    void onEditChannel(QString id);
     void onDuplicateChannel(const QString &id);
-    void onDeleteChannel(const QString &id);
+    void onDeleteChannel(QString id);
     void onStartChannel(const QString &id);
-    void onStopChannel(const QString &id);
+    void onStopChannel(QString id);
     void onStartAllClicked();
-    void onStopAllClicked();
 
     void onExportBackup(bool includeKeys);
     void onImportBackup();
@@ -48,6 +50,7 @@ private:
     void refreshUpdateBannerVisibility();
     bool confirmStopAction(const QString &title, const QString &message);
 
+    QWidget *panBar_ = nullptr;
     QPointer<StreamManager> manager_;
 
     // Header

@@ -6,6 +6,18 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.1
+
+- Multi-RTMP permite emitir desde el panel y elegir la orientación por destino.
+- Un solo encuadre vertical controla todos los canales 9:16 desde OBS o el monitor Wi-Fi. Los canales horizontales mantienen el programa completo.
+- **Overlays Studio & Biblia Offline:**
+  - Importador universal de Biblias endurecido con detección automática y corrección manual de codificaciones (UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252, ISO-8859-1), soporte XML/CDATA/entidades/numeración explícita (`.xmm`, Zefania, OpenSong, OSIS, USFX, Beblia, JSON/CSV), previsualización antes de instalar, rangos bíblicos largos sin truncamiento (ej. Salmo 119 completo) y protección de concurrencia al cambiar traducción en vivo.
+  - **Ofrendas / QR Broadcast personalizable:** tamaño configurable (`110–420px`) con presets (`Compacto`, `Stream`, `TV 300`, `Proyector 380`), 6 disposiciones (`Plantilla`, `Izq`, `Der`, `Arriba`, `Solo QR`, `Ocultar`), Quiet Zone ISO de 4 módulos, CTA bajo el QR, auto-ocultar (`45s/60s/90s`), colores y diagnóstico en vivo de escaneabilidad y contraste.
+  - **Servidor Wi-Fi & Seguridad:** activar/desactivar en 1 clic, PIN manual (4–8 dígitos) o aleatorio, cierre inmediato de sesiones remotas (`auth_revoked` + purga de cookie `HttpOnly`) y reinicio limpio diferido; Dock de OBS alineado sin botones obsoletos ni PIN en texto plano en URLs.
+  - **UX limpia para operación en culto:** guardado explícito en borrador real (Opción A) con botón humano en barra superior e Inspector (`Ctrl+S`), selector visual de tipografías precargadas con vista previa real, Escaleta con títulos fijos de servicio + subtítulos editables + menú contextual `⋯` anti-accidentes, `+ Agregar overlay ▾`, barra de lienzo minimalista (`⊞ Guías ▾`, `⚙ Opciones`), modal `↺ Fábrica` por servicio, deselección en 1 clic y diseño responsive para portátiles (`1280×720`) y operadores móviles (`390×844`).
+- El instalador de MultiSuite incluye los tres módulos y una opción de red privada para el monitor.
+
+
 ## [1.0.0] — Lanzamiento Público Inicial
 
 ### Arquitectura Modular (`core/` + 3 Plugins Independientes)

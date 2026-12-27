@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1017">
+<title>Encuadre · JVERA Multi-RTMP</title>
+<link rel="stylesheet" href="/remote.css">
+<script defer src="/qr.js"></script>
+<script defer src="/remote.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#67e8ce"/><path d="M6 22q5 6 8 0V10m4 0 5 15 6-15" stroke="#092621" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>JVERA <span>Multi-RTMP</span></div>
+  <span id="link" role="status">Sin sesión</span>
+  <button id="qr" aria-label="Mostrar código QR" title="Conectar otro dispositivo"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m-7-2v2m7-7v1"/></svg></button>
+  <button id="full" aria-label="Pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+  <button id="logout" hidden>Salir</button>
+</header>
+<form id="login" hidden>
+  <small>CONTROL LOCAL</small>
+  <h1>Monitor de encuadre</h1>
+  <p>En OBS, abre Multi-RTMP y pulsa Monitor Wi-Fi para consultar tu PIN.</p>
+  <label for="pin">PIN de acceso</label>
+  <input id="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="······" required>
+  <button class="primary">Conectar</button>
+  <p id="error" role="alert"></p>
+</form>
+<main hidden>
+  <div class="toolbar">
+    <h1>Encuadre</h1>
+    <span id="destinations"></span>
+    <b id="mode"></b>
+  </div>
+  <p id="empty" hidden>Para mover el encuadre, en Multi-RTMP elige Editar → Orientación → Vertical 9:16 y guarda el canal.</p>
+  <div class="workspace">
+    <section id="program">
+      <div class="caption"><strong>Programa</strong><span id="fps"></span></div>
+      <div id="surface">
+        <canvas id="source" width="960" height="540"></canvas>
+        <div id="crop" hidden><i></i><i></i><i></i><i></i></div>
+        <div id="cover">Buscando señal…</div>
+      </div>
+    </section>
+    <section id="portrait">
+      <div class="caption"><strong>Vertical</strong><span id="dimensions">9:16</span></div>
+      <canvas id="output" width="360" height="640"></canvas>
+    </section>
+    <section id="controls">
+      <div class="caption"><strong>Posición</strong><output id="value">50%</output></div>
+      <div class="row">
+        <button id="left" aria-label="Mover a la izquierda">←</button>
+        <input id="slider" aria-label="Posición horizontal" type="range" min="0" max="100">
+        <button id="right" aria-label="Mover a la derecha">→</button>
+        <button id="center" class="primary">Centrar</button>
+      </div>
+      <p id="hint" role="status">Arrastra el marco o toca el programa. Todos los destinos verticales se mueven juntos.</p>
+    </section>
+  </div>
+</main>
+<dialog id="share">
+  <h2>Conectar otro dispositivo</h2>
+  <div id="code"></div>
+  <p id="url"></p>
+  <p>Escanea en la misma red e introduce el PIN que aparece en OBS.</p>
+  <form method="dialog"><button class="primary">Cerrar</button></form>
+</dialog>
+</body></html>

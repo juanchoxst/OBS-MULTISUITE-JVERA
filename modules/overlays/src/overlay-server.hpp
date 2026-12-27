@@ -40,8 +40,11 @@ public:
     QString accessPin() const { return accessPin_; }
     int connectedSseClients() const { return sseClients_.size(); }
 
-    void setLanAccess(bool enabled);
-    QString regeneratePin();
+    void setLanAccess(bool enabled, bool deferRestart = false);
+    QString regeneratePin(bool deferRestart = false);
+    bool setCustomPin(const QString &pin, bool deferRestart = false);
+    void revokeAllRemoteSessions(const QString &reason, bool deferRestart = false);
+    void restartServer(bool deferRestart = false);
 
     // Notificador seguro de actualizaciones (GitHub Releases, nunca interrumpe en vivo)
     void checkForUpdates(bool manualRequest = false);
@@ -120,7 +123,7 @@ private:
     void loadStateFromDisk();
     void saveStateToDisk() const;
     void loadBiblesIndex();
-    void saveBiblesIndex() const;
+    bool saveBiblesIndex() const;
     void broadcastObsSse();
     void loadLiveMessagesFromDisk();
     void saveLiveMessages() const;
@@ -149,6 +152,8 @@ private:
     void sendJson(QTcpSocket *socket, int statusCode, const QJsonDocument &doc);
     void serveFile(QTcpSocket *socket, const QString &filePath, const QString &allowedRootDir);
     void broadcastStateSse();
+    void broadcastAuthRevokedToRemoteSse(const QString &reason);
+    QJsonObject buildServerInfoPayload(bool includeSecrets) const;
 
     QJsonArray listLocalAssets() const;
     QJsonObject buildBiblesPayload() const;

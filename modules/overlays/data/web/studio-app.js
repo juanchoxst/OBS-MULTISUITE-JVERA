@@ -29,7 +29,6 @@
   let selectedId = null;
   let inspTab = "content";
   let bottomTab = "templates"; // "templates" | "bible"
-  let viewMode = "design";     // "design" | "worship"
   let compactStage = false;
   let templateScope = "all";   // "all" | "official" | "custom"
   let galleryTagFilter = "Todos";
@@ -44,8 +43,24 @@
   let rotateTick = 0;
   let isDragging = false;
   let activePin = "";
+  let activeEventSource = null;
+  let sseReconnectTimer = null;
   let dialogResolver = null;
   let dialogMode = "confirm";
+  let userClearedSelection = false;
+  let lastGalleryService = "lower_third";
+  let lastSelectedIdBeforeClear = null;
+  let explicitTemplatePickId = null;
+  let stagePreviewItemId = null;
+  let fontFilterQuery = "";
+  let rundownDeselectTimer = null;
+  let bibDeselectTimer = null;
+  let tplDeselectTimer = null;
+  let saveUiState = "idle"; // "idle" | "dirty" | "saving" | "saved"
+  let hasUnsavedChanges = false;
+  let saveUiSavingTimer = null;
+  let saveUiSavedTimer = null;
+  let saveUiDirtyGen = 0;
 
   function showToast(msg, kind) {
     const wrap = document.getElementById("jvToastWrap");
@@ -102,7 +117,6 @@
   function loadUiPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem("jvera_ui_prefs") || "{}");
-      if (p.viewMode === "worship" || p.viewMode === "design") viewMode = p.viewMode;
       if (typeof p.compactStage === "boolean") compactStage = p.compactStage;
       if (typeof p.showGuides === "boolean") showGuides = p.showGuides;
       if (typeof p.showMobileGuides === "boolean") showMobileGuides = p.showMobileGuides;
@@ -125,7 +139,6 @@
       const sel = document.getElementById("bgModeSelect");
       const chk = document.getElementById("chkKeepColors");
       localStorage.setItem("jvera_ui_prefs", JSON.stringify({
-        viewMode,
         compactStage,
         showGuides,
         showMobileGuides,
@@ -137,12 +150,13 @@
   }
 
   window.setMobilePane = function (pane) {
-    document.body.classList.remove("mob-view-rundown", "mob-view-stage", "mob-view-bible");
+    document.body.classList.remove("mob-view-rundown", "mob-view-stage", "mob-view-bible", "mob-view-edit");
     document.body.classList.add("mob-view-" + pane);
     document.querySelectorAll("#mobileTabBar [data-mob-view]").forEach(btn => {
       btn.classList.toggle("active", btn.getAttribute("data-mob-view") === pane);
     });
     if (pane === "bible") window.switchBottomTab("bible");
+    if (pane === "edit") renderInspector();
     if (pane === "stage") setTimeout(rescaleStageNow, 40);
   };
 
@@ -167,7 +181,7 @@
   };
   let activeBibleId = "rvr1909";
   let activeBibleData = null;
-  let bibleLoading = false;
+  let bibleSession = null;
   let bibleTestament = "all"; // "all" | "ot" | "nt"
   let bibleRightView = "chapter"; // "chapter" | "search" | "queue" | "recent"
   let bibBookIdx = 18; // Salmos por defecto
@@ -209,11 +223,39 @@
     try { activePin = sessionStorage.getItem("jvera_lan_pin") || ""; } catch (_) {}
   }
 
+  function isLoopbackHost() {
+    const h = (window.location && window.location.hostname || "").toLowerCase();
+    return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
+  }
+
+  function forceRemoteLogout(reason) {
+    if (activeEventSource) {
+      try { activeEventSource.close(); } catch (_) {}
+      activeEventSource = null;
+    }
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
+    activePin = "";
+    try { sessionStorage.removeItem("jvera_lan_pin"); } catch (_) {}
+    document.querySelectorAll(".modal-bg.open").forEach(m => m.classList.remove("open"));
+    showPinLock(reason || "Sesión cerrada: el PIN cambió o el servidor Wi-Fi se reinició.");
+  }
+
   function apiFetch(url, options) {
     const opts = Object.assign({}, options || {});
     opts.headers = Object.assign({}, opts.headers || {});
     if (activePin) opts.headers["X-Jvera-Pin"] = activePin;
-    return fetch(url, opts);
+    return fetch(url, opts).then(resp => {
+      if (resp.status === 401 && url !== "/api/auth/login" && url !== "/api/auth-check") {
+        const isRemote = (serverInfo && serverInfo.isLocalHost === false) || !isLoopbackHost();
+        if (isRemote) {
+          forceRemoteLogout("Sesión cerrada: el PIN cambió o el acceso Wi-Fi fue revocado.");
+        }
+      }
+      return resp;
+    });
   }
 
   function withPinQuery(url) {
@@ -274,15 +316,9 @@
       compactStage = true;
     }
     loadUiPrefs();
-    document.body.classList.toggle("mode-worship", viewMode === "worship");
-    document.body.classList.toggle("mode-design", viewMode === "design");
     document.body.classList.toggle("stage-compact", compactStage);
-    document.body.classList.add("mob-view-rundown");
-    const bw = document.getElementById("btnModeWorship");
-    const bd = document.getElementById("btnModeDesign");
+    document.body.classList.add("mob-view-bible");
     const bc = document.getElementById("btnCompactStage");
-    if (bw) bw.classList.toggle("active", viewMode === "worship");
-    if (bd) bd.classList.toggle("active", viewMode === "design");
     if (bc) bc.classList.toggle("active", compactStage);
     const sg = document.getElementById("stageGuides");
     const bg = document.getElementById("btnGuides");
@@ -304,6 +340,22 @@
 
     const pinInp = document.getElementById("pinInput");
     if (pinInp) pinInp.addEventListener("keydown", e => { if (e.key === "Enter") window.submitLanPin(); });
+
+    // Cerrar popovers al hacer clic fuera
+    document.addEventListener("click", () => {
+      ["guidesPopover", "stageOptsPopover", "addServicesGrid", "rdCardMenu"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove("open");
+      });
+    });
+
+    // Avisar antes de cerrar pestaña si hay cambios en borrador sin guardar (Opción A)
+    window.addEventListener("beforeunload", (ev) => {
+      if (hasUnsavedChanges) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    });
 
     // Cerrar cualquier modal haciendo clic en el fondo oscuro
     document.querySelectorAll(".modal-bg").forEach(bgEl => {
@@ -374,6 +426,7 @@
     if (raw.biblesInfo) {
       biblesInfo = raw.biblesInfo;
       activeBibleId = biblesInfo.defaultBibleId || "rvr1909";
+      if (bibleSession) bibleSession.setActive(activeBibleId, null);
     }
     if (raw.updateInfo) {
       updateInfo = raw.updateInfo;
@@ -454,10 +507,30 @@
     });
   }
 
+  function preloadBundledFonts() {
+    if (!document.fonts || !document.fonts.load) return;
+    const families = (CAT.BUNDLED_FONTS || []).map(f => f.family);
+    const weights = ["400", "500", "600", "700"];
+    const jobs = [];
+    for (const fam of families) {
+      for (const w of weights) {
+        jobs.push(document.fonts.load(`${w} 16px "${fam}"`).catch(() => {}));
+      }
+    }
+    Promise.all(jobs).then(() => {
+      if (inspTab === "typo") renderInspector();
+      fitGalleryThumbs();
+    }).catch(() => {});
+  }
+
   function finishStartup() {
     if (appState.assets) RND.injectCustomFonts(appState.assets);
+    preloadBundledFonts();
     if (appState.items && appState.items.length) selectedId = appState.items[0].id;
     syncBibleSelectorOptions();
+    if (window.innerWidth <= 1024) {
+      window.setMobilePane("bible");
+    }
     renderAll();
 
     setInterval(() => {
@@ -475,7 +548,21 @@
   }
 
   function connectSse() {
+    if (sseReconnectTimer) { clearTimeout(sseReconnectTimer); sseReconnectTimer = null; }
+    if (activeEventSource) {
+      try { activeEventSource.close(); } catch (_) {}
+      activeEventSource = null;
+    }
     const es = new EventSource(withPinQuery("/events"));
+    activeEventSource = es;
+    es.addEventListener("auth_revoked", (ev) => {
+      let reason = "Sesión cerrada: el PIN cambió o el servidor Wi-Fi se reinició.";
+      try {
+        const d = JSON.parse(ev.data || "{}");
+        if (d && d.reason) reason = d.reason;
+      } catch (_) {}
+      forceRemoteLogout(reason);
+    });
     es.addEventListener("state", (ev) => {
       try {
         const incoming = JSON.parse(ev.data);
@@ -497,15 +584,15 @@
           }
         }
         const norm = ensureStateDefaults(incoming);
-        // Evitar que un eco SSE atrasado sobrescriba teclas/sliders mientras hay un guardado local pendiente
-        const hasPendingLocalWrite = (saveDebounce !== null || inFlightSaves > 0);
+        // Evitar que un eco SSE sobrescriba ediciones locales en borrador sin guardar (Opción A)
+        const hasPendingLocalWrite = (hasUnsavedChanges || saveDebounce !== null || inFlightSaves > 0);
         if (hasPendingLocalWrite) {
           return;
         }
         if (!appState || (norm.revision || 0) >= (appState.revision || 0)) {
           appState = norm;
           if (appState.assets) RND.injectCustomFonts(appState.assets);
-          if (!selectedLiveItem() && appState.items && appState.items.length) selectedId = appState.items[0].id;
+          if (!userClearedSelection && !selectedLiveItem() && appState.items && appState.items.length) selectedId = appState.items[0].id;
           for (const id of Array.from(draftItems.keys())) {
             const live = appState.items.find(x => x.id === id);
             if (!live || !live.visible) draftItems.delete(id);
@@ -535,10 +622,145 @@
         window.__msgLoad();
       }
     });
-    es.onerror = () => { es.close(); setTimeout(connectSse, 2500); };
+    es.onerror = () => {
+      if (activeEventSource === es) activeEventSource = null;
+      try { es.close(); } catch (_) {}
+      if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = setTimeout(async () => {
+        sseReconnectTimer = null;
+        try {
+          const chk = await apiFetch("/api/auth-check");
+          if (chk.status === 401 || chk.status === 429) {
+            forceRemoteLogout(chk.status === 429
+              ? "Demasiados intentos de PIN. Espera 60 segundos."
+              : "Sesión cerrada: el PIN cambió o el servidor Wi-Fi fue desactivado.");
+            return;
+          }
+          if (chk.ok) {
+            const inf = await apiFetch("/api/info").catch(() => null);
+            if (inf && inf.ok) {
+              serverInfo = await inf.json();
+              updateConnectModal();
+            }
+          }
+        } catch (_) {}
+        connectSse();
+      }, 1400);
+    };
   }
 
-  function persistState(immediate) {
+  function setSaveBtnUi(mode) {
+    saveUiState = mode;
+    const topBtn = document.getElementById("btnSaveState");
+    const inspBtn = document.getElementById("btnSaveInspector");
+    const inspFoot = document.getElementById("inspSaveFooter");
+    const inspHint = document.getElementById("inspSaveHint");
+    const btns = [topBtn, inspBtn].filter(Boolean);
+
+    for (const btn of btns) {
+      btn.classList.remove("is-idle", "is-dirty", "is-saving", "is-saved");
+      btn.classList.add("is-" + mode);
+      const isInsp = (btn === inspBtn);
+      if (mode === "dirty") {
+        btn.disabled = false;
+        btn.textContent = isInsp ? "● 💾 Guardar cambios" : "● 💾 Guardar";
+        btn.title = "Hay cambios sin confirmar — clic o Ctrl+S para guardar";
+      } else if (mode === "saving") {
+        btn.disabled = true;
+        btn.textContent = "⏳ Guardando...";
+        btn.title = "Guardando cambios...";
+      } else if (mode === "saved") {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardado";
+        btn.title = "Todos los cambios están guardados";
+      } else {
+        btn.disabled = false;
+        btn.textContent = isInsp ? "💾 Guardar cambios" : "✓ Al día";
+        btn.title = "Guardar cambios (Ctrl+S)";
+      }
+    }
+
+    if (inspFoot) {
+      inspFoot.classList.remove("is-idle", "is-dirty", "is-saving", "is-saved");
+      inspFoot.classList.add("is-" + mode);
+    }
+    if (inspHint) {
+      if (mode === "dirty") inspHint.textContent = "● Hay cambios sin confirmar";
+      else if (mode === "saving") inspHint.textContent = "⏳ Guardando cambios...";
+      else if (mode === "saved") inspHint.textContent = "✓ Cambios guardados";
+      else inspHint.textContent = "✓ Todo guardado";
+    }
+  }
+
+  function markUnsavedChange() {
+    hasUnsavedChanges = true;
+    saveUiDirtyGen++;
+    if (saveUiSavingTimer) { clearTimeout(saveUiSavingTimer); saveUiSavingTimer = null; }
+    if (saveUiSavedTimer) { clearTimeout(saveUiSavedTimer); saveUiSavedTimer = null; }
+    if (saveUiState !== "dirty") {
+      setSaveBtnUi("dirty");
+    }
+  }
+
+  window.manualSaveNow = function () {
+    if (!appState) return;
+    const gen = ++saveUiDirtyGen;
+    if (saveUiSavingTimer) { clearTimeout(saveUiSavingTimer); saveUiSavingTimer = null; }
+    if (saveUiSavedTimer) { clearTimeout(saveUiSavedTimer); saveUiSavedTimer = null; }
+    setSaveBtnUi("saving");
+
+    // Confirmar borradores locales activos al pulsar Guardar cambios (Opción A: guardado explícito real)
+    for (const [id, draft] of Array.from(draftItems.entries())) {
+      const idx = appState.items.findIndex(x => x.id === id);
+      if (idx >= 0) {
+        draft.visible = appState.items[idx].visible;
+        appState.items[idx] = draft;
+      }
+      draftItems.delete(id);
+    }
+
+    persistState(true, { fromManualSave: true });
+    renderRundown();
+    renderStage();
+    updateTopControls();
+
+    const startedAt = Date.now();
+    const minHumanLatencyMs = 520;
+    const finishWhenReady = () => {
+      if (gen !== saveUiDirtyGen) return;
+      const elapsed = Date.now() - startedAt;
+      if (inFlightSaves > 0 || elapsed < minHumanLatencyMs) {
+        const waitMs = Math.max(60, minHumanLatencyMs - elapsed);
+        saveUiSavingTimer = setTimeout(finishWhenReady, waitMs);
+        return;
+      }
+      saveUiSavingTimer = null;
+      hasUnsavedChanges = false;
+      setSaveBtnUi("saved");
+      saveUiSavedTimer = setTimeout(() => {
+        saveUiSavedTimer = null;
+        if (gen === saveUiDirtyGen && saveUiState === "saved") {
+          setSaveBtnUi("idle");
+        }
+      }, 2600);
+    };
+    saveUiSavingTimer = setTimeout(finishWhenReady, minHumanLatencyMs);
+  };
+
+  function persistState(immediate, opts) {
+    const o = opts || {};
+    const shouldWriteNow = Boolean(o.fromManualSave || o.liveAction);
+
+    // Opción A (Edición en borrador real): los cambios de diseño/texto NO escriben en disco ni tocan OBS
+    // hasta pulsar '💾 Guardar cambios' (Ctrl+S), salvo acciones explícitas EN VIVO (Mostrar/Ocultar/Biblia/Reloj).
+    if (!shouldWriteNow) {
+      markUnsavedChange();
+      return;
+    }
+    if (o.fromManualSave) {
+      hasUnsavedChanges = false;
+    }
+
     // Nunca mutar appState.revision localmente: la revisión del servidor C++ es la única fuente autoritativa
     if (!serverOnline) {
       appState.revision = (appState.revision || 0) + 1;
@@ -572,21 +794,8 @@
   }
 
   // --------------------------------------------------------------------------
-  // MODOS DE PANTALLA (CULTO vs DISENO) + PESTANAS DEL DOCK INFERIOR
+  // COMPACTAR LIENZO + PESTANAS DEL DOCK INFERIOR
   // --------------------------------------------------------------------------
-  window.setViewMode = function (mode) {
-    viewMode = mode === "worship" ? "worship" : "design";
-    document.body.classList.toggle("mode-worship", viewMode === "worship");
-    document.body.classList.toggle("mode-design", viewMode === "design");
-    document.getElementById("btnModeWorship").classList.toggle("active", viewMode === "worship");
-    document.getElementById("btnModeDesign").classList.toggle("active", viewMode === "design");
-    if (viewMode === "worship") {
-      window.switchBottomTab("bible");
-    }
-    saveUiPrefs();
-    setTimeout(rescaleStageNow, 40);
-  };
-
   window.toggleCompactStage = function () {
     compactStage = !compactStage;
     document.body.classList.toggle("stage-compact", compactStage);
@@ -748,7 +957,7 @@
     const idx = appState.items.findIndex(x => x.id === live.id);
     if (idx >= 0) appState.items[idx] = draft;
     draftItems.delete(live.id);
-    persistState(true);
+    persistState(true, { liveAction: true });
     renderRundown();
     renderStage();
     updateTopControls();
@@ -764,7 +973,11 @@
   };
 
   function afterMutateSelected(immediate, rerenderInsp) {
+    if (previewSelectedOnStage && selectedId) {
+      stagePreviewItemId = selectedId;
+    }
     if (isSelectedUsingDraft()) {
+      markUnsavedChange();
       renderRundown();
       renderStage();
       updateTopControls();
@@ -774,6 +987,7 @@
     persistState(immediate);
     renderRundown();
     renderStage();
+    updateTopControls();
     if (rerenderInsp) renderInspector();
   }
 
@@ -794,6 +1008,20 @@
   // --------------------------------------------------------------------------
   // ESCALETA Y CANDADO DE PROTECCION DE DISENO
   // --------------------------------------------------------------------------
+  window.toggleAddOverlayPopover = function (ev) {
+    if (ev) ev.stopPropagation();
+    const gp = document.getElementById("addServicesGrid");
+    if (gp) gp.classList.toggle("open");
+  };
+
+  window.toggleStageOptsPopover = function (ev) {
+    if (ev) ev.stopPropagation();
+    const g = document.getElementById("guidesPopover");
+    if (g) g.classList.remove("open");
+    const op = document.getElementById("stageOptsPopover");
+    if (op) op.classList.toggle("open");
+  };
+
   function renderAddServiceButtons() {
     const grid = document.getElementById("addServicesGrid");
     grid.innerHTML = CAT.SERVICES.map(s => `
@@ -804,23 +1032,98 @@
   }
 
   window.__jveraAddService = function (serviceId) {
+    const pop = document.getElementById("addServicesGrid");
+    if (pop) pop.classList.remove("open");
     pushUndoSnapshot(true);
     const item = CAT.createNewOverlayItem(serviceId);
     appState.items.push(item);
+    userClearedSelection = false;
+    explicitTemplatePickId = null;
+    stagePreviewItemId = null;
     selectedId = item.id;
     galleryTagFilter = "Todos";
-    persistState(true);
+    persistState(false);
     if (serviceId === "scripture") bottomTab = "bible";
     else bottomTab = "templates";
     switchBottomTab(bottomTab);
     renderAll();
   };
 
+  window.__jveraOpenCardMenu = function (ev, id) {
+    if (ev) ev.stopPropagation();
+    const menu = document.getElementById("rdCardMenu");
+    const it = appState && appState.items && appState.items.find(x => x.id === id);
+    if (!menu || !it) return;
+    const disp = getDisplayItem(it);
+    const isSameOpen = menu.classList.contains("open") && menu.dataset.itemId === id;
+    menu.classList.remove("open");
+    if (isSameOpen) return;
+
+    menu.dataset.itemId = id;
+    const safeId = escJsAttr(id);
+    menu.innerHTML = `
+      <button class="rd-menu-item" onclick="window.__jveraCardMenuAction('lock','${safeId}')">${disp.locked ? "🔓 Desbloquear diseño" : "🔒 Bloquear diseño"}</button>
+      <button class="rd-menu-item" onclick="window.__jveraCardMenuAction('up','${safeId}')">↑ Subir en escaleta</button>
+      <button class="rd-menu-item" onclick="window.__jveraCardMenuAction('down','${safeId}')">↓ Bajar en escaleta</button>
+      <button class="rd-menu-item" onclick="window.__jveraCardMenuAction('dup','${safeId}')">⧉ Duplicar overlay</button>
+      <button class="rd-menu-item danger" onclick="window.__jveraCardMenuAction('del','${safeId}')">🗑 Eliminar overlay</button>
+    `;
+
+    const rect = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { right: 240, bottom: 200 };
+    menu.classList.add("open");
+    const mw = menu.offsetWidth || 180;
+    const mh = menu.offsetHeight || 170;
+    const left = Math.max(8, Math.min(window.innerWidth - mw - 8, rect.right - mw));
+    const top = (rect.bottom + mh + 8 > window.innerHeight)
+      ? Math.max(54, rect.top - mh - 4)
+      : (rect.bottom + 4);
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+  };
+
+  window.__jveraCardMenuAction = function (action, id) {
+    const menu = document.getElementById("rdCardMenu");
+    if (menu) menu.classList.remove("open");
+    if (action === "lock") window.__jveraToggleLock(id);
+    else if (action === "up") window.__jveraMove(id, -1);
+    else if (action === "down") window.__jveraMove(id, 1);
+    else if (action === "dup") window.__jveraDup(id);
+    else if (action === "del") window.__jveraDel(id);
+  };
+
+  function getRundownService(it) {
+    return CAT.SERVICES.find(s => s.id === (it && it.service)) || CAT.SERVICES[0];
+  }
+
+  function getRundownSubtitle(it) {
+    if (!it) return "";
+    if (typeof it.customLabel === "string") return it.customLabel;
+    const raw = String(it.name || "");
+    const sepIdx = raw.indexOf(" — ");
+    if (sepIdx >= 0) return raw.slice(sepIdx + 3).trim();
+    const svc = getRundownService(it);
+    return raw && raw !== svc.name ? raw : "";
+  }
+
+  function setRundownSubtitle(it, rawLabel) {
+    if (!it) return;
+    const svc = getRundownService(it);
+    const val = String(rawLabel ?? "");
+    it.customLabel = val;
+    const trimmed = val.trim();
+    it.name = trimmed ? `${svc.name} — ${trimmed}` : svc.name;
+  }
+
   function renderRundown() {
     const list = document.getElementById("rundownList");
     const items = (appState && appState.items) || [];
     const liveCount = items.filter(x => x.visible).length;
     document.getElementById("liveCountBadge").textContent = `${liveCount} EN AIRE`;
+    const topLive = document.getElementById("topLiveCountPill");
+    if (topLive) {
+      topLive.textContent = liveCount > 0 ? `● ${liveCount} EN AIRE` : "0 EN AIRE";
+      topLive.classList.toggle("has-live", liveCount > 0);
+    }
 
     if (!items.length) {
       list.innerHTML = `<div style="text-align:center;color:#94a3b8;padding:24px 10px;">Pulsa arriba cualquier servicio para crear tu primer overlay.</div>`;
@@ -829,65 +1132,108 @@
 
     list.innerHTML = items.map((it, idx) => {
       const disp = getDisplayItem(it);
-      const svc = CAT.SERVICES.find(s => s.id === it.service) || CAT.SERVICES[0];
+      const svc = getRundownService(it);
       const tpl = CAT.getTemplateById(disp.templateId, it.service, appState.userTemplates);
       const sel = it.id === selectedId;
       const hasDraft = draftItems.has(it.id);
       const isCustomTpl = tpl && !tpl.builtIn;
-      return `<div class="rd-item ${sel ? "selected" : ""} ${it.visible ? "is-live" : ""} ${hasDraft ? "has-draft" : ""}" data-rd-id="${esc(it.id)}" style="border-left-color:${svc.color};" onclick="window.__jveraSelect('${escJsAttr(it.id)}')" ondblclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="1 clic: seleccionar • Doble clic: EN AIRE / Quitar">
+      const subTxt = getRundownSubtitle(disp).trim();
+      const subDisplay = subTxt
+        ? esc(subTxt)
+        : `<span style="opacity:0.65;">${isCustomTpl ? "⭐ " : ""}${tpl ? esc(tpl.name) : esc(disp.templateId)}</span>`;
+      return `<div class="rd-item ${sel ? "selected" : ""} ${it.visible ? "is-live" : ""} ${hasDraft ? "has-draft" : ""}" data-rd-id="${esc(it.id)}" style="border-left-color:${svc.color};" onclick="window.__jveraSelect('${escJsAttr(it.id)}')" ondblclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="1 clic: seleccionar / deseleccionar • Doble clic: EN AIRE / Ocultar">
         <div class="rd-top">
           ${idx < 9 ? `<span class="rd-key">${idx + 1}</span>` : ""}
           <span>${svc.icon}</span>
-          <span class="rd-name">${esc(disp.name)}</span>
+          <span class="rd-name">${esc(svc.name)}</span>
+          <span class="rd-sel-badge">✓ SEL</span>
           ${disp.locked ? `<span title="Diseño bloqueado contra ediciones accidentales" style="font-size:11px;">🔒</span>` : ""}
         </div>
         <div class="rd-sub">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${isCustomTpl ? "⭐ " : ""}${tpl ? esc(tpl.name) : esc(disp.templateId)}</span>
-          <span>${hasDraft ? "✏️ Borrador" : (it.visible ? "● EN AIRE" : "Oculto")}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cbd5e1;">${subDisplay}</span>
+          ${hasDraft
+            ? `<span class="rd-status-draft">✏️ Borrador</span>`
+            : (it.visible ? `<span class="rd-status-live">● EN AIRE</span>` : `<span class="rd-status-off">Oculto</span>`)}
         </div>
         <div class="rd-actions" onclick="event.stopPropagation()">
-          <button class="btn live-btn ${it.visible ? "btn-red" : "btn-green"}" onclick="window.__jveraToggle('${escJsAttr(it.id)}')">
-            ${it.visible ? "■ Quitar" : "▶ EN AIRE"}
+          <button class="btn live-btn ${it.visible ? "btn-green is-on-air" : "btn-off-air"}" onclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="${it.visible ? "Está EN AIRE en OBS — clic para ocultar" : "Oculto — clic para mostrar en OBS"}">
+            ${it.visible ? "● EN AIRE" : "▶ Mostrar"}
           </button>
-          <button class="btn btn-sm ${disp.locked ? "btn-amber" : ""}" title="${disp.locked ? "Desbloquear diseño" : "Bloquear diseño contra cambios accidentales"}" onclick="window.__jveraToggleLock('${escJsAttr(it.id)}')">${disp.locked ? "🔒" : "🔓"}</button>
-          <button class="btn btn-sm" title="Subir" onclick="window.__jveraMove('${escJsAttr(it.id)}',-1)">↑</button>
-          <button class="btn btn-sm" title="Bajar" onclick="window.__jveraMove('${escJsAttr(it.id)}',1)">↓</button>
-          <button class="btn btn-sm" title="Duplicar" onclick="window.__jveraDup('${escJsAttr(it.id)}')">⧉</button>
-          <button class="btn btn-sm" style="color:#fca5a5;" title="Eliminar" onclick="window.__jveraDel('${escJsAttr(it.id)}')">✕</button>
+          <button class="btn btn-sm rd-more-btn" title="Más opciones (Bloquear, Subir, Bajar, Duplicar, Eliminar)" onclick="window.__jveraOpenCardMenu(event,'${escJsAttr(it.id)}')">⋯</button>
         </div>
       </div>`;
     }).join("");
   }
 
+  function deselectCurrentOverlay() {
+    if (rundownDeselectTimer) {
+      clearTimeout(rundownDeselectTimer);
+      rundownDeselectTimer = null;
+    }
+    if (tplDeselectTimer) {
+      clearTimeout(tplDeselectTimer);
+      tplDeselectTimer = null;
+    }
+    if (selectedId === null) return;
+    const prev = selectedLiveItem();
+    if (prev) {
+      lastGalleryService = prev.service;
+      lastSelectedIdBeforeClear = prev.id;
+    }
+    selectedId = null;
+    explicitTemplatePickId = null;
+    stagePreviewItemId = null;
+    userClearedSelection = true;
+    document.querySelectorAll("#rundownList .rd-item").forEach(el => {
+      el.classList.remove("selected");
+    });
+    syncActiveTemplateCard();
+    renderStage();
+    renderInspector();
+    updateTopControls();
+    updateDockInfo();
+  }
+  window.deselectCurrentOverlay = deselectCurrentOverlay;
+
   window.__jveraSelect = function (id) {
+    if (rundownDeselectTimer) {
+      clearTimeout(rundownDeselectTimer);
+      rundownDeselectTimer = null;
+    }
     const prev = selectedLiveItem();
     const wasSameId = (selectedId === id);
+    if (wasSameId) {
+      // 1 clic sobre un elemento ya seleccionado lo deselecciona (espera breve para respetar doble clic EN AIRE)
+      rundownDeselectTimer = setTimeout(() => {
+        rundownDeselectTimer = null;
+        deselectCurrentOverlay();
+      }, 220);
+      return;
+    }
+    userClearedSelection = false;
+    explicitTemplatePickId = null;
+    stagePreviewItemId = null;
     selectedId = id;
     const next = selectedLiveItem();
     const serviceChanged = !prev || !next || prev.service !== next.service;
     if (serviceChanged) {
       galleryTagFilter = "Todos";
     }
-    if (next && next.service === "scripture" && viewMode === "worship") {
-      switchBottomTab("bible");
-    }
     // Actualizar .selected sin destruir el DOM de la escaleta para que ondblclick siempre dispare
     document.querySelectorAll("#rundownList .rd-item").forEach(el => {
       el.classList.toggle("selected", el.getAttribute("data-rd-id") === id);
     });
-    if (!wasSameId) {
-      renderStage();
-      if (bottomTab === "bible") {
-        ensureActiveBibleLoaded().then(() => renderBiblePanels());
-      } else if (serviceChanged) {
-        renderGallery();
-      } else {
-        syncActiveTemplateCard();
-      }
-      renderInspector();
-      updateTopControls();
-      updateDockInfo();
+    renderStage();
+    if (bottomTab === "bible") {
+      ensureActiveBibleLoaded().then(() => renderBiblePanels());
+    } else if (serviceChanged) {
+      renderGallery();
+    } else {
+      syncActiveTemplateCard();
     }
+    renderInspector();
+    updateTopControls();
+    updateDockInfo();
   };
 
   window.__jveraToggleLock = function (id) {
@@ -923,6 +1269,10 @@
   }
 
   window.__jveraToggle = function (id) {
+    if (rundownDeselectTimer) {
+      clearTimeout(rundownDeselectTimer);
+      rundownDeselectTimer = null;
+    }
     const it = appState.items.find(x => x.id === id);
     if (!it) return;
     pushUndoSnapshot(true);
@@ -935,10 +1285,11 @@
     cur.visible = !cur.visible;
     if (cur.visible) applyLocalExclusiveChannel(id);
     else draftItems.delete(id);
-    persistState(true);
+    persistState(true, { liveAction: true });
     renderRundown();
     renderStage();
     updateTopControls();
+    syncActiveTemplateCard();
     if (bottomTab === "bible") renderBibleVersesPanel();
   };
 
@@ -959,10 +1310,14 @@
     pushUndoSnapshot(true);
     const copy = JSON.parse(JSON.stringify(orig));
     copy.id = "ov-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
-    copy.name = orig.name + " (copia)";
+    const baseSub = getRundownSubtitle(orig).trim();
+    setRundownSubtitle(copy, baseSub ? `${baseSub} (copia)` : "Copia");
     copy.visible = false;
     copy.locked = false;
     appState.items.push(copy);
+    userClearedSelection = false;
+    explicitTemplatePickId = null;
+    stagePreviewItemId = null;
     selectedId = copy.id;
     persistState(true);
     renderAll();
@@ -986,10 +1341,11 @@
     pushUndoSnapshot(true);
     draftItems.clear();
     (appState.items || []).forEach(it => { it.visible = false; });
-    persistState(true);
+    persistState(true, { liveAction: true });
     renderRundown();
     renderStage();
     updateTopControls();
+    syncActiveTemplateCard();
     if (bottomTab === "bible") renderBibleVersesPanel();
   };
 
@@ -1013,18 +1369,26 @@
     if (instBtn && appState && appState.settings) {
       const on = appState.settings.bibleInstantAir !== false;
       instBtn.classList.toggle("active", on);
-      instBtn.textContent = on ? "⚡ Directo al Aire" : "📝 Solo Borrador";
+      instBtn.textContent = on ? "⚡ Al Aire" : "📝 Borrador";
     }
+    const gmBtn = document.getElementById("btnGuidesMenu");
+    if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
+    const prevBtn = document.getElementById("btnPreviewSelected");
+    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     if (draftBar) draftBar.classList.toggle("show", isSelectedUsingDraft());
 
     if (!live) {
       btn.disabled = true;
+      btn.className = "btn btn-sm";
+      btn.textContent = "Selecciona un overlay";
+      btn.title = "Haz clic en un overlay de la escaleta para seleccionarlo";
       cdBar.classList.remove("show");
       return;
     }
     btn.disabled = false;
-    btn.className = live.visible ? "btn btn-sm btn-red" : "btn btn-sm btn-green";
-    btn.textContent = live.visible ? "■ QUITAR DEL AIRE" : "▶ PONER EN AIRE";
+    btn.className = live.visible ? "btn btn-sm btn-green" : "btn btn-sm btn-blue";
+    btn.textContent = live.visible ? "● EN AIRE · Ocultar" : "▶ Mostrar en OBS";
+    btn.title = live.visible ? "Este overlay está visible en OBS — clic para ocultar" : "Mostrar este overlay en OBS";
     cdBar.classList.toggle("show", disp.service === "countdown");
     updateCountdownBarReadout();
     updateBibleAirBarState();
@@ -1086,7 +1450,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.0", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.1", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -1175,36 +1539,79 @@
     const frame = document.getElementById("stageFrame");
     new ResizeObserver(rescaleStageNow).observe(frame);
     window.addEventListener("resize", rescaleStageNow);
+    frame.addEventListener("click", (ev) => {
+      if (isDragging) return;
+      if (!ev.target.closest(".jv-slot") && selectedId !== null) {
+        deselectCurrentOverlay();
+      }
+    });
     rescaleStageNow();
   }
 
   window.setPreviewBg = function (cls) { document.getElementById("stageFrame").className = "stage-frame " + cls; saveUiPrefs(); };
+  window.toggleGuidesPopover = function (ev) {
+    if (ev) ev.stopPropagation();
+    const op = document.getElementById("stageOptsPopover");
+    if (op) op.classList.remove("open");
+    const gp = document.getElementById("guidesPopover");
+    if (gp) gp.classList.toggle("open");
+  };
   window.toggleGuides = function () {
     showGuides = !showGuides;
     document.getElementById("stageGuides").classList.toggle("show", showGuides);
     document.getElementById("btnGuides").classList.toggle("active", showGuides);
+    const gmBtn = document.getElementById("btnGuidesMenu");
+    if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
+    const prevBtn = document.getElementById("btnPreviewSelected");
+    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.toggleMobileGuide = function () {
     showMobileGuides = !showMobileGuides;
     document.getElementById("mobileGuides").classList.toggle("show", showMobileGuides);
     document.getElementById("btnMobileGuide").classList.toggle("active", showMobileGuides);
+    const gmBtn = document.getElementById("btnGuidesMenu");
+    if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
+    const prevBtn = document.getElementById("btnPreviewSelected");
+    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.toggleVerticalGuide = function () {
     showVerticalGuides = !showVerticalGuides;
     document.getElementById("verticalGuides").classList.toggle("show", showVerticalGuides);
     document.getElementById("btnVerticalGuide").classList.toggle("active", showVerticalGuides);
+    const gmBtn = document.getElementById("btnGuidesMenu");
+    if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
+    const prevBtn = document.getElementById("btnPreviewSelected");
+    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.togglePreviewSelected = function () {
-    previewSelectedOnStage = !previewSelectedOnStage;
-    document.getElementById("btnPreviewSelected").classList.toggle("active", previewSelectedOnStage);
+    const live = selectedLiveItem();
+    if (!live) {
+      previewSelectedOnStage = !previewSelectedOnStage;
+      document.getElementById("btnPreviewSelected").classList.toggle("active", previewSelectedOnStage);
+      renderStage();
+      return;
+    }
+    if (stagePreviewItemId === live.id && previewSelectedOnStage) {
+      stagePreviewItemId = null;
+    } else {
+      previewSelectedOnStage = true;
+      stagePreviewItemId = live.id;
+    }
     renderStage();
+    updateTopControls();
   };
   window.testSelectedAnim = function () {
     const live = selectedLiveItem();
     if (!live) return;
+    if (!live.visible && stagePreviewItemId !== live.id) {
+      previewSelectedOnStage = true;
+      stagePreviewItemId = live.id;
+      renderStage();
+      updateTopControls();
+    }
     const disp = getDisplayItem(live);
     const entry = studioSlots.get(live.id);
     if (!entry) return;
@@ -1223,7 +1630,7 @@
 
     const visibleIds = new Set();
     for (const live of items) {
-      const shouldShow = live.visible || (previewSelectedOnStage && live.id === selectedId);
+      const shouldShow = live.visible || (previewSelectedOnStage && live.id === selectedId && stagePreviewItemId === live.id);
       if (!shouldShow) continue;
       visibleIds.add(live.id);
 
@@ -1287,6 +1694,8 @@
     slot.addEventListener("pointerdown", (ev) => {
       ev.preventDefault();
       if (selectedId !== itemId) {
+        userClearedSelection = false;
+        explicitTemplatePickId = null;
         selectedId = itemId;
         renderRundown();
         if (bottomTab === "templates") renderGallery();
@@ -1370,9 +1779,9 @@
     }
     if (serverOnline) {
       // Reloj autoritativo en C++ (cero desfase entre tablet Wi-Fi y PC de OBS)
-      apiFetch(`/api/countdown/${encodeURIComponent(live.id)}/${encodeURIComponent(action)}`, { method: "POST" }).catch(() => persistState(true));
+      apiFetch(`/api/countdown/${encodeURIComponent(live.id)}/${encodeURIComponent(action)}`, { method: "POST" }).catch(() => persistState(true, { liveAction: true }));
     } else {
-      persistState(true);
+      persistState(true, { liveAction: true });
     }
     renderStage();
     updateCountdownBarReadout();
@@ -1393,25 +1802,56 @@
       activeBibleId = biblesInfo.defaultBibleId || (list[0] && list[0].id) || "rvr1909";
     }
     sel.innerHTML = list.map(b =>
-      `<option value="${esc(b.id)}" ${b.id === activeBibleId ? "selected" : ""}>${esc(b.version)} — ${esc(b.title.slice(0, 26))}</option>`
+      `<option value="${esc(b.id)}" ${b.id === activeBibleId ? "selected" : ""}>${esc(b.version)}${b.title && b.title !== b.version ? " — " + esc(b.title.slice(0, 20)) : ""}</option>`
     ).join("");
   }
 
+  function getBibleSession() {
+    if (bibleSession) return bibleSession;
+    bibleSession = BIB.createBibleSessionController({
+      initialBibleId: activeBibleId,
+      initialBibleData: activeBibleData,
+      getBibleMeta: (id) => getBibleMetaById(id),
+      loadBible: (meta, signal) => {
+        const opts = {};
+        if (activePin) opts.headers = { "X-Jvera-Pin": activePin };
+        if (signal) opts.signal = signal;
+        return BIB.loadBibleUrl(meta.url, opts);
+      },
+      getLiveScriptureItem: () => (appState && appState.items || []).find(it => it.service === "scripture" && it.visible) || null,
+      isInstantAirEnabled: () => Boolean(!appState || !appState.settings || appState.settings.bibleInstantAir !== false),
+      onStateUpdated: (ev) => {
+        activeBibleId = ev.activeBibleId;
+        activeBibleData = ev.activeBibleData;
+        const sel = document.getElementById("bibleVersionSelect");
+        if (sel && sel.value !== activeBibleId) sel.value = activeBibleId;
+        if (ev.mappedBrowser && ev.mappedBrowser.hit) {
+          bibBookIdx = ev.mappedBrowser.hit.bookIdx;
+          bibChapter = ev.mappedBrowser.hit.chapter;
+          bibSelectedVerses = ev.mappedBrowser.hit.verseNums.slice();
+          bibAnchorVerse = bibSelectedVerses[0];
+        } else if (!ev.reverted && activeBibleData) {
+          syncBibleSelectionToActiveBook();
+        }
+        updateDockInfo();
+        renderBiblePanels();
+      },
+      onApplyLiveHit: (liveItem, hit) => {
+        // Actualiza exclusivamente el overlay scripture que esta EN AIRE, sin tocar los preparados
+        applyBiblePassage(hit, true, liveItem);
+      },
+      onNotify: (msg, kind) => {
+        showToast(msg, kind || "info");
+      }
+    });
+    return bibleSession;
+  }
+
   async function ensureActiveBibleLoaded() {
-    if (activeBibleData && activeBibleData.__loadedId === activeBibleId) return activeBibleData;
-    const meta = getBibleMetaById(activeBibleId);
-    if (!meta || bibleLoading) return activeBibleData;
-    bibleLoading = true;
-    try {
-      const parsed = await BIB.loadBibleUrl(meta.url, activePin ? { headers: { "X-Jvera-Pin": activePin } } : {});
-      parsed.__loadedId = meta.id;
-      parsed.version = meta.version || parsed.version;
-      activeBibleData = parsed;
-      updateDockInfo();
-    } catch (_) {
-      activeBibleData = null;
-    } finally {
-      bibleLoading = false;
+    const sess = getBibleSession();
+    const res = await sess.ensureLoaded(activeBibleId);
+    if (res && res.ok && res.bible) {
+      activeBibleData = res.bible;
     }
     return activeBibleData;
   }
@@ -1435,18 +1875,39 @@
     if (!hit || !hit.reference) return;
     bibRecent = bibRecent.filter(r => r.reference !== hit.reference);
     bibRecent.unshift({
-      bookIdx: hit.bookIdx, chapter: hit.chapter,
+      bookIdx: hit.bookIdx, bookNum: hit.bookNum || 0, bookName: hit.bookName || "",
+      chapter: hit.chapter,
       verseStart: hit.verseStart, verseEnd: hit.verseEnd,
+      verseNums: Array.isArray(hit.verseNums) && hit.verseNums.length ? hit.verseNums.slice() : [hit.verseStart || 1],
       reference: hit.reference, version: hit.version, text: hit.text
     });
     if (bibRecent.length > 30) bibRecent.length = 30;
     saveLocalBibleHelpers();
   }
 
-  function applyBiblePassage(hit, forceLive) {
+  function buildPassageMeta(hit) {
+    if (!hit) return null;
+    const nums = Array.isArray(hit.verseNums) && hit.verseNums.length
+      ? hit.verseNums.slice()
+      : (hit.verseStart ? [hit.verseStart] : []);
+    return {
+      reference: hit.reference || "",
+      bookName: hit.bookName || "",
+      bookNum: Number(hit.bookNum || 0),
+      chapter: Number(hit.chapter || 1),
+      verseNums: nums
+    };
+  }
+
+  function applyBiblePassage(hit, forceLive, explicitTargetItem) {
     if (!hit) return;
-    const liveItem = ensureScriptureOverlayItem();
+    const liveItem = explicitTargetItem || ensureScriptureOverlayItem();
     const goLive = Boolean(forceLive);
+    const pMeta = buildPassageMeta(hit);
+    const shouldAutoPaginate = (item) => {
+      const limit = Number((item && item.content && item.content.maxCharsPerPage) || 185);
+      return Boolean(hit.verseNums && hit.verseNums.length > 1 && String(hit.text || "").length > limit);
+    };
 
     pushUndoSnapshot(true);
     if (goLive) {
@@ -1455,23 +1916,29 @@
       liveItem.content.version = hit.version || "RV1909";
       liveItem.content.verse = hit.text;
       liveItem.content.pageIndex = 0;
-      liveItem.name = `Versículo — ${hit.reference}`;
+      liveItem.content.passageMeta = pMeta;
+      if (shouldAutoPaginate(liveItem)) liveItem.content.paginateLong = true;
+      setRundownSubtitle(liveItem, hit.reference);
       liveItem.visible = true;
-      applyLocalExclusiveChannel(liveItem.id);
+      if (!explicitTargetItem) {
+        applyLocalExclusiveChannel(liveItem.id);
+      }
       pushBibleRecent(hit);
-      persistState(true);
+      persistState(true, { liveAction: true });
       renderRundown();
       renderStage();
       renderInspector();
       updateTopControls();
       renderBibleVersesPanel();
     } else {
-      const target = getEditableSelectedItem();
+      const target = explicitTargetItem || getEditableSelectedItem();
       target.content.reference = hit.reference;
       target.content.version = hit.version || "RV1909";
       target.content.verse = hit.text;
       target.content.pageIndex = 0;
-      target.name = `Versículo — ${hit.reference}`;
+      target.content.passageMeta = pMeta;
+      if (shouldAutoPaginate(target)) target.content.paginateLong = true;
+      setRundownSubtitle(target, hit.reference);
       afterMutateSelected(true, true);
       updateBibleAirBarState();
       renderBibleVersesPanel();
@@ -1490,7 +1957,7 @@
     }
     if (changed) {
       pushUndoSnapshot(true);
-      persistState(true);
+      persistState(true, { liveAction: true });
       renderRundown();
       renderStage();
       updateTopControls();
@@ -1500,7 +1967,8 @@
   };
 
   window.stepBiblePage = function (delta) {
-    const liveItem = ensureScriptureOverlayItem();
+    const visibleLive = (appState && appState.items || []).find(it => it.service === "scripture" && it.visible) || null;
+    const liveItem = visibleLive || ensureScriptureOverlayItem();
     const target = (appState.settings.bibleInstantAir !== false && liveItem.visible) ? liveItem : getEditableSelectedItem();
     if (!target) return;
     const disp = RND.resolveVerseDisplay(target.content);
@@ -1520,18 +1988,34 @@
     }
   };
 
-  window.onBibleSourceChanged = async function (newId) {
-    activeBibleId = newId;
-    activeBibleData = null;
-    await ensureActiveBibleLoaded();
-    renderBiblePanels();
-
-    // Cambio de traduccion al vuelo: si ya hay un versiculo EN AIRE, traducirlo al instante!
-    const live = (appState.items || []).find(it => it.service === "scripture" && it.visible);
-    if (live && activeBibleData && appState.settings.bibleInstantAir !== false) {
-      const hit = BIB.lookupSamePassage(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses[0] || 1, bibSelectedVerses[bibSelectedVerses.length - 1] || 1);
-      if (hit) applyBiblePassage(hit, true);
+  function syncBibleSelectionToActiveBook() {
+    if (!activeBibleData || !Array.isArray(activeBibleData.books) || !activeBibleData.books.length) return;
+    if (bibBookIdx < 0 || bibBookIdx >= activeBibleData.books.length) bibBookIdx = 0;
+    const book = activeBibleData.books[bibBookIdx];
+    const realChaps = BIB.getBookChapters(book);
+    if (!realChaps.length) { bibChapter = 1; bibSelectedVerses = [1]; bibAnchorVerse = 1; return; }
+    if (!realChaps.some(ch => ch.chapter === bibChapter)) {
+      bibChapter = realChaps[0].chapter;
     }
+    const realVerses = BIB.getChapterVerses(book, bibChapter);
+    if (!realVerses.length) { bibSelectedVerses = [1]; bibAnchorVerse = 1; return; }
+    const validSet = new Set(realVerses.map(v => v.verse));
+    const filtered = bibSelectedVerses.filter(n => validSet.has(n));
+    bibSelectedVerses = filtered.length ? filtered : [realVerses[0].verse];
+    bibAnchorVerse = bibSelectedVerses[0];
+  }
+
+  window.onBibleSourceChanged = async function (newId) {
+    const prevBook = activeBibleData && activeBibleData.books && activeBibleData.books[bibBookIdx]
+      ? { n: activeBibleData.books[bibBookIdx].n, num: activeBibleData.books[bibBookIdx].num || (activeBibleData.books.length === 66 ? bibBookIdx + 1 : 0) }
+      : null;
+    const prevChapter = bibChapter;
+    const prevVerses = Array.isArray(bibSelectedVerses) && bibSelectedVerses.length
+      ? bibSelectedVerses.slice()
+      : [1];
+
+    const sess = getBibleSession();
+    await sess.switchBible(newId, { prevBook, prevChapter, prevVerses });
   };
 
   window.setTestamentFilter = function (f) {
@@ -1540,9 +2024,21 @@
     renderBibleBooksCol();
   };
 
+  window.setBibleMobileCol = function (col) {
+    const grid = document.getElementById("bibleNavGrid");
+    if (!grid) return;
+    const target = ["books", "chapters", "verses"].includes(col) ? col : "verses";
+    grid.classList.remove("mob-col-books", "mob-col-chapters", "mob-col-verses");
+    grid.classList.add("mob-col-" + target);
+    document.querySelectorAll("#bibleMobileSubtabs [data-bib-mob]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-bib-mob") === target);
+    });
+  };
+
   window.setBibleRightView = function (v) {
     bibleRightView = v;
     ["chapter", "search", "queue", "recent"].forEach(k => document.getElementById("bvtab-" + k).classList.toggle("active", k === v));
+    window.setBibleMobileCol("verses");
     renderBibleVersesPanel();
   };
 
@@ -1560,13 +2056,15 @@
       return;
     }
     const books = activeBibleData.books || [];
+    if (bibBookIdx >= books.length) bibBookIdx = 0;
     el.innerHTML = books.map((b, idx) => {
-      const isNt = idx >= 39;
+      const isNt = b.num ? Number(b.num) >= 40 : (books.length === 66 ? idx >= 39 : false);
       if (bibleTestament === "ot" && isNt) return "";
       if (bibleTestament === "nt" && !isNt) return "";
+      const realChapCount = BIB.getBookChapters(b).length;
       return `<button class="bib-book-btn ${isNt ? "nt" : "ot"} ${idx === bibBookIdx ? "active" : ""}" onclick="window.__bibPickBook(${idx})">
         <span>${esc(b.n)}</span>
-        <span style="font-size:9.5px;color:#64748b;">${(b.c || []).length}</span>
+        <span style="font-size:9.5px;color:#64748b;">${realChapCount}</span>
       </button>`;
     }).join("");
   }
@@ -1578,13 +2076,17 @@
     const book = activeBibleData.books[bibBookIdx];
     if (!book) return;
     if (hdr) hdr.textContent = book.n;
-    const chCount = (book.c || []).length;
-    if (bibChapter > chCount) bibChapter = 1;
-    let html = "";
-    for (let c = 1; c <= chCount; c++) {
-      html += `<button class="bib-chap-btn ${c === bibChapter ? "active" : ""}" onclick="window.__bibPickChapter(${c})">${c}</button>`;
+    const realChaps = BIB.getBookChapters(book);
+    if (!realChaps.length) {
+      grid.innerHTML = `<div style="padding:8px;color:#94a3b8;font-size:10.5px;">Sin capítulos</div>`;
+      return;
     }
-    grid.innerHTML = html;
+    if (!realChaps.some(ch => ch.chapter === bibChapter)) {
+      bibChapter = realChaps[0].chapter;
+    }
+    grid.innerHTML = realChaps.map(ch =>
+      `<button class="bib-chap-btn ${ch.chapter === bibChapter ? "active" : ""}" onclick="window.__bibPickChapter(${ch.chapter})">${ch.chapter}</button>`
+    ).join("");
   }
 
   function renderBibleVersesPanel() {
@@ -1652,22 +2154,28 @@
             <div class="bib-vref"><span>${esc(h.reference)} (${esc(h.version)})</span>${isAir ? `<span class="bib-air-pill">● EN AIRE</span>` : ""}</div>
             <div class="bib-vtxt">${esc(h.text)}</div>
           </div>
+          <div style="display:flex;gap:3px;flex-shrink:0;" onclick="event.stopPropagation()">
+            <button class="btn btn-sm" onclick="window.__bibQueueSearchHit(${i})" title="Agregar este resultado a la Cola de Prédica">📌</button>
+          </div>
         </div>`;
       }).join("");
       return;
     }
 
-    // Vista principal: lista completa de versiculos del capitulo actual
+    // Vista principal: lista completa de versiculos reales del capitulo actual (respeta numeracion explicita sin desplazar ausentes)
     if (!activeBibleData || !activeBibleData.books[bibBookIdx]) {
       el.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Cargando versiculos offline...</div>`;
       return;
     }
     const book = activeBibleData.books[bibBookIdx];
-    const verses = (book.c && book.c[bibChapter - 1]) || [];
+    const realVerses = BIB.getChapterVerses(book, bibChapter);
+    if (!realVerses.length) {
+      el.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Este capítulo no contiene versículos en la versión seleccionada.</div>`;
+      return;
+    }
     const selSet = new Set(bibSelectedVerses);
 
-    el.innerHTML = verses.map((txt, idx) => {
-      const vNum = idx + 1;
+    el.innerHTML = realVerses.map(({ verse: vNum, text: txt }) => {
       const refStr = `${book.n} ${bibChapter}:${vNum}`;
       const isAir = liveRef === refStr;
       const isSel = selSet.has(vNum);
@@ -1682,50 +2190,83 @@
 
   window.__bibPickBook = function (idx) {
     bibBookIdx = idx;
-    bibChapter = 1;
-    bibSelectedVerses = [1];
-    bibAnchorVerse = 1;
+    const book = activeBibleData && activeBibleData.books && activeBibleData.books[idx];
+    const realChaps = book ? BIB.getBookChapters(book) : [];
+    bibChapter = realChaps.length ? realChaps[0].chapter : 1;
+    const realVerses = book ? BIB.getChapterVerses(book, bibChapter) : [];
+    const firstV = realVerses.length ? realVerses[0].verse : 1;
+    bibSelectedVerses = [firstV];
+    bibAnchorVerse = firstV;
     bibleRightView = "chapter";
     setBibleRightView("chapter");
     renderBibleBooksCol();
     renderBibleChaptersCol();
+    if (window.innerWidth <= 768) window.setBibleMobileCol("chapters");
   };
 
   window.__bibPickChapter = function (ch) {
     bibChapter = ch;
-    bibSelectedVerses = [1];
-    bibAnchorVerse = 1;
+    const book = activeBibleData && activeBibleData.books && activeBibleData.books[bibBookIdx];
+    const realVerses = book ? BIB.getChapterVerses(book, ch) : [];
+    const firstV = realVerses.length ? realVerses[0].verse : 1;
+    bibSelectedVerses = [firstV];
+    bibAnchorVerse = firstV;
     bibleRightView = "chapter";
     setBibleRightView("chapter");
     renderBibleChaptersCol();
+    if (window.innerWidth <= 768) window.setBibleMobileCol("verses");
   };
 
+  function syncBibleVerseSelectionClasses() {
+    const selSet = new Set(bibSelectedVerses);
+    document.querySelectorAll("#bibleVersesList [data-vnum]").forEach(row => {
+      row.classList.toggle("selected", selSet.has(Number(row.getAttribute("data-vnum"))));
+    });
+  }
+
   window.__bibClickVerse = function (ev, vNum) {
+    if (bibDeselectTimer) {
+      clearTimeout(bibDeselectTimer);
+      bibDeselectTimer = null;
+    }
     if (ev.shiftKey && bibAnchorVerse) {
       const a = Math.min(bibAnchorVerse, vNum);
-      const b = Math.min(a + 7, Math.max(bibAnchorVerse, vNum));
-      bibSelectedVerses = [];
-      for (let k = a; k <= b; k++) bibSelectedVerses.push(k);
+      const b = Math.max(bibAnchorVerse, vNum);
+      const book = activeBibleData && activeBibleData.books && activeBibleData.books[bibBookIdx];
+      const realVerses = book ? BIB.getChapterVerses(book, bibChapter) : [];
+      bibSelectedVerses = realVerses
+        .map(v => v.verse)
+        .filter(n => n >= a && n <= b);
+      if (!bibSelectedVerses.length) bibSelectedVerses = [vNum];
     } else if (ev.ctrlKey || ev.metaKey) {
       if (bibSelectedVerses.includes(vNum)) {
-        if (bibSelectedVerses.length > 1) bibSelectedVerses = bibSelectedVerses.filter(x => x !== vNum);
+        bibSelectedVerses = bibSelectedVerses.filter(x => x !== vNum);
+        if (!bibSelectedVerses.length) bibAnchorVerse = null;
       } else {
         bibSelectedVerses.push(vNum);
         bibSelectedVerses.sort((a, b) => a - b);
+        bibAnchorVerse = vNum;
       }
-      bibAnchorVerse = vNum;
     } else {
+      if (bibSelectedVerses.length === 1 && bibSelectedVerses[0] === vNum) {
+        // 1 clic sobre el versiculo ya seleccionado lo deselecciona (espera breve para respetar doble clic EN AIRE)
+        bibDeselectTimer = setTimeout(() => {
+          bibDeselectTimer = null;
+          bibSelectedVerses = [];
+          bibAnchorVerse = null;
+          syncBibleVerseSelectionClasses();
+        }, 220);
+        return;
+      }
       bibSelectedVerses = [vNum];
       bibAnchorVerse = vNum;
     }
 
+    syncBibleVerseSelectionClasses();
+    if (!bibSelectedVerses.length) return;
+
     const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
     if (hit) {
-      // Actualizar clases .selected sin destruir los nodos para que ondblclick siempre funcione
-      const selSet = new Set(bibSelectedVerses);
-      document.querySelectorAll("#bibleVersesList [data-vnum]").forEach(row => {
-        row.classList.toggle("selected", selSet.has(Number(row.getAttribute("data-vnum"))));
-      });
       // 1 clic: previsualizar sin interrumpir OBS (si el overlay esta oculto, actualiza el borrador/vista previa)
       const liveItem = ensureScriptureOverlayItem();
       if (!liveItem.visible) {
@@ -1734,7 +2275,9 @@
           target.content.reference = hit.reference;
           target.content.version = hit.version || "RV1909";
           target.content.verse = hit.text;
-          target.name = `Versículo — ${hit.reference}`;
+          target.content.pageIndex = 0;
+          target.content.passageMeta = buildPassageMeta(hit);
+          setRundownSubtitle(target, hit.reference);
           afterMutateSelected(false, true);
         }
       }
@@ -1742,9 +2285,14 @@
   };
 
   window.__bibDblClickVerse = function (vNum) {
+    if (bibDeselectTimer) {
+      clearTimeout(bibDeselectTimer);
+      bibDeselectTimer = null;
+    }
     if (!bibSelectedVerses.includes(vNum)) {
       bibSelectedVerses = [vNum];
       bibAnchorVerse = vNum;
+      syncBibleVerseSelectionClasses();
     }
     const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
     if (hit) {
@@ -1760,8 +2308,10 @@
     if (typeof h.bookIdx === "number" && activeBibleData && activeBibleData.books[h.bookIdx]) {
       bibBookIdx = h.bookIdx;
       bibChapter = h.chapter || 1;
-      bibSelectedVerses = [h.verseStart || 1];
-      bibAnchorVerse = h.verseStart || 1;
+      bibSelectedVerses = (Array.isArray(h.verseNums) && h.verseNums.length)
+        ? h.verseNums.slice()
+        : [h.verseStart || 1];
+      bibAnchorVerse = bibSelectedVerses[0];
       renderBibleBooksCol();
       renderBibleChaptersCol();
     }
@@ -1796,9 +2346,7 @@
     renderBibleVersesPanel();
   };
 
-  window.addCurrentVerseToQueue = function () {
-    if (!activeBibleData) return;
-    const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
+  function pushHitToBibleQueue(hit) {
     if (!hit) return;
     if (!bibQueue.some(x => x.reference === hit.reference)) {
       bibQueue.push(hit);
@@ -1809,6 +2357,21 @@
       showToast(`${hit.reference} ya está en tu Cola`, "info");
     }
     renderBibleVersesPanel();
+  }
+
+  window.__bibQueueSearchHit = function (idx) {
+    const h = bibSearchHits[idx];
+    if (h) pushHitToBibleQueue(h);
+  };
+
+  window.addCurrentVerseToQueue = function () {
+    if (!activeBibleData) return;
+    if (bibleRightView === "search" && bibSearchHits.length) {
+      pushHitToBibleQueue(bibSearchHits[0]);
+      return;
+    }
+    const hit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
+    pushHitToBibleQueue(hit);
   };
 
   window.onBibleQueryInput = function (q) {
@@ -1827,8 +2390,9 @@
       if (parsed) {
         bibBookIdx = parsed.bookIdx;
         bibChapter = parsed.chapter;
-        bibSelectedVerses = [];
-        for (let v = parsed.verseStart; v <= parsed.verseEnd; v++) bibSelectedVerses.push(v);
+        bibSelectedVerses = (parsed.verseNums && parsed.verseNums.length)
+          ? parsed.verseNums.slice()
+          : [parsed.verseStart];
         bibAnchorVerse = parsed.verseStart;
         bibleRightView = "chapter";
         ["chapter", "search", "queue", "recent"].forEach(k => document.getElementById("bvtab-" + k).classList.toggle("active", k === "chapter"));
@@ -1841,8 +2405,7 @@
       const bookOnly = BIB.findBookIndex(activeBibleData, trimmed);
       if (bookOnly >= 0 && trimmed.length >= 2 && !/\s/.test(trimmed)) {
         bibBookIdx = bookOnly;
-        bibChapter = 1;
-        bibSelectedVerses = [1];
+        syncBibleSelectionToActiveBook();
         renderBibleBooksCol();
         renderBibleChaptersCol();
       }
@@ -1882,8 +2445,9 @@
     if (parsed) {
       bibBookIdx = parsed.bookIdx;
       bibChapter = parsed.chapter;
-      bibSelectedVerses = [];
-      for (let v = parsed.verseStart; v <= parsed.verseEnd; v++) bibSelectedVerses.push(v);
+      bibSelectedVerses = (parsed.verseNums && parsed.verseNums.length)
+        ? parsed.verseNums.slice()
+        : [parsed.verseStart];
       bibAnchorVerse = parsed.verseStart;
       applyBiblePassage(parsed, instant);
       renderBiblePanels();
@@ -1902,9 +2466,13 @@
   window.stepBibleVerse = async function (delta) {
     await ensureActiveBibleLoaded();
     if (!activeBibleData) return;
-    const curRef = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses);
-    if (!curRef) return;
-    const nextHit = BIB.stepVerse(activeBibleData, curRef.reference, delta);
+    const curHit = BIB.buildMultiVerseHit(activeBibleData, bibBookIdx, bibChapter, bibSelectedVerses) || {
+      bookIdx: bibBookIdx,
+      chapter: bibChapter,
+      verseStart: bibSelectedVerses[0] || 1,
+      verseEnd: bibSelectedVerses[bibSelectedVerses.length - 1] || 1
+    };
+    const nextHit = BIB.stepVerse(activeBibleData, curHit, delta);
     if (!nextHit) return;
 
     bibBookIdx = nextHit.bookIdx;
@@ -1914,8 +2482,8 @@
 
     const instant = appState.settings.bibleInstantAir !== false;
     const scItem = ensureScriptureOverlayItem();
-    // Si Directo al Aire esta activo y la Biblia ya esta EN AIRE (o estamos en Modo Culto), actualiza en vivo al toque!
-    applyBiblePassage(nextHit, instant && (scItem.visible || viewMode === "worship"));
+    // Si Directo al Aire esta activo y la Biblia ya esta EN AIRE, actualiza en vivo al instante
+    applyBiblePassage(nextHit, instant && scItem.visible);
     renderBiblePanels();
     scrollSelectedVerseIntoView();
   };
@@ -1940,7 +2508,7 @@
             ${b.builtIn ? `<span class="tpl-tag">BASE</span>` : ""}
           </div>
           <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">
-            ${b.bookCount || 66} libros • ${(b.verseCount || 0).toLocaleString()} versiculos • ${esc(b.license || "")}
+            ${b.bookCount || 66} libros${b.chapterCount ? ` • ${b.chapterCount.toLocaleString()} capítulos` : ""} • ${(b.verseCount || 0).toLocaleString()} versículos • ${esc(b.license || "")}
           </div>
         </div>
         <div style="display:flex;gap:5px;">
@@ -1970,24 +2538,140 @@
     }
   }
 
+  function computeBibleSlugFromVersion(versionStr) {
+    const clean = String(versionStr || "LOCAL").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_").replace(/^_+|_+$/g, "") || "local";
+    return clean === "rvr1909" ? "rvr1909_custom" : clean;
+  }
+
+  function describeEncodingSource(src) {
+    if (src === "bom") return "BOM";
+    if (src === "xml-declaration") return "Declaración XML";
+    if (src === "manual") return "Manual";
+    return "Auto-detectada";
+  }
+
+  window.refreshBibleImportCollisionNotice = function () {
+    const box = document.getElementById("bibleImportCollisionBox");
+    const msg = document.getElementById("bibleImportCollisionMsg");
+    const chk = document.getElementById("impBibAllowOverwrite");
+    if (!box || !msg || !chk) return;
+    if (!pendingBibleImport) {
+      box.classList.remove("show");
+      chk.checked = false;
+      return;
+    }
+    const ver = (document.getElementById("impBibVersion").value || "LOCAL").trim();
+    const targetSlug = computeBibleSlugFromVersion(ver);
+    const existing = (biblesInfo.installed || []).find(b => !b.builtIn && b.id === targetSlug);
+    if (existing) {
+      if (pendingBibleImport.collisionSlug !== targetSlug) {
+        chk.checked = false;
+        pendingBibleImport.collisionSlug = targetSlug;
+      }
+      msg.textContent = `⚠️ Ya existe una Biblia instalada con la sigla "${existing.version}" (${existing.title}). Cambia la abreviatura o marca la casilla si deseas reemplazarla.`;
+      box.classList.add("show");
+    } else {
+      pendingBibleImport.collisionSlug = "";
+      box.classList.remove("show");
+      chk.checked = false;
+    }
+  };
+
+  function renderBibleImportPreview(inspected, preserveUserMeta) {
+    const box = document.getElementById("bibleImportConfirmBox");
+    if (!box || !inspected) return;
+
+    const sumEl = document.getElementById("bibleImportSummary");
+    const fmtBadge = document.getElementById("impBibFormatBadge");
+    const encBadge = document.getElementById("impBibEncodingBadge");
+    const encRow = document.getElementById("impBibEncRow");
+    const encHint = document.getElementById("impBibEncHint");
+    const encSel = document.getElementById("impBibEncodingSelect");
+
+    if (sumEl) sumEl.textContent = "✔ Previsualización lista para importar";
+    if (fmtBadge) fmtBadge.textContent = inspected.formatLabel || "Biblia";
+    if (encBadge) {
+      const srcLbl = describeEncodingSource(inspected.encodingSource);
+      const showSrc = !(inspected.encodingSource === "bom" && /\bBOM\b/i.test(inspected.encodingLabel || ""));
+      encBadge.textContent = showSrc ? `${inspected.encodingLabel} (${srcLbl})` : inspected.encodingLabel;
+      encBadge.classList.toggle("ambiguous", Boolean(inspected.ambiguous));
+    }
+    if (encRow) encRow.classList.toggle("ambiguous", Boolean(inspected.ambiguous));
+    if (encHint) {
+      encHint.textContent = inspected.ambiguous
+        ? "Codificación ambigua: verifica acentos/ñ abajo o cambia manualmente."
+        : "Puedes cambiar la codificación manualmente si notas algún carácter extraño.";
+      encHint.style.color = inspected.ambiguous ? "#fde68a" : "#94a3b8";
+    }
+    if (encSel && pendingBibleImport) {
+      encSel.value = pendingBibleImport.encodingOverride || "auto";
+    }
+
+    const stBooks = document.getElementById("impBibStatBooks");
+    const stChaps = document.getElementById("impBibStatChapters");
+    const stVerses = document.getElementById("impBibStatVerses");
+    if (stBooks) stBooks.textContent = String(inspected.stats.bookCount);
+    if (stChaps) stChaps.textContent = inspected.stats.chapterCount.toLocaleString();
+    if (stVerses) stVerses.textContent = inspected.stats.verseCount.toLocaleString();
+
+    if (!preserveUserMeta) {
+      document.getElementById("impBibVersion").value = inspected.bible.version || "LOCAL";
+      document.getElementById("impBibTitle").value = inspected.bible.title || (pendingBibleImport && pendingBibleImport.fileName.replace(/\.[^.]+$/, "")) || "Biblia Local";
+    }
+
+    const sampleEl = document.getElementById("bibleImportSampleList");
+    if (sampleEl) {
+      const samples = inspected.sampleVerses || [];
+      sampleEl.innerHTML = samples.length
+        ? samples.map(s => `<div class="bib-imp-sample-row">
+            <div class="bib-imp-sample-ref">${esc(s.reference)}</div>
+            <div class="bib-imp-sample-txt">${esc(s.text)}</div>
+          </div>`).join("")
+        : `<div style="color:#94a3b8;font-size:11px;">Sin muestra disponible.</div>`;
+    }
+
+    const warnBox = document.getElementById("bibleImportWarningsBox");
+    const warnList = document.getElementById("bibleImportWarningsList");
+    const warns = inspected.warnings || [];
+    if (warnBox && warnList) {
+      if (warns.length) {
+        warnList.innerHTML = warns.map(w => `<div class="bib-imp-warn-item">• ${esc(w)}</div>`).join("");
+        warnBox.classList.add("show");
+      } else {
+        warnList.innerHTML = "";
+        warnBox.classList.remove("show");
+      }
+    }
+
+    box.style.display = "flex";
+    window.refreshBibleImportCollisionNotice();
+  }
+
   window.handleBibleFilePicked = function (input) {
     const file = input.files && input.files[0];
     input.value = "";
     if (!file) return;
     const msg = document.getElementById("bibleImportStageMsg");
-    if (msg) msg.textContent = "Analizando archivo...";
+    if (msg) msg.textContent = "Analizando archivo y codificación...";
 
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = BIB.parseImportedBible(String(reader.result || ""), file.name);
-        const totalV = parsed.books.reduce((acc, b) => acc + b.c.reduce((a2, ch) => a2 + ch.length, 0), 0);
-        pendingBibleImport = { parsed, fileName: file.name, verseCount: totalV };
-        document.getElementById("bibleImportSummary").textContent =
-          `✔ Archivo valido: ${parsed.books.length} libros y ${totalV.toLocaleString()} versiculos detectados.`;
-        document.getElementById("impBibVersion").value = parsed.version || "LOCAL";
-        document.getElementById("impBibTitle").value = parsed.title || file.name.replace(/\.[^.]+$/, "");
-        document.getElementById("bibleImportConfirmBox").style.display = "flex";
+        const rawBytes = new Uint8Array(reader.result);
+        const inspected = BIB.inspectBibleImport(rawBytes, file.name, { encoding: "auto" });
+        pendingBibleImport = {
+          rawBytes,
+          fileName: file.name,
+          encodingOverride: "auto",
+          inspected,
+          parsed: inspected.bible,
+          verseCount: inspected.stats.verseCount,
+          chapterCount: inspected.stats.chapterCount,
+          bookCount: inspected.stats.bookCount
+        };
+        const chkOverwrite = document.getElementById("impBibAllowOverwrite");
+        if (chkOverwrite) chkOverwrite.checked = false;
+        renderBibleImportPreview(inspected, false);
         if (msg) msg.textContent = "";
       } catch (err) {
         pendingBibleImport = null;
@@ -1996,59 +2680,138 @@
         showToast("Error leyendo Biblia: " + (err && err.message ? err.message : "Formato no compatible"), "warn");
       }
     };
-    reader.readAsText(file, "UTF-8");
+    reader.onerror = () => {
+      pendingBibleImport = null;
+      document.getElementById("bibleImportConfirmBox").style.display = "none";
+      if (msg) msg.textContent = "";
+      showToast("No se pudo leer el archivo seleccionado.", "warn");
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  window.onBibleImportEncodingChanged = function (encValue) {
+    if (!pendingBibleImport || !pendingBibleImport.rawBytes) return;
+    const chosen = String(encValue || "auto");
+    try {
+      const inspected = BIB.inspectBibleImport(pendingBibleImport.rawBytes, pendingBibleImport.fileName, { encoding: chosen });
+      pendingBibleImport.encodingOverride = chosen;
+      pendingBibleImport.inspected = inspected;
+      pendingBibleImport.parsed = inspected.bible;
+      pendingBibleImport.verseCount = inspected.stats.verseCount;
+      pendingBibleImport.chapterCount = inspected.stats.chapterCount;
+      pendingBibleImport.bookCount = inspected.stats.bookCount;
+      renderBibleImportPreview(inspected, false);
+    } catch (err) {
+      showToast("No se pudo analizar con " + chosen + ": " + (err && err.message ? err.message : "Error de lectura"), "warn");
+    }
   };
 
   window.cancelPendingBibleImport = function () {
     pendingBibleImport = null;
     document.getElementById("bibleImportConfirmBox").style.display = "none";
+    const chk = document.getElementById("impBibAllowOverwrite");
+    if (chk) chk.checked = false;
   };
 
   window.confirmInstallPendingBible = async function () {
-    if (!pendingBibleImport) return;
+    if (!pendingBibleImport || !pendingBibleImport.parsed) return;
     const version = (document.getElementById("impBibVersion").value || "LOCAL").trim().slice(0, 24);
     const title = (document.getElementById("impBibTitle").value || version).trim().slice(0, 80);
     const setDefault = Boolean(document.getElementById("impBibDefault").checked);
     const parsed = pendingBibleImport.parsed;
+    const stats = BIB.getBibleStats(parsed);
+    if (!stats.bookCount || !stats.verseCount) {
+      showToast("Importación cancelada: el archivo no contiene versículos válidos.", "warn");
+      return;
+    }
 
-    if (serverOnline) {
-      const resp = await apiFetch("/api/bibles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: version.toLowerCase().replace(/[^a-z0-9_-]/g, "_"),
-          version, title, language: "es",
-          license: parsed.license || "Instalada localmente",
-          setDefault,
-          books: parsed.books
-        })
-      });
-      if (!resp.ok) {
-        const e = await resp.json().catch(() => ({}));
-        showToast("Error al guardar Biblia: " + (e.error || resp.status), "warn");
-        return;
+    const targetSlug = computeBibleSlugFromVersion(version);
+    const existing = (biblesInfo.installed || []).find(b => !b.builtIn && b.id === targetSlug);
+    const chkOverwriteEl = document.getElementById("impBibAllowOverwrite");
+    const allowOverwrite = Boolean(
+      existing &&
+      chkOverwriteEl &&
+      chkOverwriteEl.checked &&
+      pendingBibleImport.collisionSlug === targetSlug
+    );
+    if (existing && !allowOverwrite) {
+      window.refreshBibleImportCollisionNotice();
+      showToast(`Ya existe "${existing.version}". Cambia la sigla o marca la casilla de reemplazo.`, "warn");
+      return;
+    }
+
+    const confirmBtn = document.getElementById("btnConfirmImportBible");
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    try {
+      if (serverOnline) {
+        const resp = await apiFetch("/api/bibles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: targetSlug,
+            version, title,
+            language: parsed.language || "es",
+            license: parsed.license || "Instalada localmente",
+            setDefault,
+            allowOverwrite,
+            books: parsed.books
+          })
+        });
+        if (!resp.ok) {
+          const e = await resp.json().catch(() => ({}));
+          showToast("Error al guardar Biblia (las existentes no fueron modificadas): " + (e.error || resp.status), "warn");
+          return;
+        }
+        const j = await resp.json();
+        if (j.biblesInfo) biblesInfo = j.biblesInfo;
+        activeBibleId = j.id;
+        BIB.clearCacheForUrl(j.url);
+      } else {
+        const id = existing ? existing.id : targetSlug;
+        const localClone = {
+          version,
+          title,
+          language: parsed.language || "es",
+          license: parsed.license || "Local",
+          books: parsed.books,
+          __loadedId: id
+        };
+        const metaEntry = {
+          id, builtIn: false, version, title,
+          language: localClone.language, license: localClone.license, url: "",
+          bookCount: stats.bookCount, chapterCount: stats.chapterCount, verseCount: stats.verseCount
+        };
+        const existIdx = biblesInfo.installed.findIndex(b => b.id === id);
+        if (existIdx >= 0) biblesInfo.installed[existIdx] = metaEntry;
+        else biblesInfo.installed.push(metaEntry);
+        if (setDefault) biblesInfo.defaultBibleId = id;
+        activeBibleId = id;
+        activeBibleData = localClone;
       }
-      const j = await resp.json();
-      if (j.biblesInfo) biblesInfo = j.biblesInfo;
-      activeBibleId = j.id;
-      BIB.clearCacheForUrl(j.url);
-    } else {
-      const id = "local_" + Date.now().toString(36);
-      parsed.version = version; parsed.title = title; parsed.__loadedId = id;
-      biblesInfo.installed.push({ id, builtIn: false, version, title, language: "es", license: "Local", url: "", bookCount: parsed.books.length, verseCount: pendingBibleImport.verseCount });
-      activeBibleId = id;
-      activeBibleData = parsed;
-    }
 
-    pendingBibleImport = null;
-    document.getElementById("bibleImportConfirmBox").style.display = "none";
-    syncBibleSelectorOptions();
-    renderBibleManagerModal();
-    if (serverOnline) {
-      activeBibleData = null;
-      await ensureActiveBibleLoaded();
+      pendingBibleImport = null;
+      document.getElementById("bibleImportConfirmBox").style.display = "none";
+      const chk = document.getElementById("impBibAllowOverwrite");
+      if (chk) chk.checked = false;
+      syncBibleSelectorOptions();
+      renderBibleManagerModal();
+      if (serverOnline) {
+        activeBibleData = null;
+        getBibleSession().setActive(activeBibleId, null);
+        await ensureActiveBibleLoaded();
+      } else {
+        getBibleSession().setActive(activeBibleId, activeBibleData);
+      }
+      syncBibleSelectionToActiveBook();
+      updateDockInfo();
+      renderBiblePanels();
+      showToast(`✓ Biblia "${version}" instalada offline (${stats.bookCount} libros, ${stats.verseCount.toLocaleString()} versículos)`);
+    } catch (err) {
+      showToast("Fallo al instalar Biblia (tus Biblias previas siguen intactas): " + (err && err.message ? err.message : "Error de red"), "warn");
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
     }
-    renderBiblePanels();
   };
 
   window.__installCatalogBible = async function (slug) {
@@ -2062,9 +2825,9 @@
         const e = await dl.json().catch(() => ({}));
         throw new Error(e.error || "Fallo de descarga (" + dl.status + ")");
       }
-      const rawXml = await dl.text();
+      const rawBuf = await dl.arrayBuffer();
       if (btn) btn.textContent = "⚙ Procesando...";
-      const parsed = BIB.parseImportedBible(rawXml, slug + ".xml");
+      const parsed = BIB.parseImportedBible(new Uint8Array(rawBuf), slug + ".xml");
       const saveResp = await apiFetch("/api/bibles", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2075,10 +2838,14 @@
           language: catItem.language || "es",
           license: catItem.license,
           setDefault: false,
+          allowOverwrite: false,
           books: parsed.books
         })
       });
-      if (!saveResp.ok) throw new Error("No se pudo guardar en disco.");
+      if (!saveResp.ok) {
+        const e = await saveResp.json().catch(() => ({}));
+        throw new Error(e.error || "No se pudo guardar en disco.");
+      }
       const j = await saveResp.json();
       if (j.biblesInfo) biblesInfo = j.biblesInfo;
       syncBibleSelectorOptions();
@@ -2103,8 +2870,12 @@
       syncBibleSelectorOptions();
       renderBibleManagerModal();
       activeBibleData = null;
+      getBibleSession().setActive(id, null);
       await ensureActiveBibleLoaded();
       renderBiblePanels();
+    } else {
+      const e = await r.json().catch(() => ({}));
+      showToast("No se pudo cambiar la Biblia por defecto: " + (e.error || r.status), "warn");
     }
   };
 
@@ -2126,6 +2897,9 @@
       syncBibleSelectorOptions();
       renderBibleManagerModal();
       showToast("✓ Biblia renombrada");
+    } else {
+      const e = await r.json().catch(() => ({}));
+      showToast("No se pudo renombrar la Biblia: " + (e.error || r.status), "warn");
     }
   };
 
@@ -2139,10 +2913,17 @@
       const j = await r.json();
       if (j.biblesInfo) biblesInfo = j.biblesInfo;
       BIB.clearCacheForUrl(meta.url);
-      if (activeBibleId === id) { activeBibleId = "rvr1909"; activeBibleData = null; }
+      if (activeBibleId === id) {
+        activeBibleId = "rvr1909";
+        activeBibleData = null;
+        getBibleSession().setActive("rvr1909", null);
+      }
       syncBibleSelectorOptions();
       renderBibleManagerModal();
       showToast(`Biblia ${meta.version} desinstalada`, "info");
+    } else {
+      const e = await r.json().catch(() => ({}));
+      showToast("No se pudo desinstalar la Biblia: " + (e.error || r.status), "warn");
     }
   };
 
@@ -2160,8 +2941,10 @@
   };
 
   window.renderGallery = function () {
-    const it = getDisplayItem(selectedLiveItem());
-    const service = it ? it.service : "lower_third";
+    const liveSel = selectedLiveItem();
+    const it = getDisplayItem(liveSel);
+    if (it && it.service) lastGalleryService = it.service;
+    const service = it ? it.service : (lastGalleryService || "lower_third");
     const officialList = CAT.TEMPLATES_BY_SERVICE[service] || [];
     const customList = getCustomTemplatesForService(service);
 
@@ -2218,7 +3001,8 @@
       : (it ? it.content : CAT.defaultContentForService(service));
 
     const renderCard = (t, isCustom, displayIdx) => {
-      const isCur = it && it.templateId === t.id;
+      const isCur = Boolean(it && explicitTemplatePickId === t.id && it.templateId === t.id);
+      const isLiveTpl = Boolean(liveSel && liveSel.visible && it && it.templateId === t.id);
       const sampleMaxW = sampleWidthForTemplate(service, t.variant);
       const initScale = fallbackScaleForService(service);
       const sampleItem = {
@@ -2236,8 +3020,9 @@
       };
       const miniHtml = RND.renderInnerCardHtml(sampleItem, appState.brand, 0, appState.userTemplates);
       const num = String(displayIdx).padStart(2, "0");
-      return `<div class="tpl-card ${isCustom ? "is-custom" : ""} ${isCur ? "active" : ""}" data-tpl-id="${esc(t.id)}" onclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',false)" ondblclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',true)" title="1 clic: aplicar en lienzo • Doble clic: aplicar y EN AIRE al instante">
+      return `<div class="tpl-card ${isCustom ? "is-custom" : ""} ${isCur ? "active" : ""} ${isLiveTpl ? "is-live-tpl" : ""}" data-tpl-id="${esc(t.id)}" onclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',false)" ondblclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',true)" title="1 clic: seleccionar / deseleccionar • Doble clic: EN AIRE / Ocultar">
         <span class="tpl-badge-corner">${isCustom ? "⭐ PROPIA" : "🛡 OFICIAL"}</span>
+        <span class="tpl-state-pill">${isLiveTpl ? "● EN AIRE" : "✓ SEL"}</span>
         ${isCustom ? `<div class="tpl-custom-tools" onclick="event.stopPropagation()">
           <button class="tpl-mini-btn" title="Actualizar esta plantilla con el diseño actual" onclick="window.__updateCustomTpl('${escJsAttr(t.id)}')">⟳</button>
           <button class="tpl-mini-btn" title="Renombrar" onclick="window.__renameCustomTpl('${escJsAttr(t.id)}')">✎</button>
@@ -2304,26 +3089,106 @@
   }
 
   function syncActiveTemplateCard() {
-    const it = getDisplayItem(selectedLiveItem());
+    const liveSel = selectedLiveItem();
+    const it = getDisplayItem(liveSel);
     const curId = it ? it.templateId : "";
+    const isLive = Boolean(liveSel && liveSel.visible);
     document.querySelectorAll("#galleryGrid .tpl-card").forEach(el => {
-      el.classList.toggle("active", el.getAttribute("data-tpl-id") === curId);
+      const cardId = el.getAttribute("data-tpl-id");
+      const explicitMatch = Boolean(curId && explicitTemplatePickId === cardId && cardId === curId);
+      const liveMatch = Boolean(curId && cardId === curId && isLive);
+      el.classList.toggle("active", explicitMatch);
+      el.classList.toggle("is-live-tpl", liveMatch);
+      const pill = el.querySelector(".tpl-state-pill");
+      if (pill) pill.textContent = liveMatch ? "● EN AIRE" : "✓ SEL";
     });
   }
 
   window.__jveraSetTag = function (tag) { galleryTagFilter = tag; window.renderGallery(); };
 
+  function resolveOverlayForGalleryClick() {
+    let liveItem = selectedLiveItem();
+    if (liveItem) return liveItem;
+    const items = (appState && appState.items) || [];
+    if (lastSelectedIdBeforeClear) {
+      liveItem = items.find(x => x.id === lastSelectedIdBeforeClear && x.service === lastGalleryService) || null;
+    }
+    if (!liveItem) {
+      liveItem = items.find(x => x.service === lastGalleryService) || items[0] || null;
+    }
+    if (liveItem) {
+      userClearedSelection = false;
+      selectedId = liveItem.id;
+      document.querySelectorAll("#rundownList .rd-item").forEach(el => {
+        el.classList.toggle("selected", el.getAttribute("data-rd-id") === liveItem.id);
+      });
+    }
+    return liveItem;
+  }
+
   window.__jveraApplyTemplate = function (tplId, goLiveNow) {
-    const liveItem = selectedLiveItem();
+    if (tplDeselectTimer) {
+      clearTimeout(tplDeselectTimer);
+      tplDeselectTimer = null;
+    }
+
+    const hadSelected = Boolean(selectedLiveItem());
+    const liveItem = resolveOverlayForGalleryClick();
     if (!liveItem) return;
+
+    const dispNow = getDisplayItem(liveItem);
+    const isSameTpl = Boolean(dispNow && dispNow.templateId === tplId);
+    const wasExplicitlyPicked = Boolean(hadSelected && explicitTemplatePickId === tplId && isSameTpl);
+
+    // 1 clic sobre la miniatura YA clicada la deselecciona y limpia la vista previa del lienzo (espera breve para respetar doble clic EN AIRE)
+    if (!goLiveNow && wasExplicitlyPicked) {
+      tplDeselectTimer = setTimeout(() => {
+        tplDeselectTimer = null;
+        explicitTemplatePickId = null;
+        stagePreviewItemId = null;
+        syncActiveTemplateCard();
+        renderStage();
+        updateTopControls();
+      }, 220);
+      return;
+    }
+
+    // 1 clic sobre la misma plantilla cuando NO estaba pre-clicada la marca seleccionada y la muestra en vista previa sin perder ajustes
+    if (!goLiveNow && isSameTpl) {
+      explicitTemplatePickId = tplId;
+      previewSelectedOnStage = true;
+      stagePreviewItemId = liveItem.id;
+      renderStage();
+      renderInspector();
+      updateTopControls();
+      syncActiveTemplateCard();
+      updateDockInfo();
+      return;
+    }
+
+    // Doble clic sobre la misma miniatura alterna EN AIRE / Oculto preservando tus personalizaciones
+    if (goLiveNow && isSameTpl) {
+      explicitTemplatePickId = tplId;
+      stagePreviewItemId = liveItem.id;
+      window.__jveraToggle(liveItem.id);
+      return;
+    }
+
     if (liveItem.locked) {
-      showToast("🔒 Overlay bloqueado — desbloquéalo para cambiar su plantilla", "warn");
+      if (goLiveNow) {
+        window.__jveraToggle(liveItem.id);
+      } else {
+        showToast("🔒 Overlay bloqueado — desbloquéalo para cambiar su plantilla", "warn");
+      }
       return;
     }
     const it = goLiveNow ? liveItem : getEditableSelectedItem();
     if (!it) return;
     const t = CAT.getTemplateById(tplId, it.service, appState.userTemplates);
     if (!t) return;
+    explicitTemplatePickId = t.id;
+    previewSelectedOnStage = true;
+    stagePreviewItemId = liveItem.id;
     pushUndoSnapshot(true);
     const keepColors = document.getElementById("chkKeepColors").checked;
     const prevStyle = Object.assign({}, it.style);
@@ -2348,12 +3213,13 @@
     const shouldAutoCenter = (!t.pos && (it.service === "scripture" || it.service === "countdown" || it.service === "ticker")) ||
                              (t.style && t.style.align === "center" && it.service !== "bug" && it.service !== "giving");
     it.transform.x = shouldAutoCenter ? RND.computeCenteredX(it) : targetPos.x;
+    if (it.service === "giving") autoFitGivingSlotForQr(it);
 
     if (goLiveNow) {
       draftItems.delete(it.id);
       it.visible = true;
       applyLocalExclusiveChannel(it.id);
-      persistState(true);
+      persistState(true, { liveAction: true });
       renderRundown();
       renderStage();
       renderInspector();
@@ -2364,6 +3230,7 @@
     } else {
       // NO reconstruir #galleryGrid en el 1er clic para que ondblclick funcione siempre al 100%
       afterMutateSelected(true, true);
+      updateTopControls();
       syncActiveTemplateCard();
       window.testSelectedAnim();
     }
@@ -2379,24 +3246,109 @@
     showToast("⫯ Centrado horizontalmente en 1920px", "info");
   };
 
-  window.resetSelectedToFactory = function () {
-    const it = getEditableSelectedItem();
-    if (!it) return;
-    if (it.locked) { showToast("🔒 Desbloquea el diseño antes de restaurar valores de fábrica", "warn"); return; }
-    const curTpl = CAT.getTemplateById(it.templateId, it.service, appState.userTemplates);
-    const baseId = (curTpl && curTpl.baseOfficialId) || (curTpl && curTpl.builtIn ? curTpl.id : null);
-    const factory = CAT.getTemplateById(baseId, it.service);
-    if (!factory) return;
-    pushUndoSnapshot(true);
-    const fresh = CAT.createNewOverlayItem(it.service, factory.id);
-    it.templateId = factory.id;
-    it.style = fresh.style;
-    it.transform = fresh.transform;
-    it.animation = fresh.animation;
-    afterMutateSelected(true, true);
-    syncActiveTemplateCard();
-    showToast(`↺ Restaurado a valores de fábrica (${factory.name})`, "info");
+  window.openFactoryResetModal = function () {
+    const liveSel = selectedLiveItem();
+    const disp = getDisplayItem(liveSel);
+    const service = (disp && disp.service) || lastGalleryService || "lower_third";
+    const svc = CAT.SERVICES.find(s => s.id === service) || CAT.SERVICES[0];
+    const otherNames = CAT.SERVICES.filter(s => s.id !== service).slice(0, 3).map(s => s.name).join(", ");
+    const sameSvcItems = (appState && appState.items || []).filter(x => x.service === service);
+    const sameSvcCustomTpls = getCustomTemplatesForService(service);
+    const curTpl = disp ? CAT.getTemplateById(disp.templateId, service, appState.userTemplates) : null;
+
+    document.getElementById("factoryModalTitle").textContent = `↺ Restaurar de fábrica — ${svc.icon} ${svc.name}`;
+    document.getElementById("factoryModalScopeBanner").innerHTML =
+      `Esta acción aplica <strong>exclusivamente a ${esc(svc.name)}</strong>. Tus demás capas (${esc(otherNames)}, etc.) <strong>no se tocarán</strong>.`;
+
+    const btnOne = document.getElementById("btnFactoryOne");
+    const optOneTitle = document.getElementById("factoryOptOneTitle");
+    const optOneDesc = document.getElementById("factoryOptOneDesc");
+    if (disp && !disp.locked) {
+      const tplLabel = curTpl ? curTpl.name : disp.templateId;
+      optOneTitle.textContent = `1. Solo esta plantilla (${tplLabel})`;
+      optOneDesc.textContent = `Devuelve a sus valores de fábrica únicamente el diseño actual de este ${svc.name} (colores, fuente, posición y animación). Conserva tus textos y no borra tus plantillas propias.`;
+      btnOne.disabled = false;
+      btnOne.textContent = `↺ Solo esta plantilla (${svc.name})`;
+    } else if (disp && disp.locked) {
+      optOneTitle.textContent = `1. Solo esta plantilla (🔒 bloqueada)`;
+      optOneDesc.textContent = `Este ${svc.name} tiene el candado 🔒 activado. Desbloquéalo en la escaleta si deseas restaurarlo.`;
+      btnOne.disabled = true;
+      btnOne.textContent = "🔒 Desbloquea este overlay primero";
+    } else {
+      optOneTitle.textContent = `1. Solo esta plantilla`;
+      optOneDesc.textContent = `Selecciona un overlay de ${svc.name} en la escaleta para restaurar solo su plantilla actual.`;
+      btnOne.disabled = true;
+      btnOne.textContent = "Selecciona un overlay primero";
+    }
+
+    document.getElementById("factoryOptAllTitle").textContent = `2. Todas las plantillas de ${svc.name}`;
+    document.getElementById("factoryOptAllDesc").textContent =
+      `Restaura de fábrica ${sameSvcItems.length} overlay(s) desbloqueado(s) de ${svc.name}${sameSvcCustomTpls.length ? ` y elimina ${sameSvcCustomTpls.length} plantilla(s) propia(s) de ${svc.name}` : ""}. Las 30 plantillas oficiales de ${svc.name} y todos los demás servicios permanecen intactos.`;
+    const btnAll = document.getElementById("btnFactoryAllService");
+    btnAll.textContent = `↺ Todas las plantillas de ${svc.name}`;
+
+    document.getElementById("factoryResetModal").dataset.service = service;
+    document.getElementById("factoryResetModal").classList.add("open");
   };
+
+  window.executeFactoryReset = function (scope) {
+    const modal = document.getElementById("factoryResetModal");
+    const service = (modal && modal.dataset.service) || lastGalleryService || "lower_third";
+    const svc = CAT.SERVICES.find(s => s.id === service) || CAT.SERVICES[0];
+
+    if (scope === "single") {
+      const it = getEditableSelectedItem();
+      if (!it || it.service !== service) { closeModal("factoryResetModal"); return; }
+      if (it.locked) {
+        showToast("🔒 Desbloquea el diseño antes de restaurar valores de fábrica", "warn");
+        return;
+      }
+      const curTpl = CAT.getTemplateById(it.templateId, it.service, appState.userTemplates);
+      const baseId = (curTpl && curTpl.baseOfficialId) || (curTpl && curTpl.builtIn ? curTpl.id : null);
+      const factory = CAT.getTemplateById(baseId, it.service);
+      if (!factory) return;
+      pushUndoSnapshot(true);
+      const fresh = CAT.createNewOverlayItem(it.service, factory.id);
+      it.templateId = factory.id;
+      it.style = fresh.style;
+      it.transform = fresh.transform;
+      it.animation = fresh.animation;
+      closeModal("factoryResetModal");
+      afterMutateSelected(true, true);
+      syncActiveTemplateCard();
+      showToast(`↺ ${svc.name}: restaurada solo "${factory.name}" de fábrica`, "info");
+      return;
+    }
+
+    if (scope === "service") {
+      pushUndoSnapshot(true);
+      let resetCount = 0;
+      for (const item of (appState.items || [])) {
+        if (item.service !== service || item.locked) continue;
+        const curTpl = CAT.getTemplateById(item.templateId, service, appState.userTemplates);
+        const baseId = (curTpl && curTpl.baseOfficialId) || (curTpl && curTpl.builtIn ? curTpl.id : null);
+        const factory = CAT.getTemplateById(baseId, service);
+        if (!factory) continue;
+        const fresh = CAT.createNewOverlayItem(service, factory.id);
+        item.templateId = factory.id;
+        item.style = fresh.style;
+        item.transform = fresh.transform;
+        item.animation = fresh.animation;
+        draftItems.delete(item.id);
+        resetCount++;
+      }
+      const beforeCustom = (appState.userTemplates || []).length;
+      appState.userTemplates = (appState.userTemplates || []).filter(t => t && t.service !== service);
+      const removedCustom = beforeCustom - appState.userTemplates.length;
+
+      closeModal("factoryResetModal");
+      persistState(true, { fromManualSave: true });
+      renderAll();
+      showToast(`↺ ${svc.name}: ${resetCount} overlay(s) restaurado(s)${removedCustom ? ` y ${removedCustom} plantilla(s) propia(s) eliminada(s)` : ""} (demás servicios intactos)`, "info");
+    }
+  };
+
+  window.resetSelectedToFactory = window.openFactoryResetModal;
 
   window.openSaveCustomTemplateModal = function () {
     const it = getDisplayItem(selectedLiveItem());
@@ -2518,7 +3470,11 @@
     const body = document.getElementById("inspectorBody");
     const it = getDisplayItem(selectedLiveItem());
     if (!it) {
-      body.innerHTML = `<div style="color:#94a3b8;text-align:center;padding:30px 10px;">Selecciona un overlay de la escaleta para personalizarlo.</div>`;
+      body.innerHTML = `<div style="color:#94a3b8;text-align:center;padding:34px 14px;display:flex;flex-direction:column;gap:8px;align-items:center;">
+        <div style="font-size:24px;opacity:0.7;">🎛️</div>
+        <strong style="color:#e2e8f0;font-size:12px;">Ningún overlay seleccionado</strong>
+        <span style="font-size:11px;line-height:1.45;">Haz <strong>1 clic</strong> en una tarjeta de la escaleta para seleccionarla y editarla, otro clic para deseleccionar, o <strong>doble clic</strong> para sacarla EN AIRE.</span>
+      </div>`;
       return;
     }
 
@@ -2645,22 +3601,90 @@
           ${assetPickerBlock("Logo de iglesia (offline)", "logoUrl", c.logoUrl)}
         `;
       } else {
+        const qrSize = Math.max(110, Math.min(420, Number(c.qrSize ?? 220)));
+        const qrPad = Math.max(6, Math.min(28, Number(c.qrPadding ?? 12)));
+        const qrRad = Math.max(0, Math.min(28, Number(c.qrRadius ?? 14)));
+        const qrFg = safeHexColor(c.qrFgColor, "#0F172A");
+        const qrBg = safeHexColor(c.qrBgColor, "#FFFFFF");
+        const qrLayout = ["auto", "left", "right", "top", "qr-only", "hide"].includes(c.qrLayout) ? c.qrLayout : "auto";
+        const curHide = Number(an.autoHideSec || 0);
+        const qrPreviewData = buildGivingQrPreviewAndDiag(c);
+        const layouts = [
+          { id: "auto", label: "Plantilla" },
+          { id: "left", label: "QR Izq" },
+          { id: "right", label: "QR Der" },
+          { id: "top", label: "QR Arriba" },
+          { id: "qr-only", label: "Solo QR" },
+          { id: "hide", label: "Ocultar QR" }
+        ];
+        const sizePresets = [
+          { sz: 150, label: "Compacto 150" },
+          { sz: 220, label: "Stream 220" },
+          { sz: 300, label: "TV 300" },
+          { sz: 380, label: "Proyector 380" }
+        ];
         svcFields = `
+          <div class="box-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:11px;color:#86efac;">📲 Código QR Broadcast (100% Offline)</strong>
+              <span style="font-size:10px;color:#94a3b8;">Escaneable desde TV y proyector</span>
+            </div>
+            <div class="qr-studio-preview-row">
+              <div id="qrStudioThumbPreview" class="qr-studio-thumb" style="background:${qrBg};border-radius:${Math.min(14, qrRad)}px;">${qrPreviewData.thumbHtml}</div>
+              <div id="qrStudioDiagList" class="qr-diag-list">${qrPreviewData.diagHtml}</div>
+            </div>
+            <div class="field">
+              <label>Enlace del QR (sin caducidad ni webs externas)</label>
+              <input type="text" value="${esc(c.qrText || "")}" placeholder="Ej: https://tuiglesia.org/ofrendas" oninput="window.__uQrField('qrText',this.value)" />
+            </div>
+            <div class="field">
+              <label>Tamaño del QR <span class="val" id="qrSizeValLbl">${qrSize}px</span></label>
+              <input id="qrSizeRange" type="range" min="110" max="420" step="5" value="${qrSize}" oninput="window.__uQrSize(Number(this.value))" />
+              <div class="quick-pills" style="margin-top:3px;">
+                ${sizePresets.map(p => `<button class="btn btn-sm ${qrSize === p.sz ? "active" : ""}" onclick="window.__uQrPreset(${p.sz})">${p.label}</button>`).join("")}
+              </div>
+            </div>
+            <div class="field">
+              <label>Disposición del QR</label>
+              <div class="qr-layout-grid">
+                ${layouts.map(l => `<button class="btn btn-sm ${qrLayout === l.id ? "active" : ""}" onclick="window.__uQrLayout('${l.id}')">${l.label}</button>`).join("")}
+              </div>
+            </div>
+            <div class="field">
+              <label>Llamado bajo el QR (CTA)</label>
+              <input type="text" value="${esc(c.qrCaption ?? "ESCANEA PARA OFRENDAR")}" placeholder="Ej: ESCANEA PARA OFRENDAR" oninput="window.__uContent('qrCaption',this.value)" />
+            </div>
+            <div class="row2">
+              <div class="field"><label>Margen QR <span class="val">${qrPad}px</span></label><input type="range" min="6" max="28" step="1" value="${qrPad}" oninput="window.__uContent('qrPadding',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'px'" /></div>
+              <div class="field"><label>Esquinas QR <span class="val">${qrRad}px</span></label><input type="range" min="0" max="28" step="1" value="${qrRad}" oninput="window.__uContent('qrRadius',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'px'" /></div>
+            </div>
+            <div class="color-grid">
+              <div class="color-chip"><span>Módulos</span><input type="color" value="${qrFg}" oninput="window.__uQrField('qrFgColor',this.value)" /></div>
+              <div class="color-chip"><span>Fondo QR</span><input type="color" value="${qrBg}" oninput="window.__uQrField('qrBgColor',this.value)" /></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn btn-sm" onclick="window.__resetQrColors()">↺ Alto contraste (Negro / Blanco)</button>
+            </div>
+          </div>
+          <div class="field"><label>Duración recomendada en pantalla (Auto-ocultar)</label>
+            <div class="quick-pills">
+              ${[0, 45, 60, 90].map(sec => `<button class="btn btn-sm ${curHide === sec ? "active" : ""}" onclick="window.__uAnim('autoHideSec',${sec});renderInspector();">${sec === 0 ? "Fijo" : sec + "s"}</button>`).join("")}
+            </div>
+          </div>
           <div class="field"><label>Etiqueta superior</label><input type="text" value="${esc(c.kicker)}" oninput="window.__uContent('kicker',this.value)" /></div>
           <div class="field"><label>Título</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
-          <div class="field"><label>Datos (Bizum, IBAN, instrucciones)</label><textarea oninput="window.__uContent('details',this.value)">${esc(c.details)}</textarea></div>
-          <div class="field"><label>Redes / Web</label><input type="text" value="${esc(c.handle)}" oninput="window.__uContent('handle',this.value)" /></div>
-          <div class="box-card">
-            <label style="font-size:11px;font-weight:700;color:#86efac;">✨ Generador QR 100% Offline (SVG nítido)</label>
-            <input type="text" value="${esc(c.qrText || "")}" placeholder="Pega URL (ej. https://tuiglesia.org/ofrendas)..." oninput="window.__uContent('qrText',this.value)" />
-            <span style="font-size:10px;color:#94a3b8;">Genera tu QR localmente sin webs externas ni caducidad. Si subes imagen abajo, la imagen tiene prioridad.</span>
-          </div>
-          ${assetPickerBlock("O subir imagen de Código QR propia (offline)", "qrImageUrl", c.qrImageUrl)}
+          <div class="field"><label>Alternativa para móvil (Bizum / IBAN / Transferencia)</label><textarea oninput="window.__uQrField('details',this.value)">${esc(c.details)}</textarea></div>
+          <div class="field"><label>URL corta o Redes (respaldo legible)</label><input type="text" value="${esc(c.handle)}" oninput="window.__uQrField('handle',this.value)" /></div>
+          ${assetPickerBlock("O subir imagen de Código QR propia (PayPal / MercadoPago / Bizum)", "qrImageUrl", c.qrImageUrl)}
         `;
       }
 
+      const fixedSvc = getRundownService(it);
       body.innerHTML = `
-        <div class="field"><label>Nombre en escaleta</label><input type="text" value="${esc(it.name)}" oninput="window.__uName(this.value)" /></div>
+        <div class="field">
+          <label>Subtítulo en escaleta <span class="val" style="color:#94a3b8;font-weight:700;">${esc(fixedSvc.name)} (fijo)</span></label>
+          <input type="text" value="${esc(getRundownSubtitle(it))}" placeholder="Ej: Pastor Principal, Culto 11h, Anuncios..." oninput="window.__uName(this.value)" />
+        </div>
         ${svcFields}
       `;
       return;
@@ -2703,10 +3727,20 @@
     }
 
     if (inspTab === "typo") {
-      const opts = getAllAvailableFonts().map(f => `<option value="${esc(f.value)}" ${st.fontFamily === f.value ? "selected" : ""}>${esc(f.label)}</option>`).join("");
+      const curFont = st.fontFamily || "Inter";
+      const sampleTxt = (it.service === "countdown")
+        ? "05:00 • Comenzamos"
+        : (it.service === "scripture"
+            ? "El Señor es mi pastor · 23:1"
+            : ((c && (c.title || c.label || c.heading)) ? String(c.title || c.label || c.heading).slice(0, 30) : "Abc 123 · Dios es amor"));
+
       body.innerHTML = `
         ${lockBannerHtml(it)}
-        <div class="field"><label>Tipografía (6 SIL OFL + Windows + importadas)</label><select ${disAttr} onchange="window.__uStyle('fontFamily',this.value)">${opts}</select></div>
+        <div class="field">
+          <label>Tipografía con vista previa real <span class="val">${esc(curFont)}</span></label>
+          <input id="fontPickerSearch" type="text" value="${esc(fontFilterQuery)}" placeholder="Buscar fuente (Playfair, Oswald, Inter...)" oninput="window.__filterFontList(this.value)" />
+          <div id="visualFontList" class="font-pick-list">${renderVisualFontCardsHtml(curFont, sampleTxt, disAttr)}</div>
+        </div>
         <button class="btn btn-sm btn-blue" ${disAttr} onclick="window.triggerUpload('font')">+ Importar fuente (.ttf / .otf / .woff2)</button>
         ${sliderField("Tamaño principal", st.titleSize ?? 36, 16, 150, "px", "titleSize", 1, disAttr)}
         ${sliderField("Tamaño subtítulo", st.subtitleSize ?? 22, 14, 56, "px", "subtitleSize", 1, disAttr)}
@@ -2823,7 +3857,7 @@
     it.content.title = sp.title || "";
     it.content.subtitle = sp.subtitle || "";
     if (sp.imageUrl !== undefined) it.content.imageUrl = sp.imageUrl;
-    it.name = `Predicador — ${sp.title}`;
+    setRundownSubtitle(it, sp.title);
     afterMutateSelected(true, true);
     showToast(`🎤 Cargado: ${sp.title}`, "info");
   };
@@ -2836,7 +3870,238 @@
     renderInspector();
   };
 
-  window.__uName = function (v) { pushUndoSnapshot(false); const it = getEditableSelectedItem(); if (!it) return; it.name = v; afterMutateSelected(false, false); };
+  function hexLuminance(hex) {
+    const clean = String(hex || "#000000").replace("#", "").trim();
+    if (clean.length !== 6) return 0;
+    const ch = [0, 2, 4].map(i => {
+      const v = parseInt(clean.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+
+  function hexContrastRatio(hexA, hexB) {
+    const l1 = hexLuminance(hexA);
+    const l2 = hexLuminance(hexB);
+    const hi = Math.max(l1, l2), lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function buildGivingQrPreviewAndDiag(c) {
+    const qrSize = Math.max(110, Math.min(420, Number(c.qrSize ?? 220)));
+    const qrFg = safeHexColor(c.qrFgColor, "#0F172A");
+    const qrBg = safeHexColor(c.qrBgColor, "#FFFFFF");
+    const qrText = String(c.qrText || "").trim();
+    const imgUrl = String(c.qrImageUrl || "").trim();
+    const layout = c.qrLayout || "auto";
+
+    let thumbHtml = `<div class="qr-studio-thumb-empty">PEGA URL<br>O SUBE QR</div>`;
+    if (imgUrl) {
+      thumbHtml = `<img src="${esc(imgUrl)}" alt="QR">`;
+    } else if (qrText && window.JVERA_QR) {
+      thumbHtml = window.JVERA_QR.generateSvg(qrText, { fg: qrFg, bg: qrBg, quiet: 4 });
+    }
+
+    const pills = [];
+    if (layout === "hide") {
+      pills.push(`<span class="qr-diag-pill warn">👁 QR oculto (solo texto / cuentas)</span>`);
+    } else {
+      if (qrSize >= 220) {
+        pills.push(`<span class="qr-diag-pill ok">✓ Tamaño óptimo TV/Stream (${qrSize}px)</span>`);
+      } else if (qrSize >= 160) {
+        pills.push(`<span class="qr-diag-pill warn">⚠ Pequeño para TV (${qrSize}px · rec. ≥220px)</span>`);
+      } else {
+        pills.push(`<span class="qr-diag-pill bad">⚠ Difícil de escanear (${qrSize}px · sube a ≥220px)</span>`);
+      }
+
+      if (!imgUrl) {
+        const fgL = hexLuminance(qrFg);
+        const bgL = hexLuminance(qrBg);
+        const ratio = hexContrastRatio(qrFg, qrBg);
+        if (fgL >= bgL) {
+          pills.push(`<span class="qr-diag-pill bad">⚠ QR invertido: usa oscuro sobre claro</span>`);
+        } else if (ratio < 4.5) {
+          pills.push(`<span class="qr-diag-pill bad">⚠ Bajo contraste (${ratio.toFixed(1)}:1)</span>`);
+        } else {
+          pills.push(`<span class="qr-diag-pill ok">✓ Contraste alto (${ratio.toFixed(1)}:1)</span>`);
+        }
+      }
+
+      if (qrText.length > 75 && !imgUrl) {
+        pills.push(`<span class="qr-diag-pill warn">⚠ URL larga (${qrText.length} cars) · usa enlace corto</span>`);
+      } else if (!qrText && !imgUrl) {
+        pills.push(`<span class="qr-diag-pill warn">💡 Pega tu URL o sube tu imagen QR</span>`);
+      }
+    }
+
+    if (!String(c.handle || "").trim() && !String(c.details || "").trim()) {
+      pills.push(`<span class="qr-diag-pill warn">📱 Agrega web o Bizum para móvil</span>`);
+    }
+
+    return { thumbHtml, diagHtml: pills.join("") };
+  }
+
+  function refreshGivingQrInspectorPreview() {
+    const it = getDisplayItem(selectedLiveItem());
+    if (!it || it.service !== "giving") return;
+    const thumb = document.getElementById("qrStudioThumbPreview");
+    const diag = document.getElementById("qrStudioDiagList");
+    if (!thumb || !diag) return;
+    const d = buildGivingQrPreviewAndDiag(it.content || {});
+    thumb.style.background = safeHexColor(it.content && it.content.qrBgColor, "#FFFFFF");
+    thumb.innerHTML = d.thumbHtml;
+    diag.innerHTML = d.diagHtml;
+  }
+
+  window.__uQrField = function (k, v) {
+    pushUndoSnapshot(false);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    it.content[k] = v;
+    afterMutateSelected(false, false);
+    refreshGivingQrInspectorPreview();
+  };
+
+  function autoFitGivingSlotForQr(it) {
+    if (!it || it.service !== "giving" || it.locked || !it.transform) return;
+    const c = it.content || {};
+    const sz = Math.max(110, Math.min(420, Number(c.qrSize ?? 220)));
+    const layout = c.qrLayout || "auto";
+    if (layout === "qr-only") {
+      it.transform.maxWidth = Math.max(Number(it.transform.maxWidth || 0), sz + 140);
+      it.transform.y = Math.min(Number(it.transform.y || 55), Math.max(14, Math.round(52 - (sz - 220) * 0.08)));
+      it.transform.x = RND.computeCenteredX(it);
+    } else if (layout !== "hide") {
+      if (sz >= 260) {
+        it.transform.maxWidth = Math.max(Number(it.transform.maxWidth || 670), Math.min(1120, sz + 450));
+      }
+      // Evitar que al agrandar el QR la tarjeta sobresalga por abajo o por la derecha en 1920x1080
+      const estH = sz + (c.qrCaption ? 120 : 80);
+      const maxSafeY = Math.max(8, Number((93 - (estH / 1080) * 100).toFixed(1)));
+      if (Number(it.transform.y || 0) > maxSafeY) {
+        it.transform.y = maxSafeY;
+      }
+      const sc = Math.max(0.2, Number(it.transform.scale ?? 100) / 100);
+      const wPct = ((Number(it.transform.maxWidth || 740) * sc) / 1920) * 100;
+      const maxSafeX = Math.max(5, Number((95 - wPct).toFixed(1)));
+      if (Number(it.transform.x || 0) > maxSafeX) {
+        it.transform.x = maxSafeX;
+      }
+    }
+  }
+
+  window.__uQrSize = function (sz) {
+    pushUndoSnapshot(false);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    const clamped = Math.max(110, Math.min(420, Number(sz || 220)));
+    it.content.qrSize = clamped;
+    autoFitGivingSlotForQr(it);
+    const lbl = document.getElementById("qrSizeValLbl");
+    if (lbl) lbl.textContent = clamped + "px";
+    afterMutateSelected(false, false);
+    refreshGivingQrInspectorPreview();
+  };
+
+  window.__uQrPreset = function (sz) {
+    pushUndoSnapshot(true);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    it.content.qrSize = Math.max(110, Math.min(420, Number(sz || 220)));
+    if (it.content.qrLayout === "hide") it.content.qrLayout = "auto";
+    autoFitGivingSlotForQr(it);
+    afterMutateSelected(true, true);
+  };
+
+  window.__uQrLayout = function (layout) {
+    pushUndoSnapshot(true);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    it.content.qrLayout = layout;
+    if (layout === "qr-only" && Number(it.content.qrSize || 220) < 300) {
+      it.content.qrSize = 320;
+    }
+    autoFitGivingSlotForQr(it);
+    afterMutateSelected(true, true);
+  };
+
+  window.__resetQrColors = function () {
+    pushUndoSnapshot(true);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    it.content.qrFgColor = "#0F172A";
+    it.content.qrBgColor = "#FFFFFF";
+    afterMutateSelected(true, true);
+  };
+
+  function renderVisualFontCardsHtml(curFont, sampleTxt, disAttr) {
+    const q = (fontFilterQuery || "").trim().toLowerCase();
+    const bundled = (CAT.BUNDLED_FONTS || []).map(b => ({ label: b.label.replace(/^★\s*/, ""), value: b.family, group: "bundled" }));
+    const bundledSet = new Set(bundled.map(b => b.value.toLowerCase()));
+    const custom = ((appState && appState.assets) || [])
+      .filter(a => a.kind === "font")
+      .map(a => ({ label: `${a.family} (Importada)`, value: a.family, group: "custom" }));
+    const sys = systemFonts
+      .filter(f => !bundledSet.has(f.toLowerCase()))
+      .map(f => ({ label: f, value: f, group: "system" }));
+
+    const filterFn = (item) => !q || item.value.toLowerCase().includes(q) || item.label.toLowerCase().includes(q);
+    const groups = [
+      { title: "★ Broadcast Incluidas (100% Offline)", list: bundled.filter(filterFn) },
+      { title: "⬆ Fuentes Importadas", list: custom.filter(filterFn) },
+      { title: "💻 Fuentes del Sistema", list: sys.filter(filterFn) }
+    ].filter(g => g.list.length > 0);
+
+    if (!groups.length) {
+      return `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:11px;">No se encontraron fuentes con "${esc(fontFilterQuery)}".</div>`;
+    }
+
+    return groups.map(g => `
+      <div class="font-pick-group">${g.title}</div>
+      ${g.list.map(f => {
+        const isAct = String(curFont || "").toLowerCase() === f.value.toLowerCase();
+        const safeFam = RND.sanitizeFontName ? RND.sanitizeFontName(f.value) : f.value.replace(/[^a-zA-Z0-9 _-]/g, "");
+        return `<button type="button" class="font-pick-card ${isAct ? "active" : ""}" ${disAttr} onclick="window.__pickFontFamily('${escJsAttr(f.value)}')">
+          <div class="font-pick-meta">
+            <span>${esc(f.label)}</span>
+            <span>${isAct ? "✓ Activa" : ""}</span>
+          </div>
+          <div class="font-pick-sample" style="font-family:'${esc(safeFam)}', sans-serif;">${esc(sampleTxt)}</div>
+        </button>`;
+      }).join("")}
+    `).join("");
+  }
+
+  window.__filterFontList = function (q) {
+    fontFilterQuery = String(q || "");
+    const el = document.getElementById("visualFontList");
+    const it = getDisplayItem(selectedLiveItem());
+    if (!el || !it) return;
+    const c = it.content || {};
+    const sampleTxt = (it.service === "countdown")
+      ? "05:00 • Comenzamos"
+      : (it.service === "scripture"
+          ? "El Señor es mi pastor · 23:1"
+          : ((c.title || c.label || c.heading) ? String(c.title || c.label || c.heading).slice(0, 30) : "Abc 123 · Dios es amor"));
+    el.innerHTML = renderVisualFontCardsHtml((it.style && it.style.fontFamily) || "Inter", sampleTxt, it.locked ? "disabled" : "");
+  };
+
+  window.__pickFontFamily = function (family) {
+    const it = getEditableSelectedItem();
+    if (!it || it.locked) return;
+    pushUndoSnapshot(true);
+    it.style.fontFamily = family;
+    afterMutateSelected(true, true);
+  };
+
+  window.updateBrandFontPreview = function (family) {
+    const el = document.getElementById("bkFontPreview");
+    if (!el) return;
+    const safeFam = String(family || "Inter").replace(/[^a-zA-Z0-9 _-]/g, "");
+    el.style.fontFamily = `'${safeFam}', sans-serif`;
+  };
+
+  window.__uName = function (v) { pushUndoSnapshot(false); const it = getEditableSelectedItem(); if (!it) return; setRundownSubtitle(it, v); afterMutateSelected(false, false); };
   window.__uContent = function (k, v, re) { pushUndoSnapshot(false); const it = getEditableSelectedItem(); if (!it) return; it.content[k] = v; afterMutateSelected(false, re); };
   window.__uCdDuration = function (m, s) {
     pushUndoSnapshot(true); const it = getEditableSelectedItem(); if (!it) return;
@@ -2936,10 +4201,17 @@
       document.getElementById("bkText").value = b.text || "#F8FAFC";
       document.getElementById("bkLogoUrl").value = b.logoUrl || "";
       document.getElementById("bkFont").innerHTML = getAllAvailableFonts().map(f => `<option value="${esc(f.value)}" ${b.font === f.value ? "selected" : ""}>${esc(f.label)}</option>`).join("");
+      window.updateBrandFontPreview(b.font || "Inter");
     }
     if (id === "bibleManagerModal") renderBibleManagerModal();
-    if (id === "messagesModal" && window.__msgLoad) window.__msgLoad();
-    if (id === "connectModal") updateConnectModal();
+    if (id === "connectModal") {
+      if (serverOnline) {
+        apiFetch("/api/info").then(r => r.ok ? r.json() : null).then(j => {
+          if (j) { serverInfo = j; updateConnectModal(); }
+        }).catch(() => {});
+      }
+      updateConnectModal();
+    }
     if (id === "aboutModal") renderAboutUpdateModal();
     document.getElementById(id).classList.add("open");
   };
@@ -2973,7 +4245,7 @@
       }
       draftItems.clear();
     }
-    persistState(true);
+    persistState(true, { fromManualSave: true });
     closeModal("brandModal");
     renderAll();
   };
@@ -3013,7 +4285,7 @@
           appState.userTemplates.push(copy);
           added++;
         }
-        persistState(true);
+        persistState(true, { fromManualSave: true });
         closeModal("themesModal");
         setTemplateScope("custom");
         switchBottomTab("templates");
@@ -3050,7 +4322,7 @@
           if (parsed.settings) appState.settings = Object.assign(appState.settings, parsed.settings);
           draftItems.clear();
           selectedId = appState.items.length ? appState.items[0].id : null;
-          persistState(true);
+          persistState(true, { fromManualSave: true });
           renderAll();
           closeModal("themesModal");
           showToast("✓ Proyecto importado correctamente");
@@ -3066,32 +4338,229 @@
     const stageEl = document.getElementById("infoStageUrl");
     const lanEl = document.getElementById("infoLanUrl");
     const pinEl = document.getElementById("infoPinBadge");
-    const compEl = document.getElementById("infoCompanionBox");
+    const qrEl = document.getElementById("wifiQrBox");
+    const activeGrid = document.getElementById("wifiActiveGrid");
+    const inactiveHint = document.getElementById("wifiInactiveHint");
+    const toggleBtn = document.getElementById("btnToggleLan");
+    const pinControls = document.getElementById("wifiPinControls");
+    const remoteLogoutBox = document.getElementById("wifiRemoteSelfLogout");
+    const statusPill = document.getElementById("wifiStatusPill");
+    const clientsEl = document.getElementById("infoClientsCount");
+    const topBtn = document.getElementById("btnWifiTop");
+
     const port = (serverInfo && serverInfo.port) || 4480;
     const baseLocal = `http://127.0.0.1:${port}`;
-    const sel = selectedLiveItem();
-    const selId = sel ? sel.id : "ov-lt-1";
+    const lanOn = Boolean(serverInfo && serverInfo.allowLan);
+    const isLocalHost = !serverInfo || serverInfo.isLocalHost !== false;
+    const cleanLanUrl = (serverInfo && serverInfo.studioLanUrl) || `${baseLocal}/studio`;
 
     if (stageEl) stageEl.textContent = (serverInfo && serverInfo.stageUrl) || `${baseLocal}/stage`;
-    if (lanEl) {
-      lanEl.textContent = (serverInfo && serverInfo.allowLan)
-        ? (serverInfo.studioLanAuthUrl || serverInfo.studioLanUrl || `${baseLocal}/studio`)
-        : "Solo local (127.0.0.1). Marca 'Permitir control por Wi-Fi' en el Dock de OBS para habilitar tablets.";
+
+    if (topBtn) {
+      topBtn.classList.toggle("is-on", lanOn);
+      topBtn.textContent = lanOn ? "📱 Wi-Fi ●" : "📱 Control Wi-Fi";
     }
-    if (pinEl) pinEl.textContent = (serverInfo && serverInfo.pin) ? `PIN Wi-Fi: ${serverInfo.pin}` : "PIN: (ver Dock OBS)";
-    if (compEl) {
-      compEl.textContent = [
-        `Alternar Overlay #1..#9:   ${baseLocal}/api/slot/1/toggle`,
-        `Alternar seleccionado:     ${baseLocal}/api/trigger/${selId}/toggle`,
-        `Encender seleccionado:     ${baseLocal}/api/trigger/${selId}/on`,
-        `Apagar seleccionado:       ${baseLocal}/api/trigger/${selId}/off`,
-        `Ocultar TODOS (Pánico):    ${baseLocal}/api/clear`
-      ].join("\n");
+
+    if (statusPill) {
+      statusPill.className = "wifi-status-pill " + (lanOn ? "is-on" : "is-off");
+      statusPill.textContent = lanOn ? `● ACTIVO (:${port})` : "○ APAGADO · SOLO ESTE PC";
     }
+
+    if (toggleBtn) {
+      if (!isLocalHost) {
+        toggleBtn.style.display = "none";
+      } else {
+        toggleBtn.style.display = "";
+        toggleBtn.disabled = !serverOnline;
+        toggleBtn.textContent = lanOn ? "⏹ Desactivar Servidor Wi-Fi" : "▶ Activar Servidor Wi-Fi";
+        toggleBtn.className = lanOn ? "btn btn-red" : "btn btn-green";
+        toggleBtn.title = !serverOnline
+          ? "Requiere el servidor local de JVERA Overlays activo"
+          : (lanOn ? "Desactiva el acceso Wi-Fi, cierra sesiones remotas y reinicia en modo solo local" : "Activa el servidor Wi-Fi con PIN y QR");
+      }
+    }
+
+    if (pinControls) pinControls.style.display = (serverOnline && isLocalHost && lanOn) ? "flex" : "none";
+    if (remoteLogoutBox) remoteLogoutBox.style.display = (serverOnline && !isLocalHost) ? "block" : "none";
+
+    if (activeGrid) activeGrid.style.display = lanOn ? "flex" : "none";
+    if (inactiveHint) {
+      inactiveHint.style.display = lanOn ? "none" : "block";
+      if (!serverOnline) {
+        inactiveHint.innerHTML = "El servidor HTTP de OBS no está conectado en esta pestaña. Abre <strong>JVERA Overlays</strong> desde OBS Studio para encender el servidor Wi-Fi.";
+      } else {
+        inactiveHint.innerHTML = "El servidor Wi-Fi está <strong>apagado</strong> (modo seguro solo este PC <code>127.0.0.1</code>). Pulsa <strong>▶ Activar Servidor Wi-Fi</strong> para habilitar el acceso remoto con PIN.";
+      }
+    }
+
+    if (lanOn) {
+      if (lanEl) lanEl.textContent = cleanLanUrl;
+      if (pinEl) pinEl.textContent = (serverInfo && serverInfo.pin) ? `PIN: ${serverInfo.pin}` : "PIN: (ver en OBS)";
+      if (clientsEl) {
+        const rem = Number((serverInfo && serverInfo.remoteClients) ?? 0);
+        const tot = Number((serverInfo && serverInfo.clients) ?? 0);
+        clientsEl.textContent = rem > 0
+          ? `${rem} remoto${rem === 1 ? "" : "s"} (${tot} total)`
+          : `${tot} conexión${tot === 1 ? "" : "es"} activa${tot === 1 ? "" : "s"}`;
+      }
+      if (qrEl && window.JVERA_QR) {
+        qrEl.innerHTML = window.JVERA_QR.generateSvg(cleanLanUrl, { fg: "#0F172A", bg: "#FFFFFF", quiet: 4 });
+      }
+    }
+
     if (serverInfo && serverInfo.obsLayer) {
       updateObsAttachUi(serverInfo.obsLayer);
     }
   }
+
+  function scheduleReconnectAfterServerRestart() {
+    setTimeout(async () => {
+      try {
+        const r = await apiFetch("/api/info");
+        if (r.ok) {
+          serverInfo = await r.json();
+          updateConnectModal();
+        }
+      } catch (_) {}
+      if (serverOnline) connectSse();
+    }, 450);
+  }
+
+  window.toggleLanRemote = async function () {
+    if (!serverOnline) {
+      showToast("Conecta primero el servidor de JVERA Overlays", "warn");
+      return;
+    }
+    const nextEnabled = !(serverInfo && serverInfo.allowLan);
+    const btn = document.getElementById("btnToggleLan");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiFetch("/api/lan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEnabled })
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      serverInfo = await r.json();
+      updateConnectModal();
+      showToast(nextEnabled
+        ? "✓ Servidor Wi-Fi activado y reiniciado (escanea el QR e ingresa el PIN)"
+        : "⏹ Servidor Wi-Fi desactivado: sesiones remotas cerradas y servidor reiniciado en solo local", nextEnabled ? "" : "info");
+      scheduleReconnectAfterServerRestart();
+    } catch (err) {
+      showToast("No se pudo cambiar el estado del servidor Wi-Fi: " + (err && err.message ? err.message : "Error"), "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.renewLanPin = async function () {
+    if (!serverOnline) return;
+    const btn = document.getElementById("btnRenewPin");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiFetch("/api/lan/renew-pin", { method: "POST" });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      serverInfo = await r.json();
+      const inp = document.getElementById("customLanPinInput");
+      if (inp) inp.value = "";
+      updateConnectModal();
+      showToast("🔄 Nuevo PIN generado: todas las sesiones remotas se cerraron y el servidor se reinició", "info");
+      scheduleReconnectAfterServerRestart();
+    } catch (err) {
+      showToast("No se pudo renovar el PIN: " + (err && err.message ? err.message : "Error"), "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.applyCustomLanPin = async function () {
+    if (!serverOnline) return;
+    const inp = document.getElementById("customLanPinInput");
+    const btn = document.getElementById("btnApplyCustomPin");
+    const pin = (inp && inp.value || "").trim();
+    if (!/^\d{4,8}$/.test(pin)) {
+      showToast("El PIN debe tener entre 4 y 8 dígitos numéricos", "warn");
+      if (inp) inp.focus();
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiFetch("/api/lan/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin })
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      serverInfo = await r.json();
+      if (inp) inp.value = "";
+      updateConnectModal();
+      showToast("✓ PIN actualizado: sesiones remotas cerradas al instante y servidor reiniciado", "info");
+      scheduleReconnectAfterServerRestart();
+    } catch (err) {
+      showToast("No se pudo cambiar el PIN: " + (err && err.message ? err.message : "Error"), "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.logoutAllRemoteSessions = async function () {
+    if (!serverOnline) return;
+    const btn = document.getElementById("btnLogoutAllLan");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiFetch("/api/lan/logout-all", { method: "POST" });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      serverInfo = await r.json();
+      updateConnectModal();
+      showToast("🔒 Sesiones remotas cerradas y servidor reiniciado", "info");
+      scheduleReconnectAfterServerRestart();
+    } catch (err) {
+      showToast("No se pudieron cerrar sesiones: " + (err && err.message ? err.message : "Error"), "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.restartLanServer = async function () {
+    if (!serverOnline) return;
+    const btn = document.getElementById("btnRestartLan");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiFetch("/api/lan/restart", { method: "POST" });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      serverInfo = await r.json();
+      updateConnectModal();
+      showToast("↻ Servidor reiniciado limpiamente (sesiones remotas cerradas)", "info");
+      scheduleReconnectAfterServerRestart();
+    } catch (err) {
+      showToast("No se pudo reiniciar el servidor: " + (err && err.message ? err.message : "Error"), "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.logoutRemoteSession = async function () {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch (_) {}
+    forceRemoteLogout("Has cerrado sesión en este dispositivo. Ingresa el PIN para volver a entrar.");
+  };
 
   function updateObsAttachUi(layer) {
     if (!layer || !serverOnline) return;
@@ -3200,9 +4669,10 @@
         return;
       }
 
-      // 2. Undo / Redo
+      // 2. Guardar (Ctrl+S) y Undo / Redo
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
         const k = ev.key.toLowerCase();
+        if (k === "s") { ev.preventDefault(); window.manualSaveNow(); return; }
         if (k === "z" && !ev.shiftKey) { ev.preventDefault(); window.undoAction(); return; }
         if (k === "y" || (k === "z" && ev.shiftKey)) { ev.preventDefault(); window.redoAction(); return; }
       }

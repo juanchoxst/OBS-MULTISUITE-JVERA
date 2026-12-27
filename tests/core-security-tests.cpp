@@ -99,6 +99,9 @@ int main(int argc, char **argv)
         jvera::core::SessionTokenStore store;
         const QString tok = store.issueToken();
         check(tok.size() == 64 && store.validate(tok), "SessionTokenStore: issues and validates 256-bit token");
+        const auto other = store.issueToken();
+        store.revoke(other);
+        check(!store.validate(other) && store.validate(tok), "SessionTokenStore: logout only closes one session");
         store.revokeAll();
         check(!store.validate(tok), "SessionTokenStore: revokeAll invalidates active token");
     }
