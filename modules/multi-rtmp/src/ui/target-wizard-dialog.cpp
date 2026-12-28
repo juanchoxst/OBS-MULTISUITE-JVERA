@@ -555,7 +555,7 @@ QWidget *TargetWizardDialog::buildStep3Quality()
     custLayout->addWidget(new QLabel(QStringLiteral("Calidad de video:"), customQualityBox_), 1, 0);
     auto *sliderRow = new QHBoxLayout();
     bitrateSlider_ = new QSlider(Qt::Horizontal, customQualityBox_);
-    bitrateSlider_->setRange(1500, 10000);
+    bitrateSlider_->setRange(500, 25000);
     bitrateSlider_->setSingleStep(250);
     bitrateSlider_->setPageStep(500);
     bitrateSlider_->setValue(4500);
@@ -656,40 +656,29 @@ void TargetWizardDialog::populateFromConfig(const StreamTargetConfig &cfg)
     syncObsCheck_->setChecked(cfg.syncWithObs);
     autoReconnectCheck_->setChecked(cfg.autoReconnect);
 
-    bitrateSlider_->setValue(cfg.videoBitrateKbps);
-    bitrateValueLabel_->setText(QStringLiteral("%1 Mbps").arg(QString::number(cfg.videoBitrateKbps / 1000.0, 'f', 1)));
+    // Los perfiles antiguos de calidad alta usan valores fijos en StreamTarget.
+    const bool high = cfg.qualityMode == QualityMode::IndependentHigh;
+    const int video = high ? 4500 : cfg.videoBitrateKbps;
+    const int audio = high ? 160 : cfg.audioBitrateKbps;
+    const int keyframe = high ? 2 : cfg.keyframeIntervalSec;
+    const QSize size = high ? QSize(1920, 1080) : QSize(cfg.scaleWidth, cfg.scaleHeight);
+    bitrateSlider_->setValue(video);
+    bitrateValueLabel_->setText(QStringLiteral("%1 Mbps").arg(QString::number(video / 1000.0, 'f', 1)));
 
-    for (int i = 0; i < resolutionCombo_->count(); ++i) {
-        const QSize sz = resolutionCombo_->itemData(i).toSize();
-        if (sz.width() == cfg.scaleWidth && sz.height() == cfg.scaleHeight) {
-            resolutionCombo_->setCurrentIndex(i);
-            break;
+    // Conservar los valores importados aunque no figuren entre los preajustes.
+    const auto selectValue = [](QComboBox *box, const QVariant &value, const QString &label) {
+        int index = box->findData(value);
+        if (index < 0) {
+            index = box->count();
+            box->addItem(label, value);
         }
-    }
-    for (int i = 0; i < audioBitrateCombo_->count(); ++i) {
-        if (audioBitrateCombo_->itemData(i).toInt() == cfg.audioBitrateKbps) {
-            audioBitrateCombo_->setCurrentIndex(i);
-            break;
-        }
-    }
-    for (int i = 0; i < audioTrackCombo_->count(); ++i) {
-        if (audioTrackCombo_->itemData(i).toInt() == cfg.audioTrackIndex) {
-            audioTrackCombo_->setCurrentIndex(i);
-            break;
-        }
-    }
-    for (int i = 0; i < keyframeCombo_->count(); ++i) {
-        if (keyframeCombo_->itemData(i).toInt() == cfg.keyframeIntervalSec) {
-            keyframeCombo_->setCurrentIndex(i);
-            break;
-        }
-    }
-    for (int i = 0; i < encoderCombo_->count(); ++i) {
-        if (encoderCombo_->itemData(i).toString() == cfg.videoEncoderId) {
-            encoderCombo_->setCurrentIndex(i);
-            break;
-        }
-    }
+        box->setCurrentIndex(index);
+    };
+    selectValue(resolutionCombo_, size, QStringLiteral("%1 × %2 · Importada").arg(size.width()).arg(size.height()));
+    selectValue(audioBitrateCombo_, audio, QStringLiteral("%1 kbps").arg(audio));
+    audioTrackCombo_->setCurrentIndex(audioTrackCombo_->findData(high ? 0 : cfg.audioTrackIndex));
+    selectValue(keyframeCombo_, keyframe, QStringLiteral("%1 segundos").arg(keyframe));
+    selectValue(encoderCombo_, cfg.videoEncoderId, QStringLiteral("%1 (no disponible)").arg(cfg.videoEncoderId));
 
     int qIdx = 0;
     if (cfg.qualityMode == QualityMode::IndependentBalanced)
@@ -859,9 +848,11 @@ StreamTargetConfig TargetWizardDialog::resultConfig() const
     cfg.autoReconnect = autoReconnectCheck_->isChecked();
 
     if (qualityCard_[0]->isChecked()) {
+        if (isEditing_ && cfg.qualityMode == QualityMode::SameAsObs) return cfg;
         cfg.qualityMode = QualityMode::SameAsObs;
         cfg.scaleWidth = cfg.scaleHeight = 0;
     } else if (qualityCard_[1]->isChecked()) {
+        if (isEditing_ && cfg.qualityMode == QualityMode::IndependentBalanced) return cfg;
         cfg.qualityMode = QualityMode::IndependentBalanced;
         cfg.videoBitrateKbps = 3000;
         cfg.audioBitrateKbps = 128;
@@ -880,6 +871,12 @@ StreamTargetConfig TargetWizardDialog::resultConfig() const
         cfg.scaleWidth = sz.width();
         cfg.scaleHeight = sz.height();
         cfg.videoEncoderId = encoderCombo_->currentData().toString();
+        if (workingConfig_.qualityMode == QualityMode::IndependentHigh &&
+            cfg.videoBitrateKbps == 4500 && cfg.audioBitrateKbps == 160 &&
+            cfg.scaleWidth == 1920 && cfg.scaleHeight == 1080 &&
+            cfg.audioTrackIndex == 0 && cfg.keyframeIntervalSec == 2) {
+            cfg.qualityMode = QualityMode::IndependentHigh;
+        }
     }
 
     return cfg;

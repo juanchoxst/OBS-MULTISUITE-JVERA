@@ -508,7 +508,7 @@
         <h3 id="edHdr">🎵 Nueva Canción</h3>
         <button class="btn btn-sm" onclick="closeEditor()">✕</button>
       </div>
-      <div style="display:grid;grid-template-columns:1.4fr 1fr 74px 74px;gap:7px;">
+      <div class="editor-fields">
         <div class="field" style="margin:0;"><label>Título</label><input id="edTitle" type="text" placeholder="Ej: Sublime Gracia" /></div>
         <div class="field" style="margin:0;"><label>Autor</label><input id="edAuthor" type="text" placeholder="Ej: John Newton" /></div>
         <div class="field" style="margin:0;"><label>Tono</label><input id="edKey" type="text" placeholder="G" /></div>
@@ -533,7 +533,7 @@
         <label>Letra (separa cada diapositiva con una línea en blanco)</label>
         <textarea id="edBody" rows="13" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;"></textarea>
       </div>
-      <div style="display:flex;justify-content:space-between;gap:8px;">
+      <div class="editor-actions">
         <div style="display:flex;gap:6px;">
           <button id="edDelBtn" class="btn btn-red btn-sm" onclick="deleteSong()">🗑 Eliminar</button>
           <button id="edDupBtn" class="btn btn-sm" onclick="duplicateSong()">❐ Duplicar</button>

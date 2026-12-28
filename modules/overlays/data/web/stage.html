@@ -210,7 +210,8 @@
         setTimeout(connectSse, sseDelayMs);
         return null;
       }
-      return r.ok ? r.json() : null;
+      if (!r.ok) throw new Error("Estado de OBS no disponible");
+      return r.json();
     }).then(st => {
       if (!st) return;
       sseDelayMs = 2000;

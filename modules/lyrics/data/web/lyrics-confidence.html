@@ -277,7 +277,7 @@
       statusBadge.className = "conf-status st-logo"; statusBadge.textContent = "🏷 LOGO";
     } else if (data.clearText) {
       statusBadge.className = "conf-status st-off"; statusBadge.textContent = "🖼 SOLO FONDO";
-    } else if (data.live) {
+    } else if (usingQuick || data.live) {
       statusBadge.className = "conf-status st-live"; statusBadge.textContent = "● EN AIRE";
     } else {
       statusBadge.className = "conf-status st-off"; statusBadge.textContent = "● PREVIO";
@@ -305,7 +305,6 @@
   }
 
   function connect() {
-    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
     const es = new EventSource("/events" + pinQ);
     es.addEventListener("lyrics", ev => {
       try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}

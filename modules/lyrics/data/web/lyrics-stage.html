@@ -361,7 +361,8 @@
   const blackoutEl = document.getElementById("blackout");
 
   const motion = new window.JVERA_MOTION.MotionBackgroundRenderer(bgCanvas);
-  let lastRenderKey = "";
+  let pendingRenderKey = null;
+  let metaEnabled = false;
   let currentVideoUrl = "";
   let swapTimer = null;
   let cursorTimer = null;
@@ -454,6 +455,7 @@
     const alCol = /^#[0-9a-fA-F]{3,8}$/.test(String(al.color || "").trim()) ? al.color.trim() : "#F59E0B";
     alertBox.style.setProperty("--al-color", alCol);
     alertText.textContent = String(al.text || "").trim();
+    metaEl.style.opacity = metaEnabled && !(active && al.position !== "top") ? "1" : "0";
   }
 
   function applyLyrics(data) {
@@ -513,14 +515,16 @@
     const showText = !showLogo && !data.blackout && !data.clearText &&
                      (usingQuick || Boolean(data.live)) && Boolean(nextText.trim());
 
-    // Siempre cancelar swapTimer previo para impedir que letras ocultas reaparezcan 150ms después
-    clearTimeout(swapTimer);
-    const renderKey = nextKicker + "\n---\n" + nextText;
-    if (renderKey !== lastRenderKey) {
-      if (showText && lyricCard.classList.contains("show") && tr !== "cut") {
+    const renderKey = JSON.stringify([nextKicker, nextText]);
+    if (pendingRenderKey !== renderKey || !showText || tr === "cut") {
+      clearTimeout(swapTimer);
+      pendingRenderKey = null;
+      const changed = lyricKicker.textContent !== nextKicker || lyricMain.textContent !== nextText;
+      if (changed && showText && lyricCard.classList.contains("show") && tr !== "cut") {
+        pendingRenderKey = renderKey;
         lyricCard.classList.remove("show");
         swapTimer = setTimeout(() => {
-          if (!lastState || lastState.blackout || lastState.clearText || lastState.showLogo) return;
+          pendingRenderKey = null;
           lyricKicker.textContent = nextKicker;
           lyricKicker.style.display = nextKicker ? "inline-block" : "none";
           lyricMain.textContent = nextText;
@@ -532,18 +536,10 @@
         lyricMain.textContent = nextText;
         lyricCard.classList.toggle("show", showText);
       }
-      lastRenderKey = renderKey;
-    } else {
-      lyricCard.classList.toggle("show", showText);
     }
 
     // Metadatos y barra de progreso (ocultar título inferior si hay un aviso abajo para evitar solapamiento)
-    const al = data.alert || {};
-    const alExp = Number(al.expiresAtMs || 0);
-    const hasBottomAlert = Boolean(al.active) && (!alExp || Date.now() < alExp) && !data.blackout &&
-                           Boolean(String(al.text || "").trim()) && al.position !== "top";
-    const showMeta = st.showMeta !== false && showText && !usingQuick && !hasBottomAlert;
-    metaEl.style.opacity = showMeta ? "1" : "0";
+    metaEnabled = st.showMeta !== false && showText && !usingQuick;
     metaLeft.textContent = data.songTitle ? `${data.songTitle}${data.songAuthor ? " — " + data.songAuthor : ""}` : "";
     metaRight.textContent = data.totalSlides > 0 ? `${(data.slideIndex || 0) + 1} / ${data.totalSlides}` : "";
 
@@ -574,7 +570,6 @@
   }
 
   function connect() {
-    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
     const es = new EventSource("/events" + pinQ);
     es.addEventListener("lyrics", ev => {
       try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}

@@ -862,13 +862,15 @@ void OverlayServer::loadStateFromDisk()
     saveStateToDisk();
 }
 
-void OverlayServer::saveStateToDisk() const
+bool OverlayServer::saveStateToDisk() const
 {
     QJsonObject copy = state_;
     jvera::core::stampConfigMetadata(copy, 3, QString::fromUtf8(JVERA_OVERLAYS_VERSION));
     if (!atomicWriteJson(stateFilePath_, copy, true)) {
         logError("No se pudo guardar atomicamente overlays-state.json");
+        return false;
     }
+    return true;
 }
 
 void OverlayServer::broadcastObsSse()
@@ -1566,8 +1568,9 @@ QJsonObject OverlayServer::buildStatePayload() const
     return payload;
 }
 
-void OverlayServer::setState(const QJsonObject &newState, bool persist, bool broadcast)
+bool OverlayServer::setState(const QJsonObject &newState, bool persist, bool broadcast)
 {
+    const int revision = state_.value(QStringLiteral("revision")).toInt();
     // Detectar si algun item paso de oculto a visible para aplicar exclusividad de canal
     QSet<QString> previouslyVisible;
     for (const auto &v : state_.value(QStringLiteral("items")).toArray()) {
@@ -1591,18 +1594,17 @@ void OverlayServer::setState(const QJsonObject &newState, bool persist, bool bro
         applyExclusiveChannelRules(items, id);
     }
     state_[QStringLiteral("items")] = items;
-    state_[QStringLiteral("revision")] = state_.value(QStringLiteral("revision")).toInt(0) + 1;
+    state_[QStringLiteral("revision")] = revision + 1;
     state_[QStringLiteral("updatedAtMs")] = QDateTime::currentMSecsSinceEpoch();
 
     syncAutoHideTimers();
 
-    if (persist) {
-        saveStateToDisk();
-    }
+    const bool saved = !persist || saveStateToDisk();
     if (broadcast) {
         broadcastStateSse();
     }
     emit stateUpdated();
+    return saved;
 }
 
 void OverlayServer::setItemVisibility(const QString &itemId, bool visible)
@@ -1655,7 +1657,7 @@ void OverlayServer::toggleSlotIndex(int zeroBasedIndex)
     }
 }
 
-void OverlayServer::hideAllItems()
+bool OverlayServer::hideAllItems()
 {
     clearAllAutoHideTimers();
     QJsonObject copy = state_;
@@ -1666,7 +1668,7 @@ void OverlayServer::hideAllItems()
         items[i] = obj;
     }
     copy[QStringLiteral("items")] = items;
-    setState(copy, true, true);
+    return setState(copy, true, true);
 }
 
 bool OverlayServer::isPeerLoopback(const QTcpSocket *socket) const
@@ -2046,9 +2048,15 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
             nextState.remove(QStringLiteral("updateInfo"));
             nextState.remove(QStringLiteral("serverNowMs"));
             nextState.remove(QStringLiteral("obsStreaming"));
-            setState(nextState, true, true);
+            if (nextState.value(QStringLiteral("revision")).toInt(-1) != state_.value(QStringLiteral("revision")).toInt()) {
+                sendJson(socket, 409, QJsonDocument(buildStatePayload()));
+                return;
+            }
+            const bool saved = setState(nextState, true, true);
             sendJson(socket, 200, QJsonDocument(QJsonObject{
                 {QStringLiteral("ok"), true},
+                {QStringLiteral("saved"), saved},
+                {QStringLiteral("items"), state_.value(QStringLiteral("items"))},
                 {QStringLiteral("revision"), state_.value(QStringLiteral("revision"))},
                 {QStringLiteral("serverNowMs"), QDateTime::currentMSecsSinceEpoch()}
             }));
@@ -2421,8 +2429,11 @@ void OverlayServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req
     // Endpoints simples para Stream Deck / Bitfocus Companion (solo POST para prevenir CSRF por GET)
     if (req.method == QStringLiteral("POST") &&
         req.path == QStringLiteral("/api/clear")) {
-        hideAllItems();
-        sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}}));
+        const bool saved = hideAllItems();
+        sendJson(socket, 200, QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), true}, {QStringLiteral("saved"), saved},
+            {QStringLiteral("state"), buildStatePayload()}
+        }));
         return;
     }
 
@@ -2843,6 +2854,7 @@ void OverlayServer::sendJson(QTcpSocket *socket, int statusCode, const QJsonDocu
                             : (statusCode == 401) ? "Unauthorized"
                             : (statusCode == 403) ? "Forbidden"
                             : (statusCode == 404) ? "Not Found"
+                            : (statusCode == 409) ? "Conflict"
                             : (statusCode == 413) ? "Payload Too Large"
                             : (statusCode == 429) ? "Too Many Requests"
                             : (statusCode == 502) ? "Bad Gateway"

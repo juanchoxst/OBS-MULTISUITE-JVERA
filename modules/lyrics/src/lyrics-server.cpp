@@ -13,6 +13,7 @@
 #include <util/bmem.h>
 
 #include <QDateTime>
+#include <QSet>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -269,7 +270,7 @@ void LyricsServer::loadDataFromDisk()
             library_ = QJsonObject{{QStringLiteral("songs"), QJsonArray()}};
         }
         jvera::core::stampConfigMetadata(library_, 1, curVer);
-        saveLibrary();
+        saveLibrary(library_);
     }
 
     QJsonObject loadedState;
@@ -300,11 +301,10 @@ void LyricsServer::loadDataFromDisk()
     }
 }
 
-void LyricsServer::saveLibrary() const
+bool LyricsServer::saveLibrary(QJsonObject copy) const
 {
-    QJsonObject copy = library_;
     jvera::core::stampConfigMetadata(copy, 1, QString::fromUtf8(JVERA_LYRICS_VERSION));
-    jvera::core::atomicWriteJson(libraryPath_, copy, true);
+    return jvera::core::atomicWriteJson(libraryPath_, copy, true);
 }
 
 void LyricsServer::saveState() const
@@ -518,12 +518,11 @@ QJsonObject LyricsServer::buildLivePayload() const
     return out;
 }
 
-void LyricsServer::setLibrary(const QJsonObject &lib)
+bool LyricsServer::setLibrary(const QJsonObject &lib)
 {
-    if (!lib.value(QStringLiteral("songs")).isArray()) return;
+    if (!lib.value(QStringLiteral("songs")).isArray() || !saveLibrary(lib)) return false;
     library_ = lib;
     libraryRevision_++;
-    saveLibrary();
     emit libraryUpdated();
     broadcastSse();
     if (!sseClients_.isEmpty()) {
@@ -536,6 +535,7 @@ void LyricsServer::setLibrary(const QJsonObject &lib)
             }
         }
     }
+    return true;
 }
 
 void LyricsServer::setState(const QJsonObject &patch, bool persist, bool broadcast)
@@ -685,9 +685,8 @@ void LyricsServer::stepSong(int delta)
     }
     if (order.isEmpty()) return;
     const QString curId = state_.value(QStringLiteral("songId")).toString();
-    int curIdx = order.indexOf(curId);
-    if (curIdx < 0) curIdx = 0;
-    const int nextIdx = qBound(0, curIdx + delta, order.size() - 1);
+    const int curIdx = order.indexOf(curId);
+    const int nextIdx = curIdx < 0 ? 0 : qBound(0, curIdx + delta, order.size() - 1);
     selectSong(order[nextIdx]);
 }
 
@@ -1234,7 +1233,9 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
 
     if (req.path == QStringLiteral("/api/lyrics/library")) {
         if (req.method == QStringLiteral("GET")) {
-            sendJson(socket, 200, QJsonDocument(library_));
+            QJsonObject result = library_;
+            result[QStringLiteral("libraryRevision")] = libraryRevision_;
+            sendJson(socket, 200, QJsonDocument(result));
             return;
         }
         if (req.method == QStringLiteral("POST")) {
@@ -1243,8 +1244,40 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
                 sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Biblioteca inválida.")}}));
                 return;
             }
-            setLibrary(doc.object());
-            sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("count"), library_.value(QStringLiteral("songs")).toArray().size()}}));
+            QJsonObject candidate = doc.object();
+            if (candidate.take(QStringLiteral("libraryRevision")).toInt(libraryRevision_) != libraryRevision_) {
+                sendJson(socket, 409, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("El cancionero cambió. Revisa los cambios antes de guardar.")}}));
+                return;
+            }
+            const auto songs = candidate.value(QStringLiteral("songs")).toArray();
+            QSet<QString> ids;
+            for (const auto &entry : songs) {
+                const QString id = entry.toObject().value(QStringLiteral("id")).toString();
+                if (id.isEmpty() || ids.contains(id)) {
+                    sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Hay canciones sin identificador o con identificadores repetidos.")}}));
+                    return;
+                }
+                ids.insert(id);
+            }
+            if (state_.value(QStringLiteral("live")).toBool()) {
+                const auto activeId = buildLivePayload().value(QStringLiteral("songId"));
+                const auto activeSong = [&activeId](const QJsonArray &list) {
+                    for (const auto &entry : list) {
+                        if (entry.toObject().value(QStringLiteral("id")) == activeId) return entry.toObject();
+                    }
+                    return QJsonObject{};
+                };
+                const auto before = activeSong(library_.value(QStringLiteral("songs")).toArray());
+                if (before.isEmpty() || before != activeSong(songs)) {
+                    sendJson(socket, 409, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Retira la canción del aire antes de modificarla o eliminarla.")}}));
+                    return;
+                }
+            }
+            if (!setLibrary(candidate)) {
+                sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo guardar el cancionero.")}}));
+                return;
+            }
+            sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("libraryRevision"), libraryRevision_}, {QStringLiteral("count"), songs.size()}}));
             return;
         }
     }
@@ -1559,6 +1592,7 @@ void LyricsServer::sendJson(QTcpSocket *socket, int statusCode, const QJsonDocum
                             : (statusCode == 401) ? "Unauthorized"
                             : (statusCode == 403) ? "Forbidden"
                             : (statusCode == 404) ? "Not Found"
+                            : (statusCode == 409) ? "Conflict"
                             : (statusCode == 413) ? "Payload Too Large"
                             : (statusCode == 429) ? "Too Many Requests"
                             : (statusCode == 500) ? "Internal Server Error"

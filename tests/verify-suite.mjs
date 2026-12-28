@@ -874,7 +874,7 @@ test("Arquitectura Pro v1.0.0: core/ (migracion + seguridad HTTP) y modulo indep
   for (const outFile of ["lyrics-stream.html", "lyrics-stage.html", "lyrics-confidence.html"]) {
     const html = fs.readFileSync(path.join(LYRICS_WEB, outFile), "utf8");
     const htmlNoComments = html.replace(/\/\*[\s\S]*?\*\//g, "");
-    assert.ok(html.includes("/api/lyrics/state") && html.includes('addEventListener("lyrics"'), `${outFile} debe conectarse a SSE lyrics`);
+    assert.ok(html.includes("/events") && html.includes('addEventListener("lyrics"'), `${outFile} debe conectarse a SSE lyrics`);
     assert.equal(/backdrop-filter/i.test(htmlNoComments), false, `${outFile} no debe usar backdrop-filter`);
   }
   const lyrStudioJs = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.js"), "utf8");

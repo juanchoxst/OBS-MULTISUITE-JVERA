@@ -23,6 +23,7 @@ StreamManager::~StreamManager()
 void StreamManager::clearAllTargetsSafely()
 {
     ++syncEpoch_;
+    syncPending_ = false;
     portrait_.setPan(50);
     // Extraer la lista a variable local ANTES de destruir objetos para eliminar UAF si se dispara alguna señal
     QList<StreamTarget *> oldTargets = std::exchange(targets_, {});
@@ -66,9 +67,12 @@ void StreamManager::loadConfig()
     }
 }
 
-void StreamManager::saveConfig() const
+bool StreamManager::saveConfig()
 {
-    ConfigStore::save(buildSnapshot());
+    if (ConfigStore::save(buildSnapshot())) return true;
+    logWarn("No se pudo guardar la configuracion de Multi-RTMP.");
+    emit configSaveFailed();
+    return false;
 }
 
 SuiteGlobalConfig StreamManager::buildSnapshot() const
@@ -116,8 +120,8 @@ void StreamManager::setGlobalSyncWithObs(bool enabled)
 {
     if (globalSyncWithObs_ == enabled)
         return;
-    ++syncEpoch_; // Cancel any delayed start from the previous sync setting.
     globalSyncWithObs_ = enabled;
+    cancelPendingSync();
     saveConfig();
     emit settingsChanged();
 }
@@ -231,10 +235,14 @@ bool StreamManager::updateStreamKey(const QString &id, const QString &newKey)
     StreamTarget *target = findById(id);
     if (!target || target->isRunning())
         return false;
-    StreamTargetConfig updated = target->config();
+    const auto previous = target->config();
+    StreamTargetConfig updated = previous;
     updated.streamKey = newKey.trimmed();
     target->updateConfig(updated);
-    saveConfig();
+    if (!ConfigStore::save(buildSnapshot())) {
+        target->updateConfig(previous);
+        return false;
+    }
     emit summaryChanged();
     return true;
 }
@@ -271,6 +279,8 @@ StreamTarget *StreamManager::duplicateTarget(const QString &id)
     StreamTargetConfig copy = orig->config();
     copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     copy.name = orig->config().name + QStringLiteral(" (copia)");
+    copy.streamKey.clear();
+    copy.syncWithObs = false;
     return addTarget(copy);
 }
 
@@ -300,9 +310,15 @@ void StreamManager::startAll()
     }
 }
 
-void StreamManager::stopAll(bool force)
+void StreamManager::cancelPendingSync()
 {
     ++syncEpoch_;
+    if (std::exchange(syncPending_, false)) emit summaryChanged();
+}
+
+void StreamManager::stopAll(bool force)
+{
+    cancelPendingSync();
     for (auto *t : targets_) {
         if (t->isRunning() && (force || t->state() != StreamState::Stopping)) {
             t->stop(force);
@@ -322,8 +338,14 @@ void StreamManager::onObsStreamingStarted()
 
 void StreamManager::startSyncedTargetsWithRetry(int attempt, uint64_t epoch)
 {
-    if (epoch != syncEpoch_ || !globalSyncWithObs_ || !obs_frontend_streaming_active())
+    if (epoch != syncEpoch_) return;
+    if (!globalSyncWithObs_ || !obs_frontend_streaming_active() ||
+        std::none_of(targets_.cbegin(), targets_.cend(), [](const auto *t) {
+            return t->config().syncWithObs && !t->isRunning();
+        })) {
+        cancelPendingSync();
         return;
+    }
 
     bool obsEncodersReady = false;
     if (obs_output_t *mainOut = obs_frontend_get_streaming_output()) {
@@ -334,17 +356,20 @@ void StreamManager::startSyncedTargetsWithRetry(int attempt, uint64_t epoch)
     }
 
     if (!obsEncodersReady && attempt < 30) {
+        if (!std::exchange(syncPending_, true)) emit summaryChanged();
         QTimer::singleShot(350, this, [this, attempt, epoch]() {
             startSyncedTargetsWithRetry(attempt + 1, epoch);
         });
         return;
     }
 
+    if (std::exchange(syncPending_, false)) emit summaryChanged();
     if (!obsEncodersReady) {
         logWarn("Los encoders principales de OBS tardaron demasiado (>10s); se comprobara cada canal.");
     }
 
     for (auto *t : targets_) {
+        if (epoch != syncEpoch_) return;
         if (!t->config().syncWithObs || t->isRunning()) continue;
         t->start(true);
     }
@@ -352,7 +377,7 @@ void StreamManager::startSyncedTargetsWithRetry(int attempt, uint64_t epoch)
 
 void StreamManager::onObsStreamingStopping(bool obsAlreadyStopped)
 {
-    ++syncEpoch_;
+    cancelPendingSync();
     logInfo(obsAlreadyStopped
                 ? "OBS finalizo transmision principal -> asegurando cierre de canales enlazados..."
                 : "OBS deteniendo transmision principal -> deteniendo canales enlazados...");

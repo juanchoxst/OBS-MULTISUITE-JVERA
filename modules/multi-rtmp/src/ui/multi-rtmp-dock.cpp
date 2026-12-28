@@ -44,6 +44,10 @@ MultiRtmpDock::MultiRtmpDock(StreamManager *manager, QWidget *parent)
 
     connect(manager_, &StreamManager::targetsChanged, this, &MultiRtmpDock::rebuildCards);
     connect(manager_, &StreamManager::summaryChanged, this, &MultiRtmpDock::refreshHeader);
+    connect(manager_, &StreamManager::configSaveFailed, this, [this]() {
+        QMessageBox::warning(this, QStringLiteral("Configuración sin guardar"),
+            QStringLiteral("Los cambios solo están en memoria. Comprueba el espacio y los permisos de escritura antes de cerrar OBS."));
+    }, Qt::QueuedConnection);
     connect(manager_, &StreamManager::settingsChanged, this, &MultiRtmpDock::refreshSettings);
 
     if (manager_->updateChecker()) {
@@ -659,14 +663,16 @@ void MultiRtmpDock::refreshHeader()
     const bool anyStopped = (s.totalCount > runningTotal);
 
     startAllBtn_->setVisible(s.totalCount > 1);
-    stopAllBtn_->setVisible(s.totalCount > 1);
+    const bool pending = manager_->syncPending();
+    stopAllBtn_->setVisible(s.totalCount > 1 || pending);
     globalSyncCheck_->setVisible(s.totalCount > 0);
     addBtn_->setVisible(s.totalCount > 0);
     uploadMeterBar_->setVisible(anyRunning);
     startAllBtn_->setEnabled(s.totalCount > 0 && anyStopped);
     const bool closing = s.stoppingCount > 0 && !s.liveCount && !s.connectingCount;
-    stopAllBtn_->setText(closing ? QStringLiteral("Forzar cierre") : QStringLiteral("■  DETENER TODOS"));
-    stopAllBtn_->setEnabled(anyRunning);
+    stopAllBtn_->setText(pending && !anyRunning ? QStringLiteral("Cancelar inicio")
+                        : closing ? QStringLiteral("Forzar cierre") : QStringLiteral("■  DETENER TODOS"));
+    stopAllBtn_->setEnabled(anyRunning || pending);
     refreshUpdateBannerVisibility();
 }
 
@@ -769,7 +775,7 @@ void MultiRtmpDock::onQuickKeyChannel(QString id)
 
     if (dlg.exec() == QDialog::Accepted && manager_ && !manager_->updateStreamKey(id, keyEdit->text())) {
         QMessageBox::warning(this, QStringLiteral("Clave sin guardar"),
-                             QStringLiteral("El canal cambió o está activo. Detén la emisión antes de cambiar la clave."));
+                             QStringLiteral("Se conservó la clave anterior. Comprueba que el canal esté detenido y que OBS pueda guardar la configuración."));
     }
 }
 
@@ -881,8 +887,10 @@ void MultiRtmpDock::onStopAllClicked()
     if (!manager_) return;
     const BroadcastSummary s = manager_->summary();
     const int activeTotal = s.liveCount + s.connectingCount + s.stoppingCount;
-    if (activeTotal == 0)
+    if (activeTotal == 0) {
+        if (manager_->syncPending()) manager_->stopAll();
         return;
+    }
 
     const bool forceOnlyStopping = (s.liveCount == 0 && s.connectingCount == 0 && s.stoppingCount > 0);
     if (!forceOnlyStopping && manager_->safeModeEnabled()) {

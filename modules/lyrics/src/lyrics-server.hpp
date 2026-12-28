@@ -55,7 +55,7 @@ public:
     QList<QuickSongInfo> quickSongs() const;
     QJsonObject buildLivePayload() const;
 
-    void setLibrary(const QJsonObject &lib);
+    bool setLibrary(const QJsonObject &lib);
     void setState(const QJsonObject &patch, bool persist = true, bool broadcast = true);
     void selectSong(const QString &songId);
     void stepSlide(int delta);
@@ -106,7 +106,7 @@ private:
     void loadServerConfig();
     void saveServerConfig() const;
     void loadDataFromDisk();
-    void saveLibrary() const;
+    bool saveLibrary(QJsonObject copy) const;
     void saveState() const;
     QJsonObject buildDefaultState() const;
 

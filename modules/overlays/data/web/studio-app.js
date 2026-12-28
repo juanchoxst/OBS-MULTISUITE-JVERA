@@ -37,7 +37,11 @@
   let showVerticalGuides = false;
   let previewSelectedOnStage = true;
   let pendingUploadTarget = null;
-  let saveDebounce = null;
+  let confirmedState = null;
+  let deferredState = null;
+  let writeQueue = Promise.resolve();
+  let conflict = false;
+  let remoteGeneration = 0;
   let inFlightSaves = 0;
   let galleryResizeObserver = null;
   let rotateTick = 0;
@@ -58,7 +62,6 @@
   let tplDeselectTimer = null;
   let saveUiState = "idle"; // "idle" | "dirty" | "saving" | "saved"
   let hasUnsavedChanges = false;
-  let saveUiSavingTimer = null;
   let saveUiSavedTimer = null;
   let saveUiDirtyGen = 0;
 
@@ -351,7 +354,7 @@
 
     // Avisar antes de cerrar pestaña si hay cambios en borrador sin guardar (Opción A)
     window.addEventListener("beforeunload", (ev) => {
-      if (hasUnsavedChanges) {
+      if (hasUnsavedChanges || inFlightSaves) {
         ev.preventDefault();
         ev.returnValue = "";
       }
@@ -432,6 +435,7 @@
       updateInfo = raw.updateInfo;
     }
     appState = ensureStateDefaults(raw);
+    confirmedState = copyState(appState);
     if (fontRes && fontRes.ok) {
       const fj = await fontRes.json();
       if (Array.isArray(fj.systemFonts) && fj.systemFonts.length) systemFonts = fj.systemFonts;
@@ -456,6 +460,7 @@
       try { appState = ensureStateDefaults(JSON.parse(saved)); } catch (_) {}
     }
     if (!appState) appState = buildStandaloneInitialState();
+    confirmedState = copyState(appState);
     const pill = document.getElementById("connPill");
     if (pill) { pill.textContent = "● LOCAL"; pill.classList.add("offline-demo"); }
     finishStartup();
@@ -584,27 +589,10 @@
           }
         }
         const norm = ensureStateDefaults(incoming);
-        // Evitar que un eco SSE sobrescriba ediciones locales en borrador sin guardar (Opción A)
-        const hasPendingLocalWrite = (hasUnsavedChanges || saveDebounce !== null || inFlightSaves > 0);
-        if (hasPendingLocalWrite) {
-          return;
-        }
-        if (!appState || (norm.revision || 0) >= (appState.revision || 0)) {
-          appState = norm;
-          if (appState.assets) RND.injectCustomFonts(appState.assets);
-          if (!userClearedSelection && !selectedLiveItem() && appState.items && appState.items.length) selectedId = appState.items[0].id;
-          for (const id of Array.from(draftItems.keys())) {
-            const live = appState.items.find(x => x.id === id);
-            if (!live || !live.visible) draftItems.delete(id);
-          }
-          renderRundown();
-          if (!isDragging) renderStage();
-          updateTopControls();
-          const activeEl = document.activeElement;
-          if (!activeEl || !activeEl.closest || !activeEl.closest("#inspectorBody")) {
-            renderInspector();
-          }
-          if (bottomTab === "bible") renderBibleVersesPanel();
+        if (inFlightSaves) {
+          if (!deferredState || norm.revision >= deferredState.revision) deferredState = norm;
+        } else {
+          receiveState(norm);
         }
       } catch (_) {}
     });
@@ -695,102 +683,175 @@
   function markUnsavedChange() {
     hasUnsavedChanges = true;
     saveUiDirtyGen++;
-    if (saveUiSavingTimer) { clearTimeout(saveUiSavingTimer); saveUiSavingTimer = null; }
     if (saveUiSavedTimer) { clearTimeout(saveUiSavedTimer); saveUiSavedTimer = null; }
     if (saveUiState !== "dirty") {
       setSaveBtnUi("dirty");
     }
   }
 
-  window.manualSaveNow = function () {
-    if (!appState) return;
-    const gen = ++saveUiDirtyGen;
-    if (saveUiSavingTimer) { clearTimeout(saveUiSavingTimer); saveUiSavingTimer = null; }
-    if (saveUiSavedTimer) { clearTimeout(saveUiSavedTimer); saveUiSavedTimer = null; }
-    setSaveBtnUi("saving");
+  const copyState = value => JSON.parse(JSON.stringify(value));
+  const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-    // Confirmar borradores locales activos al pulsar Guardar cambios (Opción A: guardado explícito real)
-    for (const [id, draft] of Array.from(draftItems.entries())) {
-      const idx = appState.items.findIndex(x => x.id === id);
-      if (idx >= 0) {
-        draft.visible = appState.items[idx].visible;
-        appState.items[idx] = draft;
+  // La visibilidad pertenece al servidor. Conservar cambios locales de diseño
+  // y pedir confirmación si dos operadores editaron el mismo elemento.
+  function receiveState(remote) {
+    if (remote.revision < confirmedState.revision) return;
+    if (remote.revision > confirmedState.revision) remoteGeneration++;
+    if (hasUnsavedChanges || isDragging || draftItems.size) {
+      const previous = new Map(confirmedState.items.map(it => [it.id, it]));
+      const incoming = new Map(remote.items.map(it => [it.id, it]));
+      const local = new Map(appState.items.map(it => [it.id, it]));
+      const design = it => it && { ...it, visible: false };
+      const order = items => items.map(it => it.id);
+      const localOrder = order(appState.items);
+      const originalOrder = order(confirmedState.items);
+      const remoteOrder = order(remote.items);
+      const reordered = !sameValue(localOrder, originalOrder);
+      if (reordered && !sameValue(originalOrder, remoteOrder) && !sameValue(localOrder, remoteOrder)) conflict = true;
+      const merged = [];
+      const ids = reordered ? new Set([...localOrder, ...remoteOrder]) : new Set([...remoteOrder, ...localOrder]);
+      for (const id of ids) {
+        const before = previous.get(id), next = incoming.get(id), mine = local.get(id);
+        const changed = draftItems.has(id) || !sameValue(design(mine), design(before));
+        if (changed && !sameValue(design(before), design(next)) &&
+            !sameValue(design(draftItems.get(id) || mine), design(next))) conflict = true;
+        const chosen = changed ? mine : next;
+        if (chosen) merged.push({ ...chosen, visible: Boolean(next?.visible) });
       }
-      draftItems.delete(id);
+      const updated = copyState(remote);
+      for (const key of ["brand", "settings", "userTemplates", "bibleQueue", "speakerPresets", "customThemes"]) {
+        if (sameValue(appState[key], confirmedState[key])) continue;
+        if (!sameValue(remote[key], confirmedState[key]) && !sameValue(appState[key], remote[key])) conflict = true;
+        updated[key] = appState[key];
+      }
+      updated.items = merged;
+      appState = updated;
+    } else {
+      appState = copyState(remote);
     }
+    confirmedState = remote;
+    bibQueue = appState.bibleQueue;
+    if (appState.assets) RND.injectCustomFonts(appState.assets);
+    if (!userClearedSelection && !selectedLiveItem()) selectedId = appState.items[0]?.id || null;
+    renderRundown();
+    if (!isDragging) renderStage();
+    updateTopControls();
+    if (!document.activeElement?.closest?.("#inspectorBody")) renderInspector();
+    if (bottomTab === "bible") renderBibleVersesPanel();
+  }
 
-    persistState(true, { fromManualSave: true });
+  window.manualSaveNow = async function () {
+    if (!appState || saveUiState === "saving") return;
+    if (conflict) {
+      const revision = confirmedState.revision;
+      const ok = await openConfirmDialog("Edición simultánea", "Otro operador modificó los mismos elementos. ¿Sobrescribir esos cambios con tu versión?", "Usar mi versión");
+      if (!ok || revision !== confirmedState.revision) return;
+      conflict = false;
+    }
+    const gen = ++saveUiDirtyGen;
+    hasUnsavedChanges = true;
+    clearTimeout(saveUiSavedTimer);
+    setSaveBtnUi("saving");
+    for (const [id, draft] of draftItems) {
+      const idx = appState.items.findIndex(x => x.id === id);
+      if (idx >= 0) appState.items[idx] = { ...draft, visible: appState.items[idx].visible };
+    }
+    draftItems.clear();
+    const saved = await persistState(true, { fromManualSave: true });
+    if (!saved || gen !== saveUiDirtyGen) return;
+    hasUnsavedChanges = false;
+    setSaveBtnUi("saved");
     renderRundown();
     renderStage();
     updateTopControls();
-
-    const startedAt = Date.now();
-    const minHumanLatencyMs = 520;
-    const finishWhenReady = () => {
-      if (gen !== saveUiDirtyGen) return;
-      const elapsed = Date.now() - startedAt;
-      if (inFlightSaves > 0 || elapsed < minHumanLatencyMs) {
-        const waitMs = Math.max(60, minHumanLatencyMs - elapsed);
-        saveUiSavingTimer = setTimeout(finishWhenReady, waitMs);
-        return;
-      }
-      saveUiSavingTimer = null;
-      hasUnsavedChanges = false;
-      setSaveBtnUi("saved");
-      saveUiSavedTimer = setTimeout(() => {
-        saveUiSavedTimer = null;
-        if (gen === saveUiDirtyGen && saveUiState === "saved") {
-          setSaveBtnUi("idle");
-        }
-      }, 2600);
-    };
-    saveUiSavingTimer = setTimeout(finishWhenReady, minHumanLatencyMs);
+    saveUiSavedTimer = setTimeout(() => {
+      if (gen === saveUiDirtyGen) setSaveBtnUi("idle");
+    }, 2600);
   };
 
-  function persistState(immediate, opts) {
-    const o = opts || {};
-    const shouldWriteNow = Boolean(o.fromManualSave || o.liveAction);
-
-    // Opción A (Edición en borrador real): los cambios de diseño/texto NO escriben en disco ni tocan OBS
-    // hasta pulsar '💾 Guardar cambios' (Ctrl+S), salvo acciones explícitas EN VIVO (Mostrar/Ocultar/Biblia/Reloj).
-    if (!shouldWriteNow) {
+  function persistState(immediate, opts = {}) {
+    if (!opts.fromManualSave && !opts.liveAction) {
       markUnsavedChange();
       return;
     }
-    if (o.fromManualSave) {
-      hasUnsavedChanges = false;
-    }
-
-    // Nunca mutar appState.revision localmente: la revisión del servidor C++ es la única fuente autoritativa
-    if (!serverOnline) {
-      appState.revision = (appState.revision || 0) + 1;
-      try { localStorage.setItem("jvera_overlays_demo_state", JSON.stringify(appState)); } catch (_) {}
-      return;
-    }
-    const pushNow = () => {
-      saveDebounce = null;
-      const payload = Object.assign({}, appState);
-      delete payload.assets;
-      delete payload.biblesInfo;
-      delete payload.updateInfo;
-      delete payload.serverNowMs;
-      delete payload.obsStreaming;
-      inFlightSaves++;
-      apiFetch("/api/state", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      }).then(r => r.ok ? r.json() : null).then(j => {
-        if (j && typeof j.revision === "number" && appState) {
-          appState.revision = j.revision;
+    // Capturar la intención al pulsar. Las órdenes en vivo parten del último
+    // estado confirmado, nunca del proyecto completo que se está editando.
+    const snapshot = opts.fromManualSave ? copyState(appState) : null;
+    const generation = remoteGeneration;
+    const target = opts.id && copyState(appState.items.find(it => it.id === opts.id));
+    const send = async () => {
+      if (opts.hideAll && serverOnline) {
+        const response = await apiFetch("/api/clear", { method: "POST" });
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (!result.ok || !result.state) throw new Error();
+        receiveState(ensureStateDefaults(result.state));
+        if (!result.saved) throw new Error("Capas ocultas en OBS. No se pudo guardar en disco.");
+        return true;
+      }
+      if (conflict && !opts.hide && !opts.hideAll && !opts.hideScripture) {
+        throw new Error("Resuelve la edición simultánea con Guardar antes de publicar.");
+      }
+      if (snapshot && (generation !== remoteGeneration || deferredState?.revision > confirmedState.revision)) {
+        throw new Error("Cambió la emisión. Revisa los cambios antes de guardar.");
+      }
+      const payload = snapshot || copyState(confirmedState);
+      payload.revision = confirmedState.revision || 0;
+      if (target) {
+        const index = payload.items.findIndex(it => it.id === target.id);
+        if (opts.hide) {
+          if (index >= 0) payload.items[index].visible = false;
+        } else if (index < 0) payload.items.push(target);
+        else payload.items[index] = target;
+        if (target.visible && !opts.hide) applyLocalExclusiveChannel(target.id, payload);
+      }
+      if (opts.hideAll || opts.hideScripture) {
+        for (const it of payload.items) if (opts.hideAll || it.service === "scripture") it.visible = false;
+      }
+      if (!serverOnline) {
+        payload.revision++;
+        localStorage.setItem("jvera_overlays_demo_state", JSON.stringify(payload));
+      } else {
+        const body = { ...payload };
+        for (const key of ["assets", "biblesInfo", "updateInfo", "serverNowMs", "obsStreaming"]) delete body[key];
+        const response = await apiFetch("/api/state", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        });
+        if (response.status === 409) {
+          const current = ensureStateDefaults(await response.json());
+          if (!deferredState || current.revision > deferredState.revision) deferredState = current;
+          throw new Error("El estado cambió en otro equipo. Revisa la vista actual y repite la acción.");
         }
-      }).catch(() => {}).finally(() => {
-        inFlightSaves = Math.max(0, inFlightSaves - 1);
-      });
+        if (!response.ok) throw new Error("No se confirmó el cambio en OBS. Revisa la conexión y vuelve a intentarlo.");
+        const result = await response.json();
+        if (!result.ok || typeof result.revision !== "number") throw new Error();
+        payload.revision = result.revision;
+        if (result.items) payload.items = result.items;
+        if (result.saved === false) {
+          confirmedState = payload;
+          throw new Error("Cambio aplicado en OBS, pero sin guardar en disco. Reintenta Guardar.");
+        }
+      }
+      confirmedState = payload;
+      return true;
     };
-    if (saveDebounce) clearTimeout(saveDebounce);
-    if (immediate) pushNow();
-    else saveDebounce = setTimeout(pushNow, 90);
+    inFlightSaves++;
+    writeQueue = writeQueue.then(send).catch(error => {
+      markUnsavedChange();
+      showToast(error.message || "No se confirmó el cambio. Comprueba la conexión y vuelve a intentarlo.", "warn");
+      return false;
+    }).finally(() => {
+      if (--inFlightSaves) return;
+      appState.revision = confirmedState.revision;
+      const visibility = new Map(confirmedState.items.map(it => [it.id, it.visible]));
+      for (const it of appState.items) it.visible = Boolean(visibility.get(it.id));
+      if (deferredState && deferredState.revision > confirmedState.revision) receiveState(deferredState);
+      deferredState = null;
+      renderRundown();
+      renderStage();
+      updateTopControls();
+    });
+    return writeQueue;
   }
 
   // --------------------------------------------------------------------------
@@ -848,7 +909,7 @@
     const live = selectedLiveItem();
     if (!live) return null;
     const safeMode = Boolean(appState && appState.settings && appState.settings.safeEditMode);
-    if (safeMode && live.visible) {
+    if (draftItems.has(live.id) || (safeMode && live.visible)) {
       if (!draftItems.has(live.id)) {
         draftItems.set(live.id, JSON.parse(JSON.stringify(live)));
       }
@@ -862,17 +923,31 @@
     return Boolean(live && draftItems.has(live.id));
   }
 
+  function historySnapshot() {
+    return JSON.stringify({
+      items: appState.items, brand: appState.brand, settings: appState.settings,
+      userTemplates: appState.userTemplates, drafts: Array.from(draftItems)
+    });
+  }
+
+  function restoreHistory(snapshot) {
+    const { items, brand, settings, userTemplates, drafts } = JSON.parse(snapshot);
+    const visible = new Set(confirmedState.items.filter(it => it.visible).map(it => it.id));
+    for (const it of items) it.visible = visible.has(it.id);
+    Object.assign(appState, { items, brand, settings, userTemplates });
+    draftItems.clear();
+    for (const [id, draft] of drafts) draftItems.set(id, draft);
+    markUnsavedChange();
+    renderAll();
+    updateUndoButtons();
+  }
+
   function pushUndoSnapshot(force) {
     if (!appState) return;
     const now = Date.now();
     if (!force && now - lastHistoryPushMs < 750) return;
     lastHistoryPushMs = now;
-    const snap = JSON.stringify({
-      items: appState.items,
-      brand: appState.brand,
-      settings: appState.settings,
-      userTemplates: appState.userTemplates
-    });
+    const snap = historySnapshot();
     if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
     undoStack.push(snap);
     if (undoStack.length > 40) undoStack.shift();
@@ -889,30 +964,14 @@
 
   window.undoAction = function () {
     if (!undoStack.length || !appState) return;
-    redoStack.push(JSON.stringify({ items: appState.items, brand: appState.brand, settings: appState.settings, userTemplates: appState.userTemplates }));
-    const prev = JSON.parse(undoStack.pop());
-    appState.items = prev.items;
-    appState.brand = prev.brand;
-    appState.settings = prev.settings || appState.settings;
-    appState.userTemplates = prev.userTemplates || appState.userTemplates;
-    draftItems.clear();
-    persistState(true);
-    renderAll();
-    updateUndoButtons();
+    redoStack.push(historySnapshot());
+    restoreHistory(undoStack.pop());
   };
 
   window.redoAction = function () {
     if (!redoStack.length || !appState) return;
-    undoStack.push(JSON.stringify({ items: appState.items, brand: appState.brand, settings: appState.settings, userTemplates: appState.userTemplates }));
-    const next = JSON.parse(redoStack.pop());
-    appState.items = next.items;
-    appState.brand = next.brand;
-    appState.settings = next.settings || appState.settings;
-    appState.userTemplates = next.userTemplates || appState.userTemplates;
-    draftItems.clear();
-    persistState(true);
-    renderAll();
-    updateUndoButtons();
+    undoStack.push(historySnapshot());
+    restoreHistory(redoStack.pop());
   };
 
   window.toggleSafeEditMode = function () {
@@ -948,7 +1007,7 @@
     updateTopControls();
   };
 
-  window.commitSelectedDraft = function () {
+  window.commitSelectedDraft = async function () {
     const live = selectedLiveItem();
     if (!live || !draftItems.has(live.id)) return;
     pushUndoSnapshot(true);
@@ -957,11 +1016,11 @@
     const idx = appState.items.findIndex(x => x.id === live.id);
     if (idx >= 0) appState.items[idx] = draft;
     draftItems.delete(live.id);
-    persistState(true, { liveAction: true });
+    const saved = persistState(true, { liveAction: true, id: live.id });
     renderRundown();
     renderStage();
     updateTopControls();
-    showToast("✓ Cambios publicados EN AIRE");
+    if (await saved) showToast("✓ Cambios publicados");
   };
 
   window.discardSelectedDraft = function () {
@@ -1248,22 +1307,21 @@
     renderInspector();
   };
 
-  function applyLocalExclusiveChannel(justActivatedId) {
-    const s = (appState && appState.settings) || {};
+  function applyLocalExclusiveChannel(justActivatedId, state = appState) {
+    const s = state.settings || {};
     const exclSame = s.exclusiveByService !== false;
     const exclCross = s.exclusiveCrossService !== false;
     if (!exclSame && !exclCross) return;
-    const target = appState.items.find(x => x.id === justActivatedId);
+    const target = state.items.find(x => x.id === justActivatedId);
     if (!target) return;
     const excl = ["lower_third", "scripture", "ticker", "countdown"];
     const isFocusLayer = (svc) => (svc === "lower_third" || svc === "scripture");
-    for (const it of appState.items) {
+    for (const it of state.items) {
       if (it.id === justActivatedId || !it.visible) continue;
       const sameConflict = exclSame && excl.includes(target.service) && it.service === target.service;
       const crossConflict = exclCross && isFocusLayer(target.service) && isFocusLayer(it.service);
       if (sameConflict || crossConflict) {
         it.visible = false;
-        draftItems.delete(it.id);
       }
     }
   }
@@ -1276,16 +1334,9 @@
     const it = appState.items.find(x => x.id === id);
     if (!it) return;
     pushUndoSnapshot(true);
-    if (!it.visible && draftItems.has(id)) {
-      const idx = appState.items.findIndex(x => x.id === id);
-      appState.items[idx] = draftItems.get(id);
-      draftItems.delete(id);
-    }
-    const cur = appState.items.find(x => x.id === id);
-    cur.visible = !cur.visible;
-    if (cur.visible) applyLocalExclusiveChannel(id);
-    else draftItems.delete(id);
-    persistState(true, { liveAction: true });
+    it.visible = !it.visible;
+    if (it.visible) applyLocalExclusiveChannel(id);
+    persistState(true, { liveAction: true, id, hide: !it.visible });
     renderRundown();
     renderStage();
     updateTopControls();
@@ -1339,9 +1390,8 @@
 
   window.clearAllLive = function () {
     pushUndoSnapshot(true);
-    draftItems.clear();
     (appState.items || []).forEach(it => { it.visible = false; });
-    persistState(true, { liveAction: true });
+    persistState(true, { liveAction: true, hideAll: true });
     renderRundown();
     renderStage();
     updateTopControls();
@@ -1450,7 +1500,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.1", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.2", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -1779,9 +1829,11 @@
     }
     if (serverOnline) {
       // Reloj autoritativo en C++ (cero desfase entre tablet Wi-Fi y PC de OBS)
-      apiFetch(`/api/countdown/${encodeURIComponent(live.id)}/${encodeURIComponent(action)}`, { method: "POST" }).catch(() => persistState(true, { liveAction: true }));
+      apiFetch(`/api/countdown/${encodeURIComponent(live.id)}/${encodeURIComponent(action)}`, { method: "POST" })
+        .then(r => { if (!r.ok) throw new Error(); })
+        .catch(() => showToast("No se pudo confirmar el cambio del reloj.", "warn"));
     } else {
-      persistState(true, { liveAction: true });
+      persistState(true, { liveAction: true, id: live.id });
     }
     renderStage();
     updateCountdownBarReadout();
@@ -1924,7 +1976,7 @@
         applyLocalExclusiveChannel(liveItem.id);
       }
       pushBibleRecent(hit);
-      persistState(true, { liveAction: true });
+      persistState(true, { liveAction: true, id: liveItem.id });
       renderRundown();
       renderStage();
       renderInspector();
@@ -1951,18 +2003,17 @@
     for (const it of appState.items) {
       if (it.service === "scripture" && it.visible) {
         it.visible = false;
-        draftItems.delete(it.id);
         changed = true;
       }
     }
     if (changed) {
       pushUndoSnapshot(true);
-      persistState(true, { liveAction: true });
+      const saved = persistState(true, { liveAction: true, hideScripture: true });
       renderRundown();
       renderStage();
       updateTopControls();
       renderBibleVersesPanel();
-      showToast("■ Versículo retirado del aire", "info");
+      saved.then(ok => { if (ok) showToast("■ Versículo retirado del aire", "info"); });
     }
   };
 
@@ -1976,9 +2027,8 @@
     const nextIdx = Math.max(0, Math.min(disp.totalPages - 1, disp.pageIndex + delta));
     if (nextIdx === disp.pageIndex) return;
     target.content.pageIndex = nextIdx;
-    if (target === liveItem) {
-      draftItems.delete(liveItem.id);
-      persistState(true);
+    if (target === liveItem && liveItem.visible && appState.settings.bibleInstantAir !== false) {
+      persistState(true, { liveAction: true, id: liveItem.id });
       renderStage();
       renderInspector();
       updateTopControls();
@@ -3219,14 +3269,14 @@
       draftItems.delete(it.id);
       it.visible = true;
       applyLocalExclusiveChannel(it.id);
-      persistState(true, { liveAction: true });
+      const saved = persistState(true, { liveAction: true, id: it.id });
       renderRundown();
       renderStage();
       renderInspector();
       updateTopControls();
       syncActiveTemplateCard();
       window.testSelectedAnim();
-      showToast(`● "${t.name}" EN AIRE`);
+      saved.then(ok => { if (ok) showToast(`● "${t.name}" EN AIRE`); });
     } else {
       // NO reconstruir #galleryGrid en el 1er clic para que ondblclick funcione siempre al 100%
       afterMutateSelected(true, true);
@@ -3291,7 +3341,7 @@
     document.getElementById("factoryResetModal").classList.add("open");
   };
 
-  window.executeFactoryReset = function (scope) {
+  window.executeFactoryReset = async function (scope) {
     const modal = document.getElementById("factoryResetModal");
     const service = (modal && modal.dataset.service) || lastGalleryService || "lower_third";
     const svc = CAT.SERVICES.find(s => s.id === service) || CAT.SERVICES[0];
@@ -3342,7 +3392,7 @@
       const removedCustom = beforeCustom - appState.userTemplates.length;
 
       closeModal("factoryResetModal");
-      persistState(true, { fromManualSave: true });
+      if (!await persistState(true, { fromManualSave: true })) return;
       renderAll();
       showToast(`↺ ${svc.name}: ${resetCount} overlay(s) restaurado(s)${removedCustom ? ` y ${removedCustom} plantilla(s) propia(s) eliminada(s)` : ""} (demás servicios intactos)`, "info");
     }
@@ -4217,7 +4267,7 @@
   };
   window.closeModal = function (id) { document.getElementById(id).classList.remove("open"); };
 
-  window.saveBrand = function (applyAll) {
+  window.saveBrand = async function (applyAll) {
     pushUndoSnapshot(true);
     const bgHex = document.getElementById("bkBg").value;
     const textHex = document.getElementById("bkText").value;
@@ -4245,7 +4295,7 @@
       }
       draftItems.clear();
     }
-    persistState(true, { fromManualSave: true });
+    if (!await persistState(true, { fromManualSave: true })) return;
     closeModal("brandModal");
     renderAll();
   };
@@ -4267,7 +4317,7 @@
   window.handleImportCustomTemplates = function (input) {
     const file = input.files && input.files[0]; input.value = ""; if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result || "{}"));
         const list = Array.isArray(parsed.userTemplates) ? parsed.userTemplates : [];
@@ -4285,7 +4335,7 @@
           appState.userTemplates.push(copy);
           added++;
         }
-        persistState(true, { fromManualSave: true });
+        if (!await persistState(true, { fromManualSave: true })) return;
         closeModal("themesModal");
         setTemplateScope("custom");
         switchBottomTab("templates");
@@ -4309,7 +4359,7 @@
   window.handleImportJson = function (input) {
     const file = input.files && input.files[0]; input.value = ""; if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result || "{}"));
         if (Array.isArray(parsed.items)) {
@@ -4322,7 +4372,7 @@
           if (parsed.settings) appState.settings = Object.assign(appState.settings, parsed.settings);
           draftItems.clear();
           selectedId = appState.items.length ? appState.items[0].id : null;
-          persistState(true, { fromManualSave: true });
+          if (!await persistState(true, { fromManualSave: true })) return;
           renderAll();
           closeModal("themesModal");
           showToast("✓ Proyecto importado correctamente");
@@ -4660,6 +4710,12 @@
   // --------------------------------------------------------------------------
   function setupKeyboardShortcuts() {
     window.addEventListener("keydown", (ev) => {
+      if (ev.defaultPrevented || ev.isComposing || document.querySelector("#pinLockOverlay.open")) return;
+      const modal = document.querySelector("#dialogModal.open") || document.querySelector(".modal-bg.open");
+      if (modal && ev.key !== "Escape") return;
+      const editing = ev.target?.isContentEditable || ev.target?.matches?.("input, textarea, select");
+      if (editing && (ev.ctrlKey || ev.metaKey) && ["z", "y"].includes(ev.key.toLowerCase())) return;
+      if (ev.repeat && !ev.key.startsWith("Arrow")) return;
       // 1. F7 o Ctrl+B -> Abre Biblia y enfoca buscador al instante
       if (ev.key === "F7" || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "b")) {
         ev.preventDefault();
@@ -4679,11 +4735,10 @@
 
       // 3. ESC seguro: cierra primero cualquier modal abierto (JAMÁS apaga el aire al cerrar un modal!)
       if (ev.key === "Escape") {
-        const openModalEl = document.querySelector(".modal-bg.open");
-        if (openModalEl) {
+        if (modal) {
           ev.preventDefault();
-          if (openModalEl.id === "dialogModal") window.resolveDialogModal(null);
-          else openModalEl.classList.remove("open");
+          if (modal.id === "dialogModal") window.resolveDialogModal(null);
+          else modal.classList.remove("open");
           return;
         }
         if (ev.shiftKey) {
@@ -4701,8 +4756,8 @@
         return;
       }
 
-      const tag = (ev.target && ev.target.tagName) || "";
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (editing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.target?.matches?.("button, a") && (ev.key === "Enter" || ev.key === " ")) return;
 
       // 5. En pestaña Biblia: flechas ↑/↓ navegan versículos, ←/→ navegan páginas de versículos largos, Enter/Espacio saca EN AIRE
       if (bottomTab === "bible") {

@@ -27,6 +27,7 @@
   let compactSlides = false;
   let query = "";
   let editId = null;
+  let editedSongSnapshot = "";
   let saveDebounceTimer = null;
   let inFlightSaves = 0;
   let pendingSyncState = null;
@@ -96,8 +97,13 @@
     return (lib.songs || []).find(s => s.id === st.songId) || (lib.songs || [])[0] || null;
   }
 
+  function slideCount(song) {
+    const count = song.slides?.length || 0;
+    return count === 1 ? "1 estrofa" : count + " estrofas";
+  }
+
   async function flushStateToServer() {
-    if (!pendingSyncState) return;
+    if (!pendingSyncState || inFlightSaves) return;
     const snapshot = pendingSyncState;
     pendingSyncState = null;
     inFlightSaves++;
@@ -107,16 +113,24 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(snapshot)
       });
-      if (r && r.ok) {
-        const srv = await r.json();
-        if (srv.serverNowMs) serverOffsetMs = Number(srv.serverNowMs) - Date.now();
-        // Anti-race: solo aplicar respuesta del servidor si no hay otro guardado más reciente en vuelo
-        if (inFlightSaves === 1 && !pendingSyncState) {
-          st = srv;
+      if (!r.ok) throw new Error();
+      const srv = await r.json();
+      if (srv.serverNowMs) serverOffsetMs = Number(srv.serverNowMs) - Date.now();
+      if (!pendingSyncState) {
+        st = srv;
+        render();
+      }
+    } catch (_) {
+      toast("No se pudo sincronizar la proyección. Comprueba la conexión.", true);
+      if (!pendingSyncState) {
+        const current = await api("/api/lyrics/state")
+          .then(r => r.ok ? r.json() : null).catch(() => null);
+        if (!current) setConnectedUi(false);
+        else if (!pendingSyncState) {
+          st = current;
           render();
         }
       }
-    } catch (_) {
     } finally {
       inFlightSaves = Math.max(0, inFlightSaves - 1);
       if (pendingSyncState && !saveDebounceTimer) {
@@ -143,12 +157,38 @@
     }
   }
 
-  async function saveLib() {
-    await api("/api/lyrics/library", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(lib)
-    }).catch(() => {});
+  let savingLibrary = false;
+  let libraryReady = false;
+  let libraryRequest = 0;
+  async function saveLib(songs) {
+    if (savingLibrary) return false;
+    if (!libraryReady) {
+      toast("Espera a que se cargue el cancionero antes de guardar.", true);
+      return false;
+    }
+    savingLibrary = true;
+    const next = { ...lib, songs };
+    try {
+      const response = await api("/api/lyrics/library", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        if (response.status === 409) await reloadLibraryFromServer();
+        toast(result.error || "No se pudo guardar el cancionero.", true);
+        return false;
+      }
+      if (result.libraryRevision != null) next.libraryRevision = result.libraryRevision;
+      if (!(lib.libraryRevision > next.libraryRevision)) lib = next;
+      return true;
+    } catch (_) {
+      toast("No se pudo guardar el cancionero. Vuelve a intentarlo.", true);
+      return false;
+    } finally {
+      savingLibrary = false;
+    }
   }
 
   async function refreshMedia() {
@@ -218,8 +258,9 @@
     else if (st.live) { pill.className = "pill air"; pill.textContent = "● EN AIRE"; }
     else { pill.className = "pill"; pill.textContent = "● PREVIO"; }
 
-    airBtn.className = st.live ? "btn btn-red btn-air-main" : "btn btn-green btn-air-main";
-    airBtn.textContent = st.live ? "■ QUITAR DEL AIRE" : "▶ PONER EN AIRE";
+    const onAir = st.live || qsActive;
+    airBtn.className = onAir ? "btn btn-red btn-air-main" : "btn btn-green btn-air-main";
+    airBtn.textContent = onAir ? "■ QUITAR DEL AIRE" : "▶ PONER EN AIRE";
     document.getElementById("clrBtn").classList.toggle("active", Boolean(st.clearText));
     document.getElementById("logoBtn").classList.toggle("active", Boolean(st.showLogo));
     document.getElementById("blkBtn").classList.toggle("active", Boolean(st.blackout));
@@ -242,6 +283,7 @@
 
     document.getElementById("songsList").innerHTML = shown.map((s, i) => {
       const inSet = setIds.includes(s.id);
+      const position = setIds.indexOf(s.id);
       const isActive = active && active.id === s.id;
       return `<div class="song-row ${isActive ? "active" : ""} ${isActive && isAir ? "is-air" : ""}" onclick="window.__pick('${escJsAttr(s.id)}')">
         <div class="song-num">${i + 1}</div>
@@ -250,11 +292,11 @@
             ${esc(s.title)}${s.key ? `<span class="key-chip">${esc(s.key)}</span>` : ""}${s.bpm ? `<span class="bpm-chip">${esc(s.bpm)}</span>` : ""}
           </div>
           <div style="font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${esc(s.author || "Sin autor")} • ${(s.slides || []).length} estrofas
+            ${esc(s.author || "Sin autor")} • ${slideCount(s)}
           </div>
         </div>
         <div style="display:flex;gap:3px;" onclick="event.stopPropagation()">
-          ${leftTab === "setlist" ? `<button class="btn btn-xs" onclick="window.__mv(${i},-1)" title="Subir">↑</button><button class="btn btn-xs" onclick="window.__mv(${i},1)" title="Bajar">↓</button>` : ""}
+          ${leftTab === "setlist" ? `<button class="btn btn-xs" onclick="window.__mv(${position},-1)" title="Subir">↑</button><button class="btn btn-xs" onclick="window.__mv(${position},1)" title="Bajar">↓</button>` : ""}
           <button class="btn btn-xs ${inSet ? "btn-amber" : ""}" onclick="window.__set('${escJsAttr(s.id)}')" title="${inSet ? "Quitar del Setlist" : "Agregar al Setlist"}">${inSet ? "★" : "+Set"}</button>
           <button class="btn btn-xs" onclick="openEditor('${escJsAttr(s.id)}')" title="Editar">✎</button>
         </div>
@@ -280,7 +322,7 @@
     }
 
     hdr.innerHTML = `${esc(active.title)} ${active.key ? `<span class="key-chip">Tono ${esc(active.key)}</span>` : ""} ${active.bpm ? `<span class="bpm-chip">${esc(active.bpm)} BPM</span>` : ""}`;
-    sub.textContent = `${active.author || "Cancionero local"} • ${(active.slides || []).length} estrofas${active.notes ? " • 💡 " + active.notes : ""}`;
+    sub.textContent = `${active.author || "Cancionero local"} • ${slideCount(active)}${active.notes ? " • 💡 " + active.notes : ""}`;
 
     const slides = active.slides || [];
     const curIdx = Math.max(0, Math.min(slides.length - 1, Number(st.slideIndex) || 0));
@@ -318,17 +360,22 @@
     }).join("");
   }
 
+  function alertVisible() {
+    const al = st.alert;
+    return Boolean(al?.active && String(al.text || "").trim() &&
+      (!Number(al.expiresAtMs) || Date.now() + serverOffsetMs < Number(al.expiresAtMs)));
+  }
+
+  let alertShown = false;
   function renderActiveBanners() {
     const bar = document.getElementById("liveBannersBar");
     const chips = [];
     if (st.quickSlide && st.quickSlide.active && String(st.quickSlide.text || "").trim()) {
       chips.push(`<span class="active-banner-chip quick">⚡ Texto Rápido: "${esc(String(st.quickSlide.text).slice(0, 34))}" <button class="btn btn-xs btn-red" onclick="stopQuickSlide()">✕</button></span>`);
     }
-    if (st.alert && st.alert.active && String(st.alert.text || "").trim()) {
-      const exp = Number(st.alert.expiresAtMs || 0);
-      if (!exp || Date.now() < exp) {
-        chips.push(`<span class="active-banner-chip">📢 Aviso Proyector: "${esc(String(st.alert.text).slice(0, 34))}" <button class="btn btn-xs btn-red" onclick="clearAlert()">✕</button></span>`);
-      }
+    alertShown = alertVisible();
+    if (alertShown) {
+      chips.push(`<span class="active-banner-chip">📢 Aviso Proyector: "${esc(String(st.alert.text).slice(0, 34))}" <button class="btn btn-xs btn-red" onclick="clearAlert()">✕</button></span>`);
     }
     if (st.stageMessage && st.stageMessage.active && String(st.stageMessage.text || "").trim()) {
       chips.push(`<span class="active-banner-chip msg">📣 Cantantes: "${esc(String(st.stageMessage.text).slice(0, 34))}" <button class="btn btn-xs btn-red" onclick="clearStageMsg()">✕</button></span>`);
@@ -430,8 +477,7 @@
       monText.style.textShadow = pg.shadowMode === "none" ? "none" : "0 2px 10px rgba(0,0,0,0.95)";
 
       const al = st.alert || {};
-      const exp = Number(al.expiresAtMs || 0);
-      const alOn = Boolean(al.active) && (!exp || Date.now() < exp) && !st.blackout && Boolean(String(al.text || "").trim());
+      const alOn = alertVisible() && !st.blackout;
       const monAl = document.getElementById("monAlert");
       monAl.className = "mon-alert" + (alOn ? " show" : "") + (al.position === "top" ? " pos-top" : "");
       const pill = document.getElementById("monAlertPill");
@@ -643,6 +689,10 @@
   }
 
   function tickStudioTimer() {
+    if (alertShown !== alertVisible()) {
+      renderActiveBanners();
+      renderMonitor();
+    }
     const t = st.stageTimer || {};
     let rem = Number(t.remainingSec ?? t.durationSec ?? 300);
     if (t.running && t.targetEpochMs) {
@@ -711,17 +761,26 @@
     const s = curSong();
     if (!s || !s.slides.length) return;
     const next = Math.max(0, Math.min(s.slides.length - 1, (Number(st.slideIndex) || 0) + d));
-    patchState({ slideIndex: next, clearText: false, blackout: false, showLogo: false });
+    window.__sl(next, false);
   };
   window.stepSong = d => {
     api("/api/lyrics/step/" + (d > 0 ? "next-song" : "prev-song"), { method: "POST" })
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) { st = data; render(); } }).catch(() => {});
   };
-  window.toggleAir = () => patchState(!st.live ? { live: true, blackout: false, clearText: false, showLogo: false } : { live: false });
-  window.toggleClear = () => patchState({ clearText: !st.clearText, showLogo: false });
-  window.toggleLogo = () => patchState({ showLogo: !st.showLogo, blackout: false });
-  window.toggleBlackout = () => patchState({ blackout: !st.blackout });
+  window.toggleAir = () => {
+    const live = !(st.live || (st.quickSlide?.active && String(st.quickSlide.text || "").trim()));
+    patchState({
+      live, quickSlide: { ...st.quickSlide, active: false },
+      ...(live ? { blackout: false, clearText: false, showLogo: false } : {})
+    });
+  };
+  function toggleDisplayMode(mode) {
+    patchState({ blackout: false, clearText: false, showLogo: false, [mode]: !st[mode] });
+  }
+  window.toggleClear = () => toggleDisplayMode("clearText");
+  window.toggleLogo = () => toggleDisplayMode("showLogo");
+  window.toggleBlackout = () => toggleDisplayMode("blackout");
 
   window.__set = id => {
     const arr = (st.setlist || []).slice();
@@ -1085,15 +1144,16 @@
   window.splitCurrentSong = async maxLines => {
     const s = curSong();
     if (!s) return;
-    s.slides = LY.autoSplitSlides(s.slides, maxLines);
-    LY.invalidateSongIndex(s);
-    await saveLib();
-    patchState({ slideIndex: 0 });
+    const split = { ...s, slides: LY.autoSplitSlides(s.slides, maxLines) };
+    LY.invalidateSongIndex(split);
+    if (!await saveLib(lib.songs.map(song => song === s ? split : song))) return;
+    if (!st.live && curSong()?.id === s.id) patchState({ slideIndex: 0 });
     toast(`✂ Estrofas divididas a máx. ${maxLines} líneas`);
   };
   window.openEditor = id => {
     editId = id;
     const s = id ? (lib.songs || []).find(x => x.id === id) : null;
+    editedSongSnapshot = JSON.stringify(s);
     document.getElementById("edHdr").textContent = s ? "✎ Editar Canción" : "🎵 Nueva Canción";
     document.getElementById("edTitle").value = s ? s.title : "";
     document.getElementById("edAuthor").value = s ? (s.author || "") : "";
@@ -1108,9 +1168,9 @@
   window.closeEditor = () => document.getElementById("edModal").classList.remove("open");
   window.insertTag = tag => {
     const ta = document.getElementById("edBody");
-    const pos = ta.selectionStart || ta.value.length;
+    const pos = ta.selectionStart;
     const ins = (pos > 0 && !ta.value.slice(0, pos).endsWith("\n\n") ? "\n\n" : "") + tag + "\n";
-    ta.value = ta.value.slice(0, pos) + ins + ta.value.slice(pos);
+    ta.setRangeText(ins, pos, ta.selectionEnd, "end");
     ta.focus();
   };
   window.cleanEditorChords = () => {
@@ -1126,7 +1186,13 @@
     ta.value = LY.songToPlainText(parsed);
     toast(`✂ Dividido en bloques de ${maxLines} líneas`);
   };
+  function editorIsCurrent() {
+    if (!editId || editedSongSnapshot === JSON.stringify(lib.songs.find(s => s.id === editId))) return true;
+    toast("La canción cambió en otro equipo. Copia tus cambios y vuelve a abrirla.", true);
+    return false;
+  }
   window.saveEditor = async () => {
+    if (!editorIsCurrent()) return;
     const title = document.getElementById("edTitle").value.trim();
     if (!title) { toast("Escribe un título para la canción", true); return; }
     const parsed = LY.parsePlainTextSong(
@@ -1138,17 +1204,18 @@
       document.getElementById("edNotes").value
     );
     if (!parsed.slides.length) { toast("Agrega al menos una estrofa", true); return; }
-    lib.songs = lib.songs || [];
+    const songs = lib.songs.slice();
     if (editId) {
       parsed.id = editId;
-      const idx = lib.songs.findIndex(x => x.id === editId);
-      if (idx >= 0) lib.songs[idx] = parsed; else lib.songs.push(parsed);
+      const idx = songs.findIndex(x => x.id === editId);
+      if (idx >= 0) songs[idx] = parsed; else songs.push(parsed);
     } else {
-      lib.songs.push(parsed);
+      songs.push(parsed);
     }
-    await saveLib();
+    if (!await saveLib(songs)) return;
     closeEditor();
-    patchState({ songId: parsed.id, slideIndex: 0 });
+    if (!st.live) patchState({ songId: parsed.id, slideIndex: 0 });
+    else render();
     toast("✓ Canción guardada");
   };
   window.duplicateSong = async () => {
@@ -1158,42 +1225,49 @@
     const copy = JSON.parse(JSON.stringify(orig));
     copy.id = "song-dup-" + Date.now();
     copy.title = orig.title + " (Copia)";
-    lib.songs.push(copy);
-    await saveLib();
+    if (!await saveLib([...lib.songs, copy])) return;
     closeEditor();
-    patchState({ songId: copy.id, slideIndex: 0 });
+    if (!st.live) patchState({ songId: copy.id, slideIndex: 0 });
+    else render();
     toast("❐ Canción duplicada");
   };
   window.deleteSong = async () => {
-    if (!editId) return;
-    lib.songs = (lib.songs || []).filter(x => x.id !== editId);
-    const nextSet = (st.setlist || []).filter(id => id !== editId);
-    await saveLib();
+    if (!editId || !editorIsCurrent()) return;
+    if (!confirm("¿Eliminar esta canción del cancionero y del setlist?")) return;
+    const songs = lib.songs.filter(x => x.id !== editId);
+    const deletedId = editId;
+    if (!await saveLib(songs)) return;
     closeEditor();
-    patchState({ setlist: nextSet, songId: lib.songs[0] ? lib.songs[0].id : "", slideIndex: 0, live: false });
+    const nextSet = (st.setlist || []).filter(id => id !== deletedId);
+    patchState(!st.live && st.songId === deletedId
+      ? { setlist: nextSet, songId: songs[0]?.id || "", slideIndex: 0, live: false }
+      : { setlist: nextSet });
     toast("Canción eliminada");
   };
 
-  window.importFiles = input => {
+  window.importFiles = async input => {
     const files = Array.from(input.files || []);
     input.value = "";
-    let rem = files.length, added = 0, lastId = "";
-    files.forEach(f => {
-      const r = new FileReader();
-      r.onload = async () => {
-        try {
-          const arr = LY.parseImportedSongFile(String(r.result || ""), f.name);
-          lib.songs = lib.songs || [];
-          arr.forEach(s => { lib.songs.push(s); lastId = s.id; added++; });
-        } catch (e) { toast("Error: " + e.message, true); }
-        if (--rem === 0 && added > 0) {
-          await saveLib();
-          patchState({ songId: lastId, slideIndex: 0 });
-          toast(`✓ ${added} canción(es) importada(s)`);
-        }
-      };
-      r.readAsText(f);
-    });
+    const added = [];
+    for (const file of files) {
+      try {
+        added.push(...LY.parseImportedSongFile(await file.text(), file.name));
+      } catch (_) {
+        toast("Importación cancelada al leer " + file.name, true);
+        return;
+      }
+    }
+    const ids = new Set(lib.songs.map(song => song.id));
+    for (const song of added) {
+      while (!song.id || ids.has(song.id)) {
+        song.id = "song-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      }
+      ids.add(song.id);
+    }
+    if (!added.length || !await saveLib([...lib.songs, ...added])) return;
+    if (!st.live) patchState({ songId: added[added.length - 1].id, slideIndex: 0 });
+    else render();
+    toast(`✓ ${added.length} canción(es) importada(s)`);
   };
   window.exportLibrary = () => {
     const blob = new Blob([JSON.stringify({ schemaVersion: 2, songs: lib.songs || [] }, null, 2)], { type: "application/json" });
@@ -1225,7 +1299,11 @@
   window.addEventListener("keydown", e => {
     const tag = (e.target && e.target.tagName) || "";
     if (e.key === "Escape") { closeEditor(); closeQuickModal(); closeScreensModal(); closeKeysModal(); closeGuideModal(); return; }
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+        document.querySelector(".modal-bg.open") || e.target?.isContentEditable ||
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (tag === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
+    if (e.repeat && !e.key.startsWith("Arrow")) { e.preventDefault(); return; }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); step(1); }
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); step(-1); }
     else if (e.key === "PageDown") { e.preventDefault(); stepSong(1); }
@@ -1247,26 +1325,27 @@
   }
 
   async function reloadLibraryFromServer() {
+    const request = ++libraryRequest;
     const lr = await api("/api/lyrics/library").then(r => r.ok ? r.json() : null).catch(() => null);
-    if (lr && Array.isArray(lr.songs)) {
+    if (request === libraryRequest && lr && Array.isArray(lr.songs) &&
+        !(savingLibrary && lr.libraryRevision < lib.libraryRevision)) {
+      libraryReady = true;
       lib = lr;
       render();
     }
   }
 
-  function connectSse() {
+  function connectSse(reconnecting = false) {
     clearTimeout(sseReconnectTimer);
     if (activeEventSource) { try { activeEventSource.close(); } catch (_) {} activeEventSource = null; }
     const es = new EventSource(pinQ("/events"));
     activeEventSource = es;
-    let firstOpen = true;
     es.onopen = () => {
       setConnectedUi(true);
-      if (!firstOpen) {
+      if (reconnecting || !libraryReady) {
         reloadLibraryFromServer();
         refreshMedia();
       }
-      firstOpen = false;
     };
     es.addEventListener("library", () => {
       reloadLibraryFromServer();
@@ -1288,7 +1367,7 @@
       setConnectedUi(false);
       es.close();
       if (activeEventSource === es) activeEventSource = null;
-      sseReconnectTimer = setTimeout(connectSse, 3500);
+      sseReconnectTimer = setTimeout(() => connectSse(true), 3500);
     };
   }
 
@@ -1298,7 +1377,8 @@
       api("/api/lyrics/state").then(r => r.ok ? r.json() : null).catch(() => null)
     ]);
     setConnectedUi(Boolean(lr || sr));
-    if (lr && Array.isArray(lr.songs)) lib = lr;
+    libraryReady = Array.isArray(lr?.songs);
+    if (libraryReady) lib = lr;
     if (sr) {
       st = sr;
       if (st.serverNowMs) serverOffsetMs = Number(st.serverNowMs) - Date.now();

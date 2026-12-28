@@ -28,7 +28,7 @@ public:
     ~StreamManager() override;
 
     void loadConfig();
-    void saveConfig() const;
+    bool saveConfig();
 
     PortraitOutput &portrait() { return portrait_; }
     const QList<StreamTarget *> &targets() const { return targets_; }
@@ -38,6 +38,7 @@ public:
     void setSafeModeEnabled(bool enabled);
 
     bool globalSyncWithObs() const { return globalSyncWithObs_; }
+    bool syncPending() const { return syncPending_; }
     void setGlobalSyncWithObs(bool enabled);
 
     bool autoCheckUpdates() const { return autoCheckUpdates_; }
@@ -72,6 +73,7 @@ public:
     bool importConfig(const QString &filePath, QString &outError);
 
 signals:
+    void configSaveFailed();
     void replacingChannels();
     void shuttingDown();
     void targetsChanged();
@@ -83,6 +85,7 @@ private:
     void connectTargetSignals(StreamTarget *target);
     void clearAllTargetsSafely();
     void startSyncedTargetsWithRetry(int attempt, uint64_t epoch);
+    void cancelPendingSync();
 
     PortraitOutput portrait_;
     QList<StreamTarget *> targets_;
@@ -92,6 +95,7 @@ private:
     bool autoCheckUpdates_ = true;
     QString skippedUpdateVersion_;
     uint64_t syncEpoch_ = 0;
+    bool syncPending_ = false;
 };
 
 } // namespace iglesia

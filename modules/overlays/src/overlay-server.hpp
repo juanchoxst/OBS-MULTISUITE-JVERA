@@ -71,11 +71,11 @@ public:
     QJsonObject currentState() const { return state_; }
     QList<QuickOverlayItem> quickItems() const;
 
-    void setState(const QJsonObject &newState, bool persist = true, bool broadcast = true);
+    bool setState(const QJsonObject &newState, bool persist = true, bool broadcast = true);
     void setItemVisibility(const QString &itemId, bool visible);
     void toggleItemVisibility(const QString &itemId);
     void toggleSlotIndex(int zeroBasedIndex);
-    void hideAllItems();
+    bool hideAllItems();
     bool controlCountdown(const QString &itemId, const QString &action);
     void onObsStreamingStateChanged(bool streaming);
     void onObsFrontendStateChanged();
@@ -121,7 +121,7 @@ private:
     void loadServerConfig();
     void saveServerConfig() const;
     void loadStateFromDisk();
-    void saveStateToDisk() const;
+    bool saveStateToDisk() const;
     void loadBiblesIndex();
     bool saveBiblesIndex() const;
     void broadcastObsSse();

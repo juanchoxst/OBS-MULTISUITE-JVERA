@@ -6,6 +6,12 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.2
+
+- **Persistencia atómica y manejo real de errores en disco en los 3 módulos:** `Multi-RTMP` (`saveConfig` + aviso `configSaveFailed` + cancelación segura de sincronización pendiente), `Overlays Studio` (`setState` / `saveStateToDisk` / `hideAllItems` transaccionales y sincronización robusta en `studio-app.js` / `stage.html`) y `Letras & Proyección` (`setLibrary` / `saveLibrary` transaccionales).
+- **Salidas SSE de Letras más fluidas:** eliminación de consultas redundantes al reconectar y prevención de cortes en transiciones en curso en `lyrics-stream.html`, `lyrics-stage.html` y `lyrics-confidence.html`.
+- **Pruebas E2E ampliadas:** incorporación de `tests/studio-flows.cjs` para flujos interactivos de Overlays y Letras.
+
 ## 1.0.1
 
 - Multi-RTMP permite emitir desde el panel y elegir la orientación por destino.

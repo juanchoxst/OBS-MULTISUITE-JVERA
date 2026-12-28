@@ -218,7 +218,7 @@
   const boxEl = document.getElementById("box");
   const tagEl = document.getElementById("tag");
   const linesEl = document.getElementById("lines");
-  let lastText = "";
+  let pendingText = null;
   let isVerticalCanvas = false;
 
   // Escalado vectorial nativo (720p, 1080p, 1440p, 4K UHD y Vertical 9:16)
@@ -301,12 +301,15 @@
       tagEl.style.display = "none";
     }
 
-    // Cancelar siempre cualquier temporizador de transición anterior para evitar estrofas obsoletas en cambios rápidos
-    clearTimeout(streamSwapTimer);
-    if (nextText !== lastText) {
-      if (boxEl.classList.contains("show") && show && tr !== "cut") {
+    // Los eventos de estilo o del reloj no deben cancelar la transición en curso.
+    if (pendingText !== nextText || !show || tr === "cut") {
+      clearTimeout(streamSwapTimer);
+      pendingText = null;
+      if (linesEl.textContent !== nextText && boxEl.classList.contains("show") && show && tr !== "cut") {
+        pendingText = nextText;
         linesEl.classList.add("swap");
         streamSwapTimer = setTimeout(() => {
+          pendingText = null;
           linesEl.textContent = nextText;
           linesEl.classList.remove("swap");
         }, 125);
@@ -314,7 +317,6 @@
         linesEl.classList.remove("swap");
         linesEl.textContent = nextText;
       }
-      lastText = nextText;
     }
     boxEl.classList.toggle("show", show);
   }
@@ -331,7 +333,6 @@
   }
 
   function connect() {
-    fetch("/api/lyrics/state" + pinQ).then(r => r.ok ? r.json() : null).then(applyLyrics).catch(() => {});
     const es = new EventSource("/events" + pinQ);
     es.addEventListener("lyrics", ev => {
       try { applyLyrics(JSON.parse(ev.data)); } catch (_) {}
