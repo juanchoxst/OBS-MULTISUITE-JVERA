@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite v1.0.1 — 3 plugins nativos para OBS Studio" width="100%" />
+  <img src="assets/brand/jvera-hero-banner.png" alt="JVERA OBS MultiSuite — 3 plugins nativos para OBS Studio" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.0.1-2563EB?style=for-the-badge" alt="Versión v1.0.1" />
+    <img src="https://img.shields.io/github/v/release/juanchoxst/OBS-MULTISUITE-JVERA?style=for-the-badge&label=RELEASE&color=2563EB" alt="Última versión oficial" />
+  </a>
+  <a href="https://github.com/juanchoxst/OBS-MULTISUITE-JVERA/releases/latest">
+    <img src="https://img.shields.io/github/downloads/juanchoxst/OBS-MULTISUITE-JVERA/latest/total?style=for-the-badge&label=DESCARGAS&color=059669" alt="Descargas última versión" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-GPL--3.0-16A34A?style=for-the-badge" alt="Licencia GPL-3.0" />
@@ -17,7 +20,7 @@
   </a>
 </p>
 
-<h1 align="center">JVERA OBS MultiSuite v1.0.1</h1>
+<h1 align="center">JVERA OBS MultiSuite</h1>
 
 <p align="center">
   <strong>Suite modular gratuita y de código abierto (GPL-3.0) de 3 plugins nativos en C++20/Qt6 para OBS Studio</strong><br/>
@@ -90,14 +93,14 @@ Sistema profesional de alabanza, proyección en templo y monitor de escenario in
 
 ## Ingeniería, Seguridad y Confiabilidad
 
-| Área | Implementación en v1.0.1 |
+| Área | Implementación |
 | :--- | :--- |
 | **Protección de credenciales** | Stream Keys RTMP cifradas en disco con **Windows DPAPI**. Respaldos `.jverabackup` cifrados con **AES-256-GCM + PBKDF2-HMAC-SHA256** (120,000 iteraciones). |
-| **Seguridad LAN Wi-Fi** | Escucha únicamente en `127.0.0.1` por defecto. Al activar Wi-Fi exige **PIN de 6 dígitos** (comparación en tiempo constante), sesiones con cookie `HttpOnly; SameSite=Strict` revocables, bloqueo anti fuerza bruta (**8 fallos → 60 s**), validación anti-DNS-rebinding (`Host`), anti-CSRF (`Origin` / `Sec-Fetch-Site`) y CSP `sandbox` en archivos subidos. |
+| **Seguridad LAN Wi-Fi** | Escucha únicamente en `127.0.0.1` por defecto. Al activar Wi-Fi exige **PIN** (comparación en tiempo constante), sesiones con cookie `HttpOnly; SameSite=Strict` revocables, bloqueo anti fuerza bruta (**8 fallos → 60 s**), validación anti-DNS-rebinding (`Host`), anti-CSRF (`Origin` / `Sec-Fetch-Site`) y CSP `sandbox` en archivos subidos. |
 | **Hardening binario MSVC** | Compilado con `/W4 /GS /sdl /guard:cf /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /CETCOMPAT`. |
 | **Actualizaciones seguras** | Guardado atómico `QSaveFile` + respaldo `.bak` + snapshots automáticos en `snapshots/` antes de migrar esquemas. `[InstallDelete]` actúa exclusivamente por componente seleccionado. |
 | **Desinstalación selectiva** | Desinstalador gráfico por módulo (parcial o completa) seguro con Revo Uninstaller; conserva tus datos personales por defecto. |
-| **Calidad verificada** | **68 pruebas automatizadas**: 38 aserciones nativas C++ (`ctest`) + 30 suites de regresión Web/Seguridad/Biblia/UX (`node tests/verify-suite.mjs`). |
+| **Calidad verificada** | **Pruebas automatizadas continuas**: aserciones nativas C++ (`ctest`) + **39 suites de regresión** Web/Seguridad/Biblia/UX (`node tests/verify-suite.mjs`). |
 
 > Consulta [SECURITY.md](SECURITY.md) para nuestra política de divulgación responsable de vulnerabilidades.
 
