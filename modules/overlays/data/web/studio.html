@@ -95,9 +95,9 @@
         <button class="btn btn-sm" onclick="centerSelectedHorizontally()" title="Centra horizontalmente el overlay seleccionado en 1920px">⫯ Centrar</button>
         <button id="btnPreviewSelected" class="btn btn-sm" onclick="togglePreviewSelected()" title="Previsualizar el overlay seleccionado en el lienzo">👁 Previo</button>
         <div class="guides-menu-wrap">
-          <button id="btnStageOptsMenu" class="btn btn-sm" onclick="toggleStageOptsPopover(event)" title="Opciones de operación en vivo (Borrador seguro, Exclusivo, Compactar)">⚙</button>
+          <button id="btnStageOptsMenu" class="btn btn-sm" onclick="toggleStageOptsPopover(event)" title="Opciones de operación en vivo">⚙</button>
           <div id="stageOptsPopover" class="guides-popover" onclick="event.stopPropagation()">
-            <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()">🛡 Borrador seguro en aire</button>
+            <button id="btnSafeEdit" class="btn btn-sm active" onclick="toggleSafeEditMode()" title="Si editas un overlay que ya está en pantalla, OBS no cambia hasta que pulses Aplicar en OBS">🛡 Proteger salida en vivo al editar</button>
             <button id="btnExclusive" class="btn btn-sm active" onclick="toggleExclusiveChannel()">⇄ Canal exclusivo (LT / Biblia)</button>
             <button id="btnCompactStage" class="btn btn-sm stage-desk-only" onclick="toggleCompactStage()">⤡ Compactar lienzo</button>
           </div>
@@ -119,11 +119,11 @@
       </div>
     </div>
 
-    <!-- BARRA DE BORRADOR PENDIENTE -->
+    <!-- BARRA DE CAMBIOS PENDIENTES EN VIVO -->
     <div id="draftBar" class="draft-bar">
-      <span style="font-size:11.5px; color:#fde68a; font-weight:700;">✏️ Borrador local activo (OBS sigue mostrando la versión anterior):</span>
+      <span id="draftBarText" style="font-size:11.5px; color:#fde68a; font-weight:700;">EN AIRE · Cambios sin aplicar (OBS muestra la versión anterior):</span>
       <div style="display:flex; gap:6px;">
-        <button class="btn btn-sm btn-amber" onclick="commitSelectedDraft()">🔄 Actualizar en Aire</button>
+        <button class="btn btn-sm btn-amber" onclick="commitSelectedDraft()">🔄 Aplicar en OBS</button>
         <button class="btn btn-sm" onclick="discardSelectedDraft()">Descartar</button>
       </div>
     </div>
@@ -183,7 +183,7 @@
                 <input type="checkbox" id="chkKeepColors" />
                 <span>Mantener colores</span>
               </label>
-              <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda el diseño actual como una plantilla propia aparte de las oficiales">⭐ Guardar Mía</button>
+              <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Crea una plantilla nueva y reutilizable a partir del diseño actual">⭐ Crear plantilla propia</button>
               <button id="btnFactoryReset" class="btn btn-sm" onclick="openFactoryResetModal()" title="Restaurar valores de fábrica solo para este servicio">↺ Fábrica ▾</button>
             </div>
           </div>
@@ -272,8 +272,11 @@
     </div>
     <div id="inspectorBody" class="insp-body"></div>
     <div id="inspSaveFooter" class="insp-save-footer">
-      <span id="inspSaveHint" class="insp-save-hint">✓ Todos los cambios guardados</span>
-      <button id="btnSaveInspector" class="btn btn-sm save-btn is-idle" onclick="manualSaveNow()" title="Guardar todos los cambios actuales (Ctrl+S)">✓ Al día</button>
+      <span id="inspSaveHint" class="insp-save-hint">✓ Todo guardado</span>
+      <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
+        <button id="btnDiscardInspDraft" class="btn btn-sm" style="display:none;" onclick="discardSelectedDraft()" title="Descartar cambios sin publicar de este overlay en vivo">✕</button>
+        <button id="btnSaveInspector" class="btn btn-sm save-btn is-idle" onclick="manualSaveNow()" title="Guardar cambios (Ctrl+S)">✓ Guardado</button>
+      </div>
     </div>
   </aside>
 </main>

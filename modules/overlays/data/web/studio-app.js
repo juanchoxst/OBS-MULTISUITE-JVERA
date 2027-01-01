@@ -720,14 +720,60 @@
     };
   }
 
+  function describePendingChanges() {
+    const out = { count: 0, entries: [], shortLabel: "", detailText: "", selectedLiveDraft: isSelectedUsingDraft() };
+    if (!appState || !confirmedState) return out;
+    const baseMap = new Map((confirmedState.items || []).map(it => [it.id, it]));
+    const partsFor = (a, b) => {
+      if (!b) return ["nuevo"];
+      const p = [];
+      if (!sameValue(a.content, b.content) || a.name !== b.name) p.push("texto");
+      if (!sameValue(a.style, b.style) || a.templateId !== b.templateId) p.push("diseño");
+      if (!sameValue(a.transform, b.transform) || !sameValue(a.animation, b.animation)) p.push("posición");
+      return p;
+    };
+    for (const it of (appState.items || [])) {
+      const eff = draftItems.get(it.id) || it;
+      const base = baseMap.get(it.id);
+      const parts = partsFor(eff, base);
+      if (parts.length) {
+        const svc = getRundownService(eff);
+        out.entries.push({ id: it.id, name: svc.name, parts, isDraft: draftItems.has(it.id) });
+      }
+    }
+    if (!sameValue(appState.brand, confirmedState.brand)) {
+      out.entries.push({ id: "__brand__", name: "Marca", parts: ["colores"] });
+    }
+    out.count = out.entries.length;
+    if (out.count === 1) {
+      const e = out.entries[0];
+      out.shortLabel = e.name;
+      out.detailText = `${e.name} (${e.parts.join(", ")})`;
+    } else if (out.count > 1) {
+      out.shortLabel = `${out.count} overlays`;
+      out.detailText = out.entries.map(e => `${e.name} (${e.parts.join("/")})`).join(" · ");
+    } else {
+      const cur = getDisplayItem(selectedLiveItem());
+      out.shortLabel = cur ? getRundownService(cur).name : "cambios";
+      out.detailText = cur ? getRundownService(cur).name : "cambios";
+    }
+    return out;
+  }
+
   function setSaveBtnUi(mode) {
     saveUiState = mode;
     const topBtn = document.getElementById("btnSaveState");
     const inspBtn = document.getElementById("btnSaveInspector");
     const inspFoot = document.getElementById("inspSaveFooter");
     const inspHint = document.getElementById("inspSaveHint");
+    const discardBtn = document.getElementById("btnDiscardInspDraft");
+    const cur = getDisplayItem(selectedLiveItem());
+    const curSvcName = cur ? getRundownService(cur).name : "overlay";
+    const info = mode === "dirty" ? describePendingChanges() : null;
     const hasDraft = isSelectedUsingDraft();
     const btns = [topBtn, inspBtn].filter(Boolean);
+
+    if (discardBtn) discardBtn.style.display = (mode === "dirty" && hasDraft) ? "" : "none";
 
     for (const btn of btns) {
       btn.classList.remove("is-idle", "is-dirty", "is-saving", "is-saved");
@@ -735,12 +781,13 @@
       const isInsp = (btn === inspBtn);
       if (mode === "dirty") {
         btn.disabled = false;
-        if (isInsp && hasDraft) {
-          btn.textContent = "🔄 Actualizar en Aire";
-          btn.title = "Publicar tus cambios del borrador en OBS y guardar en disco (Ctrl+S)";
+        if (hasDraft) {
+          btn.textContent = "🔄 Aplicar en OBS";
+          btn.title = `Publicar cambios de ${curSvcName} en OBS y guardar en disco (Ctrl+S)`;
         } else {
-          btn.textContent = isInsp ? "● 💾 Guardar cambios" : "● 💾 Guardar";
-          btn.title = "Hay cambios sin guardar — clic o Ctrl+S para guardar en OBS y tablets";
+          const target = info && info.shortLabel ? info.shortLabel : curSvcName;
+          btn.textContent = isInsp ? `💾 Guardar ${target}` : `● Guardar ${target}`;
+          btn.title = `Sin guardar: ${info && info.detailText ? info.detailText : target} — clic o Ctrl+S para guardar en OBS y tablets`;
         }
       } else if (mode === "saving") {
         btn.disabled = true;
@@ -752,7 +799,7 @@
         btn.title = "Todos los cambios están guardados y sincronizados";
       } else {
         btn.disabled = false;
-        btn.textContent = isInsp ? "✓ Guardado" : "✓ Al día";
+        btn.textContent = "✓ Guardado";
         btn.title = "Todo está guardado (Ctrl+S para volver a guardar)";
       }
     }
@@ -763,12 +810,14 @@
     }
     if (inspHint) {
       if (mode === "dirty") {
+        const what = info && info.detailText ? info.detailText : curSvcName;
         inspHint.textContent = hasDraft
-          ? "✏️ Borrador en vivo (OBS muestra versión anterior)"
-          : "● Cambios sin guardar";
+          ? `EN AIRE · Pendiente: ${what}`
+          : `Sin guardar: ${what}`;
+        inspHint.title = inspHint.textContent;
       } else if (mode === "saving") inspHint.textContent = "⏳ Guardando en OBS...";
-      else if (mode === "saved") inspHint.textContent = "✓ Guardado y sincronizado";
-      else inspHint.textContent = "✓ Todo guardado";
+      else if (mode === "saved") inspHint.textContent = `✓ ${curSvcName} guardado`;
+      else inspHint.textContent = cur ? `✓ ${curSvcName} al día` : "✓ Todo guardado";
     }
   }
 
@@ -776,9 +825,7 @@
     hasUnsavedChanges = true;
     saveUiDirtyGen++;
     if (saveUiSavedTimer) { clearTimeout(saveUiSavedTimer); saveUiSavedTimer = null; }
-    if (saveUiState !== "dirty") {
-      setSaveBtnUi("dirty");
-    }
+    setSaveBtnUi("dirty");
   }
 
   const copyState = value => JSON.parse(JSON.stringify(value));
@@ -1140,8 +1187,14 @@
     const live = selectedLiveItem();
     if (!live) return;
     draftItems.delete(live.id);
+    if (describePendingChanges().count === 0 && !draftItems.size) {
+      hasUnsavedChanges = false;
+      setSaveBtnUi("idle");
+    } else {
+      setSaveBtnUi("dirty");
+    }
     renderAll();
-    showToast("Borrador descartado", "info");
+    showToast("Cambios descartados — OBS sigue mostrando la versión anterior", "info");
   };
 
   function afterMutateSelected(immediate, rerenderInsp) {
@@ -1325,7 +1378,7 @@
         <div class="rd-sub">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cbd5e1;">${subDisplay}</span>
           ${hasDraft
-            ? `<span class="rd-status-draft">✏️ Borrador</span>`
+            ? `<span class="rd-status-draft">● Pendiente</span>`
             : (it.visible ? `<span class="rd-status-live">● EN AIRE</span>` : `<span class="rd-status-off">Oculto</span>`)}
         </div>
         <div class="rd-actions" onclick="event.stopPropagation()">
@@ -1548,14 +1601,22 @@
     if (instBtn && appState && appState.settings) {
       const on = appState.settings.bibleInstantAir !== false;
       instBtn.classList.toggle("active", on);
-      instBtn.textContent = on ? "⚡ Al Aire" : "📝 Borrador";
+      instBtn.textContent = on ? "⚡ Al Aire" : "👁 Solo previo";
     }
     const gmBtn = document.getElementById("btnGuidesMenu");
     if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
     const prevBtn = document.getElementById("btnPreviewSelected");
     if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
-    if (draftBar) draftBar.classList.toggle("show", isSelectedUsingDraft());
-    if (saveUiState === "dirty") setSaveBtnUi("dirty");
+    if (draftBar) {
+      const showDraft = isSelectedUsingDraft();
+      draftBar.classList.toggle("show", showDraft);
+      const dt = document.getElementById("draftBarText");
+      if (dt && showDraft && disp) {
+        const svc = getRundownService(disp);
+        dt.textContent = `EN AIRE · Cambios sin aplicar en ${svc.name} (OBS sigue mostrando la versión anterior):`;
+      }
+    }
+    if (saveUiState === "dirty" || saveUiState === "idle") setSaveBtnUi(saveUiState);
 
     if (!live) {
       btn.disabled = true;
@@ -3746,6 +3807,7 @@
             </span>
           `;
         }).join("");
+        const isAlreadyInDir = curTitleLower && speakers.some(sp => String(sp.title || "").trim().toLowerCase() === curTitleLower);
         const curHide = Number(an.autoHideSec || 0);
         svcFields = `
           <div class="field"><label>Nombre del predicador / invitado</label><input type="text" value="${esc(c.title)}" placeholder="Ej: Pr. Juan Vera" oninput="window.__uPreacherTitle(this.value)" /></div>
@@ -3754,11 +3816,11 @@
           ${assetPickerBlock("Foto / Logo del predicador", "imageUrl", c.imageUrl)}
           <div class="box-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-              <strong style="font-size:11px;color:#e2e8f0;">🎤 Directorio de Predicadores</strong>
-              <button class="btn btn-sm btn-green" onclick="window.__saveCurrentSpeakerPreset()" title="Guarda el nombre, cargo, etiqueta y foto de este predicador para reutilizarlo en 1 toque desde PC o tablet">💾 Guardar predicador</button>
+              <strong style="font-size:11px;color:#e2e8f0;">🎤 Lista rápida de predicadores</strong>
+              <button class="btn btn-sm btn-green" onclick="window.__saveCurrentSpeakerPreset()" title="Añade o actualiza este predicador en tu lista reutilizable para cambiarlo en 1 toque desde PC o tablet">${isAlreadyInDir ? "✓ Actualizar en lista" : "+ Añadir a lista"}</button>
             </div>
-            <div style="font-size:10px;color:#94a3b8;line-height:1.35;">Toca cualquier nombre guardado para cambiar de predicador al instante (sin perder tu plantilla ni colores).</div>
-            <div class="speaker-chips">${spkHtml || `<span style="font-size:10.5px;color:#64748b;">Aún no hay predicadores guardados. Escribe el nombre arriba y pulsa <strong>💾 Guardar predicador</strong>.</span>`}</div>
+            <div style="font-size:10px;color:#94a3b8;line-height:1.35;">Toca un nombre para cargarlo al instante (mantiene tu plantilla y colores).</div>
+            <div class="speaker-chips">${spkHtml || `<span style="font-size:10.5px;color:#64748b;">Lista vacía. Escribe el nombre arriba y pulsa <strong>+ Añadir a lista</strong>.</span>`}</div>
           </div>
           <div class="field"><label>Auto-ocultar rápido (TV Broadcast)</label>
             <div class="quick-pills">
@@ -3964,7 +4026,7 @@
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
           <button class="btn btn-sm btn-blue" style="flex:1;" ${disAttr} onclick="window.__applyBrandToSelected()">🎨 Aplicar Mi Marca</button>
           <button class="btn btn-sm" onclick="openModal('brandModal')" title="Configurar colores y logo global de la iglesia">⚙ Marca</button>
-          <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda este estilo visual como una plantilla propia reutilizable">⭐ Guardar Plantilla</button>
+          <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Crea una plantilla visual nueva y reutilizable en Mis Plantillas">⭐ Crear plantilla</button>
         </div>
 
         <div class="field">
@@ -4189,7 +4251,7 @@
     if (sp.imageUrl !== undefined) it.content.imageUrl = sp.imageUrl;
     setRundownSubtitle(it, sp.title);
     afterMutateSelected(true, true);
-    showToast(`🎤 Cargado: ${sp.title}${isSelectedUsingDraft() ? " — pulsa Actualizar en Aire" : ""}`, "info");
+    showToast(`🎤 Cargado: ${sp.title}${isSelectedUsingDraft() ? " — pulsa Aplicar en OBS" : ""}`, "info");
   };
 
   window.__delSpeakerPreset = async function (idx) {
