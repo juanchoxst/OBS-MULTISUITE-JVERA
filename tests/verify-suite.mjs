@@ -1379,7 +1379,8 @@ test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP pic
   const ovDock = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "ui", "overlays-dock.cpp"), "utf8");
   assert.ok(rtmpDock.includes("setMinimumWidth(256)") && rtmpDock.includes("renderQrPixmap"), "MultiRtmpDock debe permitir 256px y mostrar QR nativo sin abrir navegador");
   assert.ok(ovDock.includes("setMinimumWidth(256)") && ovDock.includes("judaservices.com") && ovDock.includes("renderQrPixmap") && ovDock.includes("URL Navegador"), "OverlaysDock debe ser compacto (256px), mostrar QR nativo, ofrecer Escena/Navegador y conservar enlace a JudaServices");
-  assert.ok(studioHtml.includes("openStageInBrowser()") && studioJs.includes("window.openStageInBrowser"), "Overlays Studio debe ofrecer abrir la capa en navegador o añadirla a OBS");
+  assert.ok(studioHtml.includes("openStageInBrowser()") && studioJs.includes("window.openStageInBrowser") && studioJs.includes("location.origin}/stage"), "Overlays Studio debe abrir la capa en el origen remoto cuando se accede por Wi-Fi");
+  assert.equal(/toggle(?:Mobile|Vertical)?Guide[\s\S]{0,420}\blive\b/.test(studioJs), false, "toggleGuides/Mobile/Vertical no deben referenciar variable inexistente live");
   assert.ok(studioJs.includes("scheduleGalleryRefresh") && studioJs.includes("templateOverrides") && studioJs.includes("recordTemplateOverrideFromItem"), "Las miniaturas de plantillas deben responder en vivo al contenido y conservar personalizaciones restaurables con Fabrica");
   assert.ok(rtmpCard.includes("metricsRowWidget_->setVisible(live)"), "StreamCardWidget debe ocultar la fila de metricas en reposo para ahorrar altura en OBS");
 });

@@ -201,9 +201,15 @@ void MultiRtmpDock::buildUi()
         renew->setVisible(active);
         if (active) {
             const QString u = remote->url();
-            address->setText(u);
+            const bool isLoopbackOnly = u.contains(QStringLiteral("127.0.0.1"));
+            address->setText(isLoopbackOnly
+                                 ? u + QStringLiteral("\n(Solo este PC — elige tu IP Wi-Fi para escanear desde el móvil)")
+                                 : u);
             pinPill->setText(QStringLiteral("PIN: ") + remote->pin());
-            qrLabel->setPixmap(jvera::core::renderQrPixmap(u, 172));
+            qrLabel->setVisible(!isLoopbackOnly);
+            if (!isLoopbackOnly) {
+                qrLabel->setPixmap(jvera::core::renderQrPixmap(u, 172));
+            }
         }
     };
     connect(manager_, &StreamManager::replacingChannels, dialog, [=] {

@@ -439,22 +439,22 @@ void OverlaysDock::buildUi()
 
     auto *browserAddRow = new QHBoxLayout();
     browserAddRow->setSpacing(4);
-    auto *copyStageQuickBtn = new QPushButton(QStringLiteral("📋 URL Navegador"), step1ExpandedBox_);
-    copyStageQuickBtn->setObjectName(QStringLiteral("GhostBtn"));
-    copyStageQuickBtn->setCursor(Qt::PointingHandCursor);
-    copyStageQuickBtn->setToolTip(QStringLiteral("Copia la URL de la capa (/stage) para pegarla manualmente en una Fuente de Navegador en OBS."));
-    connect(copyStageQuickBtn, &QPushButton::clicked, this, [this, copyStageQuickBtn]() {
-        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), copyStageQuickBtn);
+    copyStageQuickBtn_ = new QPushButton(QStringLiteral("📋 URL Navegador"), step1ExpandedBox_);
+    copyStageQuickBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    copyStageQuickBtn_->setCursor(Qt::PointingHandCursor);
+    copyStageQuickBtn_->setToolTip(QStringLiteral("Copia la URL de la capa (/stage) para pegarla manualmente en una Fuente de Navegador en OBS."));
+    connect(copyStageQuickBtn_, &QPushButton::clicked, this, [this]() {
+        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), copyStageQuickBtn_);
     });
-    auto *openStageQuickBtn = new QPushButton(QStringLiteral("↗ Abrir Capa"), step1ExpandedBox_);
-    openStageQuickBtn->setObjectName(QStringLiteral("GhostBtn"));
-    openStageQuickBtn->setCursor(Qt::PointingHandCursor);
-    openStageQuickBtn->setToolTip(QStringLiteral("Abre la capa transparente (/stage) directamente en tu navegador."));
-    connect(openStageQuickBtn, &QPushButton::clicked, this, [this]() {
+    openStageQuickBtn_ = new QPushButton(QStringLiteral("↗ Abrir Capa"), step1ExpandedBox_);
+    openStageQuickBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    openStageQuickBtn_->setCursor(Qt::PointingHandCursor);
+    openStageQuickBtn_->setToolTip(QStringLiteral("Abre la capa transparente (/stage) directamente en tu navegador."));
+    connect(openStageQuickBtn_, &QPushButton::clicked, this, [this]() {
         if (server_ && server_->isRunning()) QDesktopServices::openUrl(QUrl(server_->stageUrl()));
     });
-    browserAddRow->addWidget(copyStageQuickBtn, 1);
-    browserAddRow->addWidget(openStageQuickBtn, 1);
+    browserAddRow->addWidget(copyStageQuickBtn_, 1);
+    browserAddRow->addWidget(openStageQuickBtn_, 1);
     s1ExpLay->addLayout(browserAddRow);
     sl->addWidget(step1ExpandedBox_);
 
@@ -478,14 +478,14 @@ void OverlaysDock::buildUi()
     connect(testPulseBtn_, &QPushButton::clicked, this, &OverlaysDock::onTriggerTestPulse);
     s1CompLay->addWidget(testPulseBtn_);
 
-    auto *compactUrlBtn = new QPushButton(QStringLiteral("📋 URL"), step1CompactBar_);
-    compactUrlBtn->setObjectName(QStringLiteral("GhostBtn"));
-    compactUrlBtn->setCursor(Qt::PointingHandCursor);
-    compactUrlBtn->setToolTip(QStringLiteral("Copiar URL de la capa transparente (/stage) para Fuente de Navegador OBS o navegador"));
-    connect(compactUrlBtn, &QPushButton::clicked, this, [this, compactUrlBtn]() {
-        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), compactUrlBtn);
+    compactUrlBtn_ = new QPushButton(QStringLiteral("📋 URL"), step1CompactBar_);
+    compactUrlBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    compactUrlBtn_->setCursor(Qt::PointingHandCursor);
+    compactUrlBtn_->setToolTip(QStringLiteral("Copiar URL de la capa transparente (/stage) para Fuente de Navegador OBS o navegador"));
+    connect(compactUrlBtn_, &QPushButton::clicked, this, [this]() {
+        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), compactUrlBtn_);
     });
-    s1CompLay->addWidget(compactUrlBtn);
+    s1CompLay->addWidget(compactUrlBtn_);
 
     compactAllScenesBtn_ = new QPushButton(QStringLiteral("🌐 Todas"), step1CompactBar_);
     compactAllScenesBtn_->setObjectName(QStringLiteral("GhostBtn"));
@@ -924,6 +924,10 @@ void OverlaysDock::refreshStatus()
     quickStudioCopyBtn_->setEnabled(running);
     addToObsBtn_->setEnabled(running);
     addToAllScenesBtn_->setEnabled(running);
+    if (copyStageQuickBtn_) copyStageQuickBtn_->setEnabled(running);
+    if (openStageQuickBtn_) openStageQuickBtn_->setEnabled(running);
+    if (compactUrlBtn_) compactUrlBtn_->setEnabled(running);
+    if (!running && lanQrLabel_) lanQrLabel_->clear();
     testPulseBtn_->setEnabled(running);
     compactAllScenesBtn_->setEnabled(running);
     step1FixBtn_->setEnabled(running);

@@ -1763,7 +1763,7 @@
       badge.style.background = "#143b28";
       badge.style.color = "#4ade80";
       msg.textContent = serverOnline
-        ? "Estas usando la version mas reciente de JVERA OBS MultiSuite."
+        ? "Estás usando la versión más reciente de JVERA OBS MultiSuite."
         : "Abre el Estudio desde OBS Studio para comprobar actualizaciones automaticamente.";
       card.style.display = "none";
     }
@@ -1844,8 +1844,6 @@
     document.getElementById("btnGuides").classList.toggle("active", showGuides);
     const gmBtn = document.getElementById("btnGuidesMenu");
     if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
-    const prevBtn = document.getElementById("btnPreviewSelected");
-    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.toggleMobileGuide = function () {
@@ -1854,8 +1852,6 @@
     document.getElementById("btnMobileGuide").classList.toggle("active", showMobileGuides);
     const gmBtn = document.getElementById("btnGuidesMenu");
     if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
-    const prevBtn = document.getElementById("btnPreviewSelected");
-    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.toggleVerticalGuide = function () {
@@ -1864,8 +1860,6 @@
     document.getElementById("btnVerticalGuide").classList.toggle("active", showVerticalGuides);
     const gmBtn = document.getElementById("btnGuidesMenu");
     if (gmBtn) gmBtn.classList.toggle("active", Boolean(showGuides || showMobileGuides || showVerticalGuides));
-    const prevBtn = document.getElementById("btnPreviewSelected");
-    if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     saveUiPrefs();
   };
   window.togglePreviewSelected = function () {
@@ -1944,7 +1938,7 @@
         const lockTxt = disp.locked ? " 🔒" : "";
         if (isDrf) {
           entry.badge.className = "jv-slot-badge is-draft";
-          entry.badge.textContent = "✏️ BORRADOR" + lockTxt;
+          entry.badge.textContent = "● PENDIENTE" + lockTxt;
         } else if (live.visible) {
           entry.badge.className = "jv-slot-badge is-live";
           entry.badge.textContent = "● EN AIRE" + lockTxt;
@@ -2026,7 +2020,7 @@
         isDragging = false;
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
-        afterMutateSelected(true, false);
+        afterMutateSelected(true, false, { designChanged: true });
       };
 
       window.addEventListener("pointermove", onMove);
@@ -3348,7 +3342,7 @@
         ${filteredCustom.length
           ? `<div class="tpl-cards-grid" style="margin-top:8px;">${filteredCustom.map((t, i) => renderCard(t, true, i + 1)).join("")}</div>`
           : `<div style="padding:14px;color:#94a3b8;font-size:11.5px;background:#141824;border:1px dashed #475569;border-radius:9px;margin-top:8px;">
-              Aún no has creado plantillas propias para este servicio. Personaliza colores, fuente o posición y pulsa <strong>⭐ Guardar como Mi Plantilla</strong> para crear la primera sin tocar las 30 oficiales.
+              Aún no has creado plantillas propias para este servicio. Personaliza colores, fuente o posición y pulsa <strong>⭐ Crear plantilla propia</strong> para crear la primera sin tocar las 30 oficiales.
             </div>`}
       </div>`;
     }
@@ -4806,7 +4800,10 @@
 
   window.openStageInBrowser = function () {
     const port = (serverInfo && serverInfo.port) || 4480;
-    const url = (serverInfo && serverInfo.stageUrl) || `http://127.0.0.1:${port}/stage`;
+    const isLocalHost = !serverInfo ? isLoopbackHost() : (serverInfo.isLocalHost !== false);
+    const url = (!isLocalHost && location.protocol.startsWith("http"))
+      ? `${location.origin}/stage`
+      : ((serverInfo && serverInfo.stageUrl) || `http://127.0.0.1:${port}/stage`);
     window.open(url, "_blank", "noopener");
   };
 

@@ -77,6 +77,9 @@ private:
 
     QPushButton *addToObsBtn_ = nullptr;
     QPushButton *addToAllScenesBtn_ = nullptr;
+    QPushButton *copyStageQuickBtn_ = nullptr;
+    QPushButton *openStageQuickBtn_ = nullptr;
+    QPushButton *compactUrlBtn_ = nullptr;
     QPushButton *openStudioBtn_ = nullptr;
     QLineEdit *quickStudioUrlEdit_ = nullptr;
     QPushButton *quickStudioCopyBtn_ = nullptr;

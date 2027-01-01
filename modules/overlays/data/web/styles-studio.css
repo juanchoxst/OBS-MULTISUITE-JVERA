@@ -448,7 +448,7 @@ body.stage-compact .stage-frame {
   display: flex; flex-direction: column; gap: 5px; flex-shrink: 0;
 }
 .gallery-bar-top {
-  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 }
 .gallery-bar-actions {
   margin-left: auto; display: flex; align-items: center; gap: 5px; flex-shrink: 0;
@@ -572,7 +572,7 @@ body.stage-compact .stage-frame {
   border-color: #d97706; background: #0c101a; font-weight: 600; height: 27px; padding: 3px 8px; font-size: 11.5px;
 }
 #bibleVersionSelect {
-  width: 130px; height: 27px; padding: 3px 6px; font-size: 11px; flex-shrink: 0;
+  width: 175px; height: 27px; padding: 3px 6px; font-size: 11px; flex-shrink: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .bib-mob-subtabs { display: none; }
@@ -1102,4 +1102,6 @@ body.stage-compact .stage-frame {
   .rd-actions { flex-wrap: wrap; }
   .rd-actions .live-btn { flex: 1 1 100%; }
   .rd-actions .rd-mob-edit-btn { flex: 1; justify-content: center; }
+  .bible-tb-search { flex-direction: column; align-items: stretch; gap: 5px; }
+  #bibleVersionSelect { width: 100%; }
 }
