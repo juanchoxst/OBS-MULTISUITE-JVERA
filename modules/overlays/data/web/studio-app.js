@@ -1691,7 +1691,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.3", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.4", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -4734,6 +4734,12 @@
   window.onWifiIpChanged = function (ip) {
     selectedWifiIp = String(ip || "").trim();
     updateConnectModal();
+  };
+
+  window.openStageInBrowser = function () {
+    const port = (serverInfo && serverInfo.port) || 4480;
+    const url = (serverInfo && serverInfo.stageUrl) || `http://127.0.0.1:${port}/stage`;
+    window.open(url, "_blank", "noopener");
   };
 
   window.toggleFullscreenMode = function () {

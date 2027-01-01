@@ -11,6 +11,7 @@
 #include "ui/theme-styles.hpp"
 
 #include <jvera/core/http-security.hpp>
+#include <jvera/core/qr-code.hpp>
 #include <jvera/core/suite-backup.hpp>
 #include <obs-frontend-api.h>
 
@@ -25,6 +26,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QTimer>
 #include <QUrl>
 #include <algorithm>
 
@@ -107,27 +109,73 @@ void MultiRtmpDock::buildUi()
     }, this);
     connect(manager_, &StreamManager::shuttingDown, remote, &Remote::stop);
     auto *dialog = new QDialog(this);
-    dialog->setWindowTitle(QStringLiteral("JVERA · Monitor de encuadre"));
-    dialog->setMinimumWidth(390);
+    dialog->setWindowTitle(QStringLiteral("JVERA · Monitor Wi-Fi (QR + PIN)"));
+    dialog->setMinimumWidth(380);
+    dialog->setStyleSheet(QStringLiteral(
+        "QDialog { background-color: #111520; color: #F1F5F9; font-family: 'Segoe UI', sans-serif; }"
+        "QLabel { color: #CBD5E1; }"
+        "QComboBox { background-color: #0C1018; color: #F8FAFC; border: 1px solid #334155; border-radius: 7px; padding: 6px 9px; font-weight: 600; }"
+        "QPushButton { background-color: #1E2536; color: #F8FAFC; border: 1px solid #334155; border-radius: 7px; padding: 7px 12px; font-weight: 700; }"
+        "QPushButton:hover { background-color: #2A344B; }"));
     auto *layout = new QVBoxLayout(dialog);
-    layout->setSpacing(12);
-    auto *intro = new QLabel(QStringLiteral("Elige la red del equipo. En la misma Wi-Fi, abre la dirección e introduce el PIN. El monitor solo permite ver el programa y mover el encuadre vertical."), dialog);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(10);
+    auto *intro = new QLabel(QStringLiteral("Elige la red del equipo y activa el monitor. Escanea el QR desde tu móvil o tablet en el mismo Wi-Fi e introduce el PIN."), dialog);
     intro->setWordWrap(true);
     layout->addWidget(intro);
     auto *network = new QComboBox(dialog);
     layout->addWidget(network);
-    auto *address = new QLabel(dialog);
+
+    // Código QR nativo directo dentro del panel (sin necesidad de abrir el navegador!)
+    auto *qrFrame = new QFrame(dialog);
+    qrFrame->setStyleSheet(QStringLiteral("QFrame { background-color: #0B101C; border: 1px solid #26344E; border-radius: 10px; }"));
+    auto *qrBox = new QVBoxLayout(qrFrame);
+    qrBox->setContentsMargins(12, 12, 12, 12);
+    qrBox->setSpacing(8);
+    qrBox->setAlignment(Qt::AlignCenter);
+
+    auto *qrLabel = new QLabel(qrFrame);
+    qrLabel->setAlignment(Qt::AlignCenter);
+    qrLabel->setStyleSheet(QStringLiteral("QLabel { background-color: #FFFFFF; border-radius: 10px; padding: 6px; border: none; }"));
+    qrBox->addWidget(qrLabel, 0, Qt::AlignCenter);
+
+    auto *address = new QLabel(qrFrame);
+    address->setAlignment(Qt::AlignCenter);
     address->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    address->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#7DD3FC"));
-    layout->addWidget(address);
-    auto *open = new QPushButton(QStringLiteral("Abrir monitor y QR en este PC"), dialog);
+    address->setStyleSheet(QStringLiteral("font-family: 'Consolas', monospace; font-size: 13px; font-weight: 700; color: #7DD3FC; border: none;"));
+    qrBox->addWidget(address);
+
+    auto *pinPill = new QLabel(qrFrame);
+    pinPill->setAlignment(Qt::AlignCenter);
+    pinPill->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pinPill->setStyleSheet(QStringLiteral(
+        "QLabel { background-color: #2B2110; color: #FDE68A; border: 1px solid #D97706; border-radius: 8px; padding: 5px 14px; font-family: 'Consolas', monospace; font-size: 17px; font-weight: 800; letter-spacing: 3px; }"));
+    qrBox->addWidget(pinPill, 0, Qt::AlignCenter);
+
+    auto *copyUrlBtn = new QPushButton(QStringLiteral("📋 Copiar dirección"), qrFrame);
+    copyUrlBtn->setCursor(Qt::PointingHandCursor);
+    connect(copyUrlBtn, &QPushButton::clicked, dialog, [remote, copyUrlBtn] {
+        if (!remote->active()) return;
+        if (auto *cb = QGuiApplication::clipboard()) cb->setText(remote->url());
+        copyUrlBtn->setText(QStringLiteral("✓ Copiado"));
+        QTimer::singleShot(1400, copyUrlBtn, [copyUrlBtn] { copyUrlBtn->setText(QStringLiteral("📋 Copiar dirección")); });
+    });
+    qrBox->addWidget(copyUrlBtn);
+    qrFrame->setVisible(false);
+    layout->addWidget(qrFrame);
+
+    auto *open = new QPushButton(QStringLiteral("↗ Abrir monitor en este PC"), dialog);
+    open->setCursor(Qt::PointingHandCursor);
     layout->addWidget(open);
-    auto *renew = new QPushButton(QStringLiteral("Renovar PIN y desconectar a todos"), dialog);
+    auto *renew = new QPushButton(QStringLiteral("🔄 Renovar PIN y desconectar a todos"), dialog);
+    renew->setCursor(Qt::PointingHandCursor);
     layout->addWidget(renew);
     auto *toggle = new QPushButton(dialog);
+    toggle->setCursor(Qt::PointingHandCursor);
     layout->addWidget(toggle);
-    auto *note = new QLabel(QStringLiteral("Usa una red privada de confianza. La conexión HTTP no está cifrada. Cerrar esta ventana mantiene el acceso activo. Desactívalo para invalidar el PIN y las sesiones."), dialog);
+    auto *note = new QLabel(QStringLiteral("Usa una red privada de confianza. Cerrar esta ventana mantiene el acceso activo; desactívalo para invalidar el PIN y las sesiones."), dialog);
     note->setWordWrap(true);
+    note->setStyleSheet(QStringLiteral("font-size: 10.5px; color: #94A3B8;"));
     layout->addWidget(note);
     auto refresh = [=] {
         const bool active = remote->active();
@@ -144,11 +192,19 @@ void MultiRtmpDock::buildUi()
         }
         monitor->setText(active ? QStringLiteral("📡 Wi-Fi ●") : QStringLiteral("📡 Wi-Fi"));
         network->setEnabled(!active);
-        toggle->setText(active ? QStringLiteral("Desactivar monitor") : QStringLiteral("Activar monitor"));
-        address->setVisible(active);
+        toggle->setText(active ? QStringLiteral("⏹ Desactivar monitor Wi-Fi") : QStringLiteral("▶ Activar monitor Wi-Fi"));
+        toggle->setStyleSheet(active
+                                  ? QStringLiteral("QPushButton { background-color: #DC2626; color: #FFFFFF; border: none; border-radius: 7px; padding: 8px 12px; font-weight: 700; } QPushButton:hover { background-color: #B91C1C; }")
+                                  : QStringLiteral("QPushButton { background-color: #16A34A; color: #FFFFFF; border: none; border-radius: 7px; padding: 8px 12px; font-weight: 700; } QPushButton:hover { background-color: #15803D; }"));
+        qrFrame->setVisible(active);
         open->setVisible(active);
         renew->setVisible(active);
-        if (active) address->setText(remote->url() + QStringLiteral("\nPIN   ") + remote->pin());
+        if (active) {
+            const QString u = remote->url();
+            address->setText(u);
+            pinPill->setText(QStringLiteral("PIN: ") + remote->pin());
+            qrLabel->setPixmap(jvera::core::renderQrPixmap(u, 172));
+        }
     };
     connect(manager_, &StreamManager::replacingChannels, dialog, [=] {
         if (!remote->active()) return;

@@ -1377,8 +1377,9 @@ test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP pic
   const rtmpDock = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "ui", "multi-rtmp-dock.cpp"), "utf8");
   const rtmpCard = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "ui", "stream-card-widget.cpp"), "utf8");
   const ovDock = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "ui", "overlays-dock.cpp"), "utf8");
-  assert.ok(rtmpDock.includes("setMinimumWidth(256)"), "MultiRtmpDock debe permitir anchos estrechos (256px) en docks pequeños de OBS");
-  assert.ok(ovDock.includes("setMinimumWidth(256)") && ovDock.includes("judaservices.com"), "OverlaysDock debe ser compacto (256px) y conservar enlace discreto a JudaServices");
+  assert.ok(rtmpDock.includes("setMinimumWidth(256)") && rtmpDock.includes("renderQrPixmap"), "MultiRtmpDock debe permitir 256px y mostrar QR nativo sin abrir navegador");
+  assert.ok(ovDock.includes("setMinimumWidth(256)") && ovDock.includes("judaservices.com") && ovDock.includes("renderQrPixmap") && ovDock.includes("URL Navegador"), "OverlaysDock debe ser compacto (256px), mostrar QR nativo, ofrecer Escena/Navegador y conservar enlace a JudaServices");
+  assert.ok(studioHtml.includes("openStageInBrowser()") && studioJs.includes("window.openStageInBrowser"), "Overlays Studio debe ofrecer abrir la capa en navegador o añadirla a OBS");
   assert.ok(rtmpCard.includes("metricsRowWidget_->setVisible(live)"), "StreamCardWidget debe ocultar la fila de metricas en reposo para ahorrar altura en OBS");
 });
 

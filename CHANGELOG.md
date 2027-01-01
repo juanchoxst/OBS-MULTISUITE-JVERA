@@ -6,6 +6,12 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.4
+
+- **Código QR nativo dentro de OBS (`Multi-RTMP` y `Overlays`):** nuevo generador ISO/IEC 18004 en C++ (`core/qr-code.hpp`) que muestra el código QR escaneable directo en el diálogo `📡 Wi-Fi` de Multi-RTMP y en la pestaña Wi-Fi de Overlays sin tener que abrir el navegador en el PC.
+- **Overlays — Integración 1-clic con Escena OBS o Navegador (paridad con Letras):** botones directos para **`➕ Escena OBS`**, **`🌐 Todas las Escenas`**, **`📋 URL Navegador`** y **`↗ Abrir Capa`** tanto en el Dock de OBS como en el Estudio Web (con acceso rápido haciendo clic en el indicador `● OBS`).
+- **Flujo de guardado explícito y sin jerga en Overlays Studio:** muestra exactamente qué overlay y qué partes cambiaron (`Sin guardar: Lower Third (texto, diseño)` → `💾 Guardar Lower Third` y en vivo `EN AIRE · Pendiente` → `🔄 Aplicar en OBS` / `✕` descartar), diferenciando claramente `+ Añadir a lista` (predicadores) y `⭐ Crear plantilla propia`.
+
 ## 1.0.3
 
 - **Overlays Studio — Control Remoto IP Wi-Fi completo y personalización al 100%:**

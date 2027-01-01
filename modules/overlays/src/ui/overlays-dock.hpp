@@ -99,6 +99,7 @@ private:
     QLabel *pinBadgeLabel_ = nullptr;
     QPushButton *regenPinBtn_ = nullptr;
     QFrame *lanUrlsBox_ = nullptr;
+    QLabel *lanQrLabel_ = nullptr;
     QLabel *lanQuickHostLabel_ = nullptr;
     QLabel *altIpsLabel_ = nullptr;
     QLineEdit *lanStudioUrlEdit_ = nullptr;

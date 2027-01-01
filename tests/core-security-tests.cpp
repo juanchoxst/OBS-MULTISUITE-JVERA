@@ -1,6 +1,7 @@
 #include <jvera/core/atomic-json.hpp>
 #include <jvera/core/config-migration.hpp>
 #include <jvera/core/http-security.hpp>
+#include <jvera/core/qr-code.hpp>
 #include <jvera/core/secret-store.hpp>
 #include <jvera/core/suite-backup.hpp>
 
@@ -223,6 +224,19 @@ int main(int argc, char **argv)
               "suite-backup: imported server-config strips PIN and forces allowLan=false");
     }
 #endif
+
+    // 10. Native C++ ISO/IEC 18004 QR encoder for OBS Docks (Multi-RTMP & Overlays)
+    {
+        const auto qr = jvera::core::encodeQrMatrix(QStringLiteral("http://192.168.1.50:4500"));
+        check(qr.size == 25, "qr-code: encodes LAN URL into Version 2 (25x25) matrix");
+        // Verify top-left, top-right, bottom-left finder corners + dark center core
+        const bool findersOk = qr.at(0, 0) && qr.at(3, 3) && !qr.at(1, 1) &&
+                               qr.at(0, qr.size - 1) && qr.at(3, qr.size - 4) &&
+                               qr.at(qr.size - 1, 0) && qr.at(qr.size - 4, 3);
+        check(findersOk, "qr-code: renders valid ISO finder patterns in 3 corners");
+        const auto emptyQr = jvera::core::encodeQrMatrix(QStringLiteral("   "));
+        check(emptyQr.size == 0, "qr-code: rejects blank input safely");
+    }
 
     std::cout << "\nNative C++ Tests Summary: " << g_passed << " passed, " << g_failed << " failed.\n";
     return g_failed == 0 ? 0 : 1;

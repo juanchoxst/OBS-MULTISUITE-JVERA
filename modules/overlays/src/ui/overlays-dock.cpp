@@ -5,6 +5,7 @@
 #include <jvera/core/display-manager.hpp>
 #include <jvera/core/http-security.hpp>
 #include <jvera/core/obs-scene-helper.hpp>
+#include <jvera/core/qr-code.hpp>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 
@@ -420,21 +421,41 @@ void OverlaysDock::buildUi()
 
     auto *obsAddRow = new QHBoxLayout();
     obsAddRow->setSpacing(4);
-    addToObsBtn_ = new QPushButton(QStringLiteral("➕ Escena"), step1ExpandedBox_);
+    addToObsBtn_ = new QPushButton(QStringLiteral("➕ Escena OBS"), step1ExpandedBox_);
     addToObsBtn_->setObjectName(QStringLiteral("GreenBtn"));
     addToObsBtn_->setCursor(Qt::PointingHandCursor);
-    addToObsBtn_->setToolTip(QStringLiteral("Conecta la capa transparente arriba de todo en la escena actual (ojito ON y bloqueada)."));
+    addToObsBtn_->setToolTip(QStringLiteral("Añade la capa transparente a la escena actual de OBS (ojito ON y bloqueada)."));
     connect(addToObsBtn_, &QPushButton::clicked, this, &OverlaysDock::onAddBrowserSourceToObs);
 
     addToAllScenesBtn_ = new QPushButton(QStringLiteral("🌐 Todas"), step1ExpandedBox_);
     addToAllScenesBtn_->setObjectName(QStringLiteral("GhostBtn"));
     addToAllScenesBtn_->setCursor(Qt::PointingHandCursor);
-    addToAllScenesBtn_->setToolTip(QStringLiteral("Agrega la capa a TODAS tus escenas de OBS para no perder overlays al cambiar cámara."));
+    addToAllScenesBtn_->setToolTip(QStringLiteral("Añade la capa a TODAS tus escenas de OBS para no perder overlays al cambiar cámara."));
     connect(addToAllScenesBtn_, &QPushButton::clicked, this, &OverlaysDock::onAddBrowserSourceToAllScenes);
 
     obsAddRow->addWidget(addToObsBtn_, 1);
     obsAddRow->addWidget(addToAllScenesBtn_, 1);
     s1ExpLay->addLayout(obsAddRow);
+
+    auto *browserAddRow = new QHBoxLayout();
+    browserAddRow->setSpacing(4);
+    auto *copyStageQuickBtn = new QPushButton(QStringLiteral("📋 URL Navegador"), step1ExpandedBox_);
+    copyStageQuickBtn->setObjectName(QStringLiteral("GhostBtn"));
+    copyStageQuickBtn->setCursor(Qt::PointingHandCursor);
+    copyStageQuickBtn->setToolTip(QStringLiteral("Copia la URL de la capa (/stage) para pegarla manualmente en una Fuente de Navegador en OBS."));
+    connect(copyStageQuickBtn, &QPushButton::clicked, this, [this, copyStageQuickBtn]() {
+        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), copyStageQuickBtn);
+    });
+    auto *openStageQuickBtn = new QPushButton(QStringLiteral("↗ Abrir Capa"), step1ExpandedBox_);
+    openStageQuickBtn->setObjectName(QStringLiteral("GhostBtn"));
+    openStageQuickBtn->setCursor(Qt::PointingHandCursor);
+    openStageQuickBtn->setToolTip(QStringLiteral("Abre la capa transparente (/stage) directamente en tu navegador."));
+    connect(openStageQuickBtn, &QPushButton::clicked, this, [this]() {
+        if (server_ && server_->isRunning()) QDesktopServices::openUrl(QUrl(server_->stageUrl()));
+    });
+    browserAddRow->addWidget(copyStageQuickBtn, 1);
+    browserAddRow->addWidget(openStageQuickBtn, 1);
+    s1ExpLay->addLayout(browserAddRow);
     sl->addWidget(step1ExpandedBox_);
 
     // 1B) Paso 1 Compacto (cuando la capa YA está activa y visible en la escena actual)
@@ -449,12 +470,22 @@ void OverlaysDock::buildUi()
     step1CompactLabel_->setWordWrap(false);
     s1CompLay->addWidget(step1CompactLabel_, 1);
 
-    testPulseBtn_ = new QPushButton(QStringLiteral("👁 Probar"), step1CompactBar_);
+    testPulseBtn_ = new QPushButton(QStringLiteral("👁"), step1CompactBar_);
     testPulseBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    testPulseBtn_->setFixedWidth(26);
     testPulseBtn_->setCursor(Qt::PointingHandCursor);
-    testPulseBtn_->setToolTip(QStringLiteral("Muestra durante 3 segundos un aviso verde en OBS para confirmar señal."));
+    testPulseBtn_->setToolTip(QStringLiteral("Probar señal en OBS (aviso verde 3 segundos)"));
     connect(testPulseBtn_, &QPushButton::clicked, this, &OverlaysDock::onTriggerTestPulse);
     s1CompLay->addWidget(testPulseBtn_);
+
+    auto *compactUrlBtn = new QPushButton(QStringLiteral("📋 URL"), step1CompactBar_);
+    compactUrlBtn->setObjectName(QStringLiteral("GhostBtn"));
+    compactUrlBtn->setCursor(Qt::PointingHandCursor);
+    compactUrlBtn->setToolTip(QStringLiteral("Copiar URL de la capa transparente (/stage) para Fuente de Navegador OBS o navegador"));
+    connect(compactUrlBtn, &QPushButton::clicked, this, [this, compactUrlBtn]() {
+        if (server_) copyToClipboardWithFeedback(server_->stageUrl(), compactUrlBtn);
+    });
+    s1CompLay->addWidget(compactUrlBtn);
 
     compactAllScenesBtn_ = new QPushButton(QStringLiteral("🌐 Todas"), step1CompactBar_);
     compactAllScenesBtn_->setObjectName(QStringLiteral("GhostBtn"));
@@ -620,6 +651,12 @@ void OverlaysDock::buildUi()
     auto *lanInner = new QVBoxLayout(lanUrlsBox_);
     lanInner->setContentsMargins(0, 2, 0, 0);
     lanInner->setSpacing(6);
+
+    // QR nativo directo en el Dock para escanear sin abrir navegador
+    lanQrLabel_ = new QLabel(lanUrlsBox_);
+    lanQrLabel_->setAlignment(Qt::AlignCenter);
+    lanQrLabel_->setStyleSheet(QStringLiteral("QLabel { background-color: #FFFFFF; border-radius: 8px; padding: 5px; border: none; }"));
+    lanInner->addWidget(lanQrLabel_, 0, Qt::AlignCenter);
 
     // Caja corta para escribir a mano en Tablet / Smart TV sin equivocarse
     auto *quickTypeFrame = new QFrame(lanUrlsBox_);
@@ -796,6 +833,9 @@ void OverlaysDock::refreshStatus()
         stageUrlEdit_->setText(server_->stageUrl());
         studioUrlEdit_->setText(server_->studioLocalUrl());
         lanStudioUrlEdit_->setText(server_->studioLanUrl());
+        if (lanQrLabel_) {
+            lanQrLabel_->setPixmap(jvera::core::renderQrPixmap(server_->studioLanUrl(), 144));
+        }
         lanQuickHostLabel_->setText(
             QStringLiteral("%1:%2   •   PIN: %3")
                 .arg(server_->lanIpAddress())
