@@ -1718,9 +1718,10 @@
     const pill = document.getElementById("updatePillBtn");
     if (!pill) return;
     const anyLive = Boolean(appState && (appState.items || []).some(it => it.visible));
+    const obsStreaming = Boolean(appState && appState.obsStreaming);
     const hasUpd = Boolean(updateInfo && updateInfo.hasUpdate);
     const isSkipped = Boolean(updateInfo && updateInfo.latestVersion && updateInfo.latestVersion === updateInfo.skippedVersion);
-    const show = hasUpd && !isSkipped && !anyLive;
+    const show = hasUpd && !isSkipped && !anyLive && !obsStreaming;
     pill.classList.toggle("show", show);
     if (show) {
       pill.textContent = `✨ v${updateInfo.latestVersion}`;
@@ -1732,7 +1733,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.6", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.7", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -5098,12 +5099,20 @@
     forceRemoteLogout("Has cerrado sesión en este dispositivo. Ingresa el PIN para volver a entrar.");
   };
 
+  let obsAttachBannerDismissed = false;
+  window.dismissObsAttachBanner = function () {
+    obsAttachBannerDismissed = true;
+    const banner = document.getElementById("obsAttachBanner");
+    if (banner) banner.style.display = "none";
+  };
+
   function updateObsAttachUi(layer) {
     if (!layer || !serverOnline) return;
     const banner = document.getElementById("obsAttachBanner");
     const bTxt = document.getElementById("obsAttachBannerText");
     const curBtn = document.getElementById("obsAttachCurBtn");
     const modalSt = document.getElementById("infoObsLayerStatus");
+    const connPill = document.getElementById("connPill");
     const p = layer.presence || "missing";
     const sc = layer.currentScene || "actual";
     const tot = Math.max(1, Number(layer.totalScenes || 1));
@@ -5111,33 +5120,34 @@
 
     if (p === "active") {
       if (banner) banner.style.display = "none";
+      if (connPill) connPill.title = `Capa activa en "${sc}" (${cnt}/${tot} escenas) — clic para opciones OBS y Wi-Fi`;
       if (modalSt) {
         modalSt.style.color = "#86efac";
         modalSt.textContent = `✓ Conectado y visible en "${sc}" (${cnt}/${tot} escenas).`;
       }
     } else if (p === "hidden") {
-      if (banner) banner.style.display = "flex";
+      if (banner) banner.style.display = obsAttachBannerDismissed ? "none" : "flex";
       if (bTxt) bTxt.textContent = `👁 La capa está oculta (ojito apagado) en "${sc}".`;
-      if (curBtn) curBtn.textContent = "👁 Activar y Subir Arriba";
+      if (curBtn) curBtn.textContent = "👁 Activar y Subir";
       if (modalSt) {
         modalSt.style.color = "#fde68a";
-        modalSt.textContent = `👁 Capa oculta (ojito apagado) en "${sc}". Pulsa Conectar para activarla.`;
+        modalSt.textContent = `👁 Capa oculta (ojito apagado) en "${sc}". Pulsa Activar para mostrarla.`;
       }
     } else if (p === "other_scene") {
-      if (banner) banner.style.display = "flex";
-      if (bTxt) bTxt.textContent = `⚠️ Falta la capa en la escena "${sc}" (solo está en ${cnt}/${tot} escenas).`;
-      if (curBtn) curBtn.textContent = "➕ Agregar a esta Escena";
+      // No mostrar banner alarmante: muchas escenas (Intro, Video, Pantalla negra) no llevan overlays a propósito
+      if (banner) banner.style.display = "none";
+      if (connPill) connPill.title = `Conectada en ${cnt}/${tot} escenas (no añadida en "${sc}") — clic si deseas añadirla aquí`;
       if (modalSt) {
-        modalSt.style.color = "#fde68a";
-        modalSt.textContent = `⚠️ Falta en "${sc}" (${cnt}/${tot} escenas conectadas).`;
+        modalSt.style.color = "#93c5fd";
+        modalSt.textContent = `ℹ️ Conectada en ${cnt}/${tot} escenas de OBS (no añadida en "${sc}").`;
       }
     } else {
-      if (banner) banner.style.display = "flex";
-      if (bTxt) bTxt.textContent = `⚠️ Paso 1 pendiente: conecta la capa transparente en OBS ("${sc}") para ver tus gráficos al aire.`;
-      if (curBtn) curBtn.textContent = "➕ Conectar Escena Actual";
+      if (banner) banner.style.display = obsAttachBannerDismissed ? "none" : "flex";
+      if (bTxt) bTxt.textContent = `💡 Conecta la capa de Overlays en OBS ("${sc}") o copia la URL del navegador.`;
+      if (curBtn) curBtn.textContent = "➕ Escena Actual";
       if (modalSt) {
-        modalSt.style.color = "#fde68a";
-        modalSt.textContent = `⚠️ Aún no está agregada en OBS. Pulsa '➕ Conectar Escena Actual' (1 clic).`;
+        modalSt.style.color = "#93c5fd";
+        modalSt.textContent = `ℹ️ Aún no añadida en OBS. Pulsa '➕ Añadir a Escena Actual' o copia la URL del navegador.`;
       }
     }
   }

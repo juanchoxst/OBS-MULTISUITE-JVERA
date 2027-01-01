@@ -6,6 +6,16 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.7
+
+- **Correcciones de estabilidad y UX (auditoría completa):**
+  - Eliminado crash `ReferenceError` al alternar guías SMPTE / Móvil / 9:16 en Overlays Studio.
+  - **`↗ Abrir en Navegador`** desde clientes Wi-Fi remotos ahora abre la IP real del servidor (`location.origin/stage`) en vez de `127.0.0.1`.
+  - Arrastrar un overlay en el lienzo guarda también su posición X/Y en `templateOverrides`.
+  - Eliminado el aviso amarillo intrusivo en Overlays Web cuando cambias a una escena de OBS que intencionalmente no lleva overlays (ahora el banner inicial es discreto, azul y descartable con `✕`).
+  - Notificación discreta de actualizaciones validada (oculta automáticamente mientras OBS transmite o hay overlays en aire, sin popups invasivos).
+  - Multi-RTMP oculta el QR cuando está en modo `"Solo este PC"` (`127.0.0.1`); Overlays Dock deshabilita sus botones rápidos al detener el servidor; barra de plantillas y selector de Biblia móvil sin recortes.
+
 ## 1.0.6
 
 - **Cliente Wi-Fi de Overlays 100% completo (paridad total con la PC madre):**

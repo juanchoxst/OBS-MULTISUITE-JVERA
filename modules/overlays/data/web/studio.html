@@ -34,7 +34,7 @@
     <img src="./favicon.png" class="brand-mark-img" alt="JV" />
     <div class="brand-titles">
       <strong style="font-size:13px;">JVERA Overlays Studio</strong>
-      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.6</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
+      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.7</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
     </div>
     <span id="connPill" class="conn-pill" style="cursor:pointer;" onclick="openModal('connectModal')" title="Conectar a escena de OBS, abrir en navegador o activar Control Wi-Fi">● OBS</span>
     <span id="topLiveCountPill" class="top-live-pill" title="Overlays actualmente visibles en OBS">0 EN AIRE</span>
@@ -110,15 +110,16 @@
       </div>
     </div>
 
-    <!-- BARRA DE CONEXIÓN OBS 1-CLIC (SE OCULTA AUTOMÁTICAMENTE CUANDO LA CAPA ESTÁ ACTIVA EN OBS) -->
-    <div id="obsAttachBanner" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#2b2110; border:1px solid #d97706; border-radius:8px; padding:6px 10px;">
-      <span id="obsAttachBannerText" style="font-size:11.5px; color:#fde68a; font-weight:700;">⚠️ La capa de Overlays aún no está conectada en tu escena actual de OBS.</span>
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+    <!-- BARRA DISCRETA DE CONEXIÓN OBS 1-CLIC (SOLO SI NO ESTÁ EN OBS O TIENE OJITO APAGADO; DESCARTABLE) -->
+    <div id="obsAttachBanner" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:#121d33; border:1px solid #28457a; border-radius:8px; padding:6px 10px;">
+      <span id="obsAttachBannerText" style="font-size:11.5px; color:#bae6fd; font-weight:700;">💡 Conecta la capa de Overlays en OBS cuando estés listo.</span>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <button id="obsAttachCurBtn" class="btn btn-sm btn-green" onclick="attachOverlayInObs('current')">➕ Escena Actual</button>
         <button class="btn btn-sm" onclick="attachOverlayInObs('all')">🌐 Todas las Escenas</button>
         <button class="btn btn-sm btn-blue" onclick="copyTextById('infoStageUrl')" title="Copiar URL para agregar manualmente como Fuente de Navegador en OBS">📋 URL Navegador</button>
         <button class="btn btn-sm" onclick="openStageInBrowser()" title="Abrir capa transparente en una pestaña del navegador">↗ Abrir Capa</button>
         <button class="btn btn-sm" onclick="sendObsTestPulse()" title="Muestra un aviso verde de 3 segundos en OBS para confirmar señal">👁 Probar</button>
+        <button class="btn btn-sm" onclick="dismissObsAttachBanner()" title="Ocultar este aviso">✕</button>
       </div>
     </div>
 
@@ -575,7 +576,7 @@
     <div class="box-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <strong style="font-size:12.5px;">🔄 Actualizaciones de JVERA OBS MultiSuite</strong>
-        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.6</span>
+        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.7</span>
       </div>
       <div id="updMsgModal" style="font-size:11.5px;color:#cbd5e1;line-height:1.45;">
         Comprueba si hay una nueva versión oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.

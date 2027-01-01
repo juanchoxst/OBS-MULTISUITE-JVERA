@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(iglesia-obs-suite
-    VERSION 1.0.6
+    VERSION 1.0.7
     DESCRIPTION "JVERA OBS MultiSuite — Suite modular nativa para OBS Studio por Juan Vera (Juda Services)"
     LANGUAGES CXX C
 )
