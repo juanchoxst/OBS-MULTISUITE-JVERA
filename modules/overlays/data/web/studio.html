@@ -14,14 +14,17 @@
 <!-- PANTALLA DE DESBLOQUEO CON PIN (SOLO PARA CONEXIONES WI-FI LAN) -->
 <div id="pinLockOverlay" class="pin-lock-overlay">
   <div class="pin-card">
-    <div style="font-size:30px;">🔐</div>
-    <h2 style="margin:4px 0 0; font-size:18px;">Acceso Protegido por Wi-Fi</h2>
-    <p style="margin:6px 0 12px; color:#94a3b8; font-size:12px; line-height:1.45;">
-      Ingresa el <strong>PIN de 6 dígitos</strong> que aparece en el panel <em>JVERA Overlays • Studio</em> dentro de OBS Studio.
+    <div style="display:flex; align-items:center; justify-content:center; gap:9px; margin-bottom:6px;">
+      <img src="./favicon.png" class="brand-mark-img" style="width:34px; height:34px;" alt="JV" />
+      <span style="font-size:11px; font-weight:800; letter-spacing:0.1em; color:#38bdf8; text-transform:uppercase;">JVERA Overlays · Wi-Fi</span>
+    </div>
+    <h2 style="margin:2px 0 0; font-size:19px;">Control Remoto con PIN</h2>
+    <p style="margin:6px 0 14px; color:#94a3b8; font-size:12px; line-height:1.45;">
+      Introduce el <strong>PIN de acceso</strong> que aparece en <em>JVERA Overlays</em> en el PC de OBS para controlar Biblia, predicadores y overlays en vivo.
     </p>
-    <input id="pinInput" class="pin-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
-    <div id="pinError" style="color:#f87171; font-size:11.5px; min-height:16px; margin-top:4px;"></div>
-    <button class="btn btn-blue" style="width:100%; padding:10px; margin-top:6px;" onclick="submitLanPin()">Desbloquear Estudio</button>
+    <input id="pinInput" class="pin-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="••••••" />
+    <div id="pinError" style="color:#fbbf24; font-size:11.5px; min-height:18px; margin-top:6px; font-weight:600;"></div>
+    <button id="btnSubmitPin" class="btn btn-blue" style="width:100%; padding:11px; margin-top:6px; font-size:13px;" onclick="submitLanPin()">Entrar al Estudio</button>
   </div>
 </div>
 
@@ -31,7 +34,7 @@
     <img src="./favicon.png" class="brand-mark-img" alt="JV" />
     <div class="brand-titles">
       <strong style="font-size:13px;">JVERA Overlays Studio</strong>
-      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.2</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
+      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.3</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
     </div>
     <span id="connPill" class="conn-pill">● OBS</span>
     <span id="topLiveCountPill" class="top-live-pill" title="Overlays actualmente visibles en OBS">0 EN AIRE</span>
@@ -46,12 +49,17 @@
     <button class="btn btn-sm top-desk-only" onclick="openModal('brandModal')" title="Colores, logo y fuente de tu iglesia">🎨 Marca</button>
     <button class="btn btn-sm top-desk-only" onclick="openModal('themesModal')" title="Importar y exportar proyectos o paquetes de plantillas">📦 Proyecto</button>
     <button id="btnWifiTop" class="btn btn-sm" onclick="openModal('connectModal')" title="Control desde tablet, móvil u otro PC por Wi-Fi y conexión con OBS">📱 Control Wi-Fi</button>
+    <button id="btnFullscreenTop" class="btn btn-sm" onclick="toggleFullscreenMode()" title="Pantalla completa" style="display:none;">⛶</button>
+    <button id="btnRemoteLogoutTop" class="btn btn-sm btn-red" onclick="logoutRemoteSession()" title="Cerrar sesión en este dispositivo" style="display:none;">🔒 Salir</button>
     <button class="btn btn-sm top-desk-only" onclick="openModal('aboutModal')" title="Actualizaciones y Acerca de Juan Vera · Juda Services">ℹ</button>
     <button class="btn btn-sm btn-red top-desk-only" onclick="clearAllLive()" title="Atajo de pánico: Shift + ESC">■ OCULTAR TODO</button>
   </div>
 </header>
 
 <main class="workspace">
+  <!-- BARRA RÁPIDA DE CAPAS SOLO PARA MÓVIL/TABLET (CAMBIAR ENTRE PREDICADOR, BIBLIA, CINTILLO, OFRENDAS EN 1 TOQUE) -->
+  <div id="mobileOverlayBar" class="mob-overlay-bar" aria-label="Cambiar overlay activo"></div>
+
   <!-- IZQUIERDA: ESCALETA EN VIVO LIMPIA + MENU + AGREGAR OVERLAY -->
   <aside class="panel-left">
     <div class="sec-hdr">
@@ -254,13 +262,13 @@
     </div>
   </section>
 
-  <!-- DERECHA: INSPECTOR COMPLETO -->
+  <!-- DERECHA: INSPECTOR SIMPLIFICADO (3 PESTAÑAS HUMANAS + AVANZADO COLAPSABLE) -->
   <aside class="panel-right">
+    <div id="inspContextBar" class="insp-context-bar"></div>
     <div class="insp-tabs">
-      <button class="insp-tab active" id="itab-content" onclick="switchInspTab('content')">Contenido</button>
-      <button class="insp-tab" id="itab-style" onclick="switchInspTab('style')">Colores</button>
-      <button class="insp-tab" id="itab-typo" onclick="switchInspTab('typo')">Fuentes</button>
-      <button class="insp-tab" id="itab-pos" onclick="switchInspTab('pos')">Pos / Anim</button>
+      <button class="insp-tab active" id="itab-content" onclick="switchInspTab('content')">📝 Contenido</button>
+      <button class="insp-tab" id="itab-style" onclick="switchInspTab('style')">🎨 Diseño</button>
+      <button class="insp-tab" id="itab-pos" onclick="switchInspTab('pos')">📐 Posición</button>
     </div>
     <div id="inspectorBody" class="insp-body"></div>
     <div id="inspSaveFooter" class="insp-save-footer">
@@ -492,6 +500,10 @@
           <div style="font-size:10.5px; color:#86efac; font-weight:800;">
             ● Escuchando en red local • <span id="infoClientsCount">0 dispositivo(s)</span>
           </div>
+          <div id="wifiIpSelectWrap" class="field" style="gap:3px; display:none;">
+            <label style="font-size:10.5px;" for="wifiIpSelect">Red / IP de este PC (si usas cable + Wi-Fi):</label>
+            <select id="wifiIpSelect" onchange="onWifiIpChanged(this.value)" style="font-family:'JetBrains Mono',Consolas,monospace; font-size:11.5px; font-weight:700;"></select>
+          </div>
           <div class="field" style="gap:3px;">
             <label style="font-size:10.5px;">Dirección para abrir en tablet, móvil u otro PC:</label>
             <div style="display:flex; gap:6px; align-items:center;">
@@ -530,7 +542,7 @@
     </div>
 
     <!-- 2. CAPA TRANSPARENTE EN OBS STUDIO -->
-    <div class="box-card">
+    <div id="connectObsBoxCard" class="box-card">
       <strong style="font-size:12px;">🎬 Conexión con OBS Studio (Capa 1920×1080)</strong>
       <div id="infoObsLayerStatus" style="font-size:11.5px; color:#fde68a; font-weight:700;"></div>
       <div id="infoStageUrl" class="url-box">http://127.0.0.1:4480/stage</div>
@@ -556,7 +568,7 @@
     <div class="box-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <strong style="font-size:12.5px;">🔄 Actualizaciones de JVERA OBS MultiSuite</strong>
-        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.2</span>
+        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.3</span>
       </div>
       <div id="updMsgModal" style="font-size:11.5px;color:#cbd5e1;line-height:1.45;">
         Comprueba si hay una nueva versión oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.
@@ -620,13 +632,13 @@
   </div>
 </div>
 
-<!-- BARRA TÁCTIL INFERIOR PARA TABLETS / MÓVILES (<=1024px) -->
-<nav id="mobileTabBar" class="mobile-tab-bar" aria-label="Control rápido móvil">
-  <button class="mob-nav-btn active" data-mob-view="bible" onclick="setMobilePane('bible')">📖 Biblia</button>
+<!-- BARRA TÁCTIL INFERIOR PARA TABLETS / MÓVILES / CONTROL REMOTO IP (<=1024px) -->
+<nav id="mobileTabBar" class="mobile-tab-bar" aria-label="Control remoto móvil">
   <button class="mob-nav-btn" data-mob-view="rundown" onclick="setMobilePane('rundown')">📋 Escaleta</button>
+  <button class="mob-nav-btn active" data-mob-view="bible" onclick="setMobilePane('bible')">📖 Biblia</button>
+  <button class="mob-nav-btn" data-mob-view="templates" onclick="setMobilePane('templates')">🎨 Plantillas</button>
   <button class="mob-nav-btn" data-mob-view="edit" onclick="setMobilePane('edit')">✏️ Editar</button>
-  <button class="mob-nav-btn" data-mob-view="stage" onclick="setMobilePane('stage')">📺 Previo</button>
-  <button class="mob-nav-btn mob-panic" onclick="clearAllLive()">■ Todo Off</button>
+  <button class="mob-nav-btn mob-panic" onclick="clearAllLive()">■ Off</button>
 </nav>
 
 <div id="jvToastWrap" class="jv-toast-wrap" aria-live="polite"></div>

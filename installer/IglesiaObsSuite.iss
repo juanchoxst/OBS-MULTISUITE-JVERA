@@ -1,5 +1,5 @@
 ﻿; ============================================================================
-; JVERA OBS MultiSuite v1.0.2 — Instalador y Desinstalador Selectivo Pro
+; JVERA OBS MultiSuite v1.0.3 — Instalador y Desinstalador Selectivo Pro
 ; Desarrollado por Juan Vera — Juda Services (https://judaservices.com)
 ; ============================================================================
 ; 1. 3 Utilidades 100% independientes seleccionables al instalar Y al desinstalar:
@@ -15,7 +15,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
 #endif
 
 #ifndef StageDir

@@ -52,6 +52,7 @@ private:
     QLabel *statusPill_ = nullptr;
 
     SparklineWidget *sparkline_ = nullptr;
+    QWidget *metricsRowWidget_ = nullptr;
     QLabel *bitrateLabel_ = nullptr;
     QLabel *fpsLabel_ = nullptr;
     QLabel *uptimeLabel_ = nullptr;

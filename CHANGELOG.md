@@ -6,6 +6,16 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.3
+
+- **Overlays Studio — Control Remoto IP Wi-Fi completo y personalización al 100%:**
+  - Paridad completa en tablet y móvil (`<= 1024px`) con barra inferior de 5 pestañas (`Escaleta`, `Biblia`, `Plantillas`, `Editar`, `Off`), selector superior de capas en 1 toque, botones remotos `QR`, pantalla completa (`⛶`) y `Salir` (`🔒`), más selector multi-IP en equipos con cable + Wi-Fi.
+  - Flujo de guardado y Predicadores corregido de raíz: guardar predicador en Directorio, guardar/editar plantillas propias, agregar/duplicar/eliminar overlays y Cola de Prédica ahora persisten de inmediato en OBS y se sincronizan en vivo con todas las tablets.
+  - Inspector reorganizado en 3 pestañas humanas (`Contenido`, `Diseño`, `Posición`) con paletas rápidas, 6 selectores de color directos, tipografía visual precargada, borradores en vivo (`🔄 Actualizar en Aire`) y desplegables avanzados persistentes (corregido colapso flex en pantallas compactas).
+- **Docks de OBS ultra-compactos (`Multi-RTMP` y `Overlays`):**
+  - Ancho mínimo reducido a `256px` en ambos paneles para liberar espacio de trabajo en OBS.
+  - Cabeceras unificadas compactas, tarjetas de canal ~50% más bajas en reposo en Multi-RTMP (ocultando métricas y gráfica hasta estar en vivo) y acceso directo `🎨 Abrir Estudio Web` + crédito discreto a `JudaServices.com` en Overlays.
+
 ## 1.0.2
 
 - **Persistencia atómica y manejo real de errores en disco en los 3 módulos:** `Multi-RTMP` (`saveConfig` + aviso `configSaveFailed` + cancelación segura de sincronización pendiente), `Overlays Studio` (`setState` / `saveStateToDisk` / `hideAllItems` transaccionales y sincronización robusta en `studio-app.js` / `stage.html`) y `Letras & Proyección` (`setLibrary` / `saveLibrary` transaccionales).

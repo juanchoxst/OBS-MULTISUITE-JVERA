@@ -152,45 +152,46 @@ inline QString dockStyleSheet()
             background-color: #111520;
             color: #F1F5F9;
             font-family: "Segoe UI", "Inter", sans-serif;
-            font-size: 12px;
+            font-size: 11.5px;
         }
         QFrame#BrandStrip {
             background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #151E33, stop:1 #1A2236);
             border: 1px solid #2A3A5C;
-            border-radius: 10px;
+            border-radius: 9px;
         }
         QFrame#BroadcastHeaderCard {
             background-color: #181E2C;
             border: 1px solid #2A344B;
-            border-radius: 11px;
+            border-radius: 9px;
         }
         QLabel#HeaderTitle {
-            font-size: 13px;
+            font-size: 11.5px;
             font-weight: 700;
             color: #F8FAFC;
         }
         QLabel#HeaderSub {
-            font-size: 11px;
+            font-size: 10px;
             color: #94A3B8;
         }
         QProgressBar#UploadMeter {
             background-color: #0D1119;
             border: 1px solid #253047;
-            border-radius: 5px;
-            height: 8px;
+            border-radius: 3px;
+            max-height: 5px;
+            min-height: 5px;
             text-align: center;
         }
         QProgressBar#UploadMeter::chunk {
             background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #22C55E, stop:0.65 #38BDF8, stop:1 #2563EB);
-            border-radius: 4px;
+            border-radius: 2px;
         }
         QPushButton#BtnStartAll {
             background-color: #16A34A;
             color: #FFFFFF;
             border: none;
-            border-radius: 8px;
-            padding: 9px 14px;
-            font-size: 12px;
+            border-radius: 7px;
+            padding: 5px 8px;
+            font-size: 11px;
             font-weight: 700;
         }
         QPushButton#BtnStartAll:hover {
@@ -204,9 +205,9 @@ inline QString dockStyleSheet()
             background-color: #DC2626;
             color: #FFFFFF;
             border: none;
-            border-radius: 8px;
-            padding: 9px 14px;
-            font-size: 12px;
+            border-radius: 7px;
+            padding: 5px 8px;
+            font-size: 11px;
             font-weight: 700;
         }
         QPushButton#BtnStopAll:hover {
@@ -220,8 +221,9 @@ inline QString dockStyleSheet()
             background-color: #2563EB;
             color: #FFFFFF;
             border: none;
-            border-radius: 8px;
-            padding: 8px 14px;
+            border-radius: 7px;
+            padding: 5px 9px;
+            font-size: 11px;
             font-weight: 700;
         }
         QPushButton#BtnPrimary:hover {
@@ -231,8 +233,9 @@ inline QString dockStyleSheet()
             background-color: #1D2434;
             color: #CBD5E1;
             border: 1px solid #2F3B54;
-            border-radius: 7px;
-            padding: 6px 10px;
+            border-radius: 6px;
+            padding: 4px 7px;
+            font-size: 10.5px;
             font-weight: 600;
         }
         QPushButton#BtnGhost:hover {
@@ -246,13 +249,13 @@ inline QString dockStyleSheet()
         }
         QCheckBox#SyncCheck {
             color: #CBD5E1;
-            font-size: 11px;
-            spacing: 7px;
+            font-size: 10.5px;
+            spacing: 5px;
         }
         QCheckBox#SyncCheck::indicator {
-            width: 16px;
-            height: 16px;
-            border-radius: 4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
             border: 1px solid #475569;
             background-color: #0D1119;
         }
@@ -263,7 +266,7 @@ inline QString dockStyleSheet()
         QFrame#EmptyStateCard {
             background-color: #161C29;
             border: 1px dashed #334566;
-            border-radius: 12px;
+            border-radius: 10px;
         }
         QScrollArea#CardScrollArea {
             border: none;

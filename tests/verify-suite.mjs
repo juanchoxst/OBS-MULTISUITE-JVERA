@@ -1360,6 +1360,28 @@ test("Servidor Wi-Fi seguro: activar/desactivar, cambio PIN con cierre inmediato
   assert.equal(ovDock.includes("studioLanAuthenticatedUrl"), false, "overlays-dock.cpp no debe exponer ?pin= en texto plano en enlaces Wi-Fi");
 });
 
+test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP picker + logout) y Multi-RTMP Dock compacto", () => {
+  const srvCpp = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "overlay-server.cpp"), "utf8");
+  const studioHtml = fs.readFileSync(path.join(WEB, "studio.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+  const studioCss = fs.readFileSync(path.join(WEB, "styles-studio.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  assert.ok(srvCpp.includes('info[QStringLiteral("lanIps")]'), "overlay-server.cpp debe exponer lanIps para seleccion de red/IP en equipos multi-NIC");
+  assert.ok(studioHtml.includes('id="mobileOverlayBar"') && studioHtml.includes('data-mob-view="templates"') && studioHtml.includes('data-mob-view="edit"'), "Faltan pestañas moviles/remotas de Plantillas, Editor y selector rapido de capas");
+  assert.ok(studioHtml.includes('id="btnRemoteLogoutTop"') && studioHtml.includes('id="btnFullscreenTop"') && studioHtml.includes('id="wifiIpSelect"'), "Faltan botones remotos Salir/Fullscreen o selector multi-IP en studio.html");
+  assert.ok(studioJs.includes("QUICK_PALETTES") && studioJs.includes("renderMobileOverlayBar") && studioJs.includes("onWifiIpChanged") && studioJs.includes("toggleFullscreenMode"), "Faltan paletas rapidas, barra movil de capas, selector IP o fullscreen en studio-app.js");
+  assert.ok(studioJs.includes('class="adv-details"') && studioJs.includes("__setAdvOpen") && studioJs.includes("__uPreacherTitle"), "El Inspector debe preservar estado de adv-details, sincronizar titulo del predicador y persistir presets");
+  assert.ok(studioJs.includes('window.manualSaveNow({ keepDrafts: isSelectedUsingDraft() })'), "Guardar predicador en directorio debe persistir realmente en el servidor");
+  assert.equal(/backdrop-filter/i.test(studioCss), false, "styles-studio.css debe mantener 0% backdrop-filter");
+
+  const rtmpDock = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "ui", "multi-rtmp-dock.cpp"), "utf8");
+  const rtmpCard = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "ui", "stream-card-widget.cpp"), "utf8");
+  const ovDock = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "ui", "overlays-dock.cpp"), "utf8");
+  assert.ok(rtmpDock.includes("setMinimumWidth(256)"), "MultiRtmpDock debe permitir anchos estrechos (256px) en docks pequeños de OBS");
+  assert.ok(ovDock.includes("setMinimumWidth(256)") && ovDock.includes("judaservices.com"), "OverlaysDock debe ser compacto (256px) y conservar enlace discreto a JudaServices");
+  assert.ok(rtmpCard.includes("metricsRowWidget_->setVisible(live)"), "StreamCardWidget debe ocultar la fila de metricas en reposo para ahorrar altura en OBS");
+});
+
 console.log(`\nResultado: ${passed} pruebas aprobadas.`);
 if (process.exitCode) {
   process.exit(process.exitCode);

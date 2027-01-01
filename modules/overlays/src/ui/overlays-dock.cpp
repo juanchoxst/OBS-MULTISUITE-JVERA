@@ -53,37 +53,37 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
     : QWidget(parent), server_(server)
 {
     setObjectName(QStringLiteral("JveraOverlaysDock"));
-    setMinimumWidth(330);
+    setMinimumWidth(256);
     setStyleSheet(QStringLiteral(R"(
         QWidget#JveraOverlaysDock {
             background-color: #111520;
             color: #F1F5F9;
             font-family: "Segoe UI", sans-serif;
-            font-size: 12px;
+            font-size: 11.5px;
         }
         QFrame#BrandStrip {
             background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #151E33, stop:1 #1A2236);
             border: 1px solid #2A3A5C;
-            border-radius: 10px;
+            border-radius: 9px;
         }
         QFrame#Card {
             background-color: #181E2C;
             border: 1px solid #2A344B;
-            border-radius: 10px;
+            border-radius: 9px;
         }
         QFrame#UrlCard {
             background-color: #141A27;
             border: 1px solid #263148;
-            border-radius: 8px;
+            border-radius: 7px;
         }
         QLineEdit#UrlBox {
             background-color: #0B0F18;
             color: #93C5FD;
             border: 1px solid #25324B;
-            border-radius: 6px;
-            padding: 4px 7px;
+            border-radius: 5px;
+            padding: 3px 6px;
             font-family: "Consolas", "Cascadia Mono", monospace;
-            font-size: 10.5px;
+            font-size: 10px;
             font-weight: 600;
         }
         QTabWidget::pane {
@@ -94,10 +94,10 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
             background-color: #181E2C;
             color: #94A3B8;
             border: 1px solid #2A344B;
-            border-radius: 7px;
-            padding: 6px 11px;
+            border-radius: 6px;
+            padding: 4px 9px;
             margin-right: 4px;
-            font-size: 11px;
+            font-size: 10.5px;
             font-weight: 700;
         }
         QTabBar::tab:selected {
@@ -113,10 +113,10 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
             background-color: #2563EB;
             color: #FFFFFF;
             border: none;
-            border-radius: 8px;
-            padding: 8px 11px;
+            border-radius: 7px;
+            padding: 5px 9px;
             font-weight: 700;
-            font-size: 11.5px;
+            font-size: 11px;
         }
         QPushButton#PrimaryBtn:hover { background-color: #1D4ED8; }
         QPushButton#PrimaryBtn:disabled { background-color: #1E293B; color: #64748B; }
@@ -124,10 +124,10 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
             background-color: #16A34A;
             color: #FFFFFF;
             border: none;
-            border-radius: 8px;
-            padding: 8px 10px;
+            border-radius: 7px;
+            padding: 5px 8px;
             font-weight: 700;
-            font-size: 11.5px;
+            font-size: 11px;
         }
         QPushButton#GreenBtn:hover { background-color: #15803D; }
         QPushButton#GreenBtn:disabled { background-color: #1E293B; color: #64748B; }
@@ -135,10 +135,10 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
             background-color: #DC2626;
             color: #FFFFFF;
             border: none;
-            border-radius: 7px;
-            padding: 6px 10px;
+            border-radius: 6px;
+            padding: 4px 8px;
             font-weight: 700;
-            font-size: 11px;
+            font-size: 10.5px;
         }
         QPushButton#RedBtn:hover { background-color: #B91C1C; }
         QPushButton#RedBtn:disabled { background-color: #3A1D21; color: #94A3B8; }
@@ -146,14 +146,14 @@ OverlaysDock::OverlaysDock(OverlayServer *server, QWidget *parent)
             background-color: #212838;
             color: #CBD5E1;
             border: 1px solid #323D54;
-            border-radius: 7px;
-            padding: 5px 9px;
-            font-size: 11px;
+            border-radius: 6px;
+            padding: 4px 7px;
+            font-size: 10.5px;
             font-weight: 600;
         }
         QPushButton#GhostBtn:hover { background-color: #2D374D; color: #FFFFFF; }
         QPushButton#GhostBtn:disabled { color: #64748B; background-color: #161B26; }
-        QCheckBox { color: #E2E8F0; font-size: 11px; font-weight: 600; spacing: 7px; }
+        QCheckBox { color: #E2E8F0; font-size: 10.5px; font-weight: 600; spacing: 6px; }
         QScrollArea { border: none; background: transparent; }
     )"));
 
@@ -280,76 +280,66 @@ QFrame *OverlaysDock::createUrlRowCard(QWidget *parent,
 void OverlaysDock::buildUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(9, 9, 9, 9);
-    root->setSpacing(8);
+    root->setContentsMargins(6, 6, 6, 6);
+    root->setSpacing(5);
 
-    // 0. Cinta de marca + botón rápido Detener/Iniciar servidor
+    // 0. Cabecera unificada ultra-compacta: Marca JV + Estado + IPs + Detener/Iniciar + Capa OBS
     auto *brandStrip = new QFrame(this);
     brandStrip->setObjectName(QStringLiteral("BrandStrip"));
-    auto *bsL = new QHBoxLayout(brandStrip);
-    bsL->setContentsMargins(9, 7, 9, 7);
-    bsL->setSpacing(8);
+    auto *bsOuter = new QVBoxLayout(brandStrip);
+    bsOuter->setContentsMargins(8, 6, 8, 6);
+    bsOuter->setSpacing(4);
+
+    auto *bsL = new QHBoxLayout();
+    bsL->setSpacing(6);
 
     auto *brandLogo = new QLabel(brandStrip);
-    brandLogo->setFixedSize(28, 28);
-    brandLogo->setPixmap(jvera::core::loadBrandPixmap("web/favicon.png", 28));
+    brandLogo->setFixedSize(20, 20);
+    brandLogo->setPixmap(jvera::core::loadBrandPixmap("web/favicon.png", 20));
     bsL->addWidget(brandLogo);
 
-    auto *brandTextCol = new QVBoxLayout();
-    brandTextCol->setSpacing(0);
-    auto *brandTitle = new QLabel(QStringLiteral("JVERA Overlays & Biblia"), brandStrip);
-    brandTitle->setStyleSheet(QStringLiteral("font-size: 12.5px; font-weight: 800; color: #F8FAFC; border: none;"));
-    auto *brandSub = new QLabel(
-        QStringLiteral("v%1 • Juan Vera · JudaServices.com").arg(QString::fromUtf8(JVERA_OVERLAYS_VERSION)),
-        brandStrip);
-    brandSub->setStyleSheet(QStringLiteral("font-size: 10px; font-weight: 600; color: #38BDF8; border: none;"));
-    brandTextCol->addWidget(brandTitle);
-    brandTextCol->addWidget(brandSub);
-    bsL->addLayout(brandTextCol, 1);
+    auto *brandTitle = new QLabel(QStringLiteral("JVERA Overlays"), brandStrip);
+    brandTitle->setStyleSheet(QStringLiteral("font-size: 11.5px; font-weight: 800; color: #F8FAFC; border: none;"));
+    brandTitle->setToolTip(QStringLiteral("JVERA Overlays & Biblia v%1 • Juan Vera · JudaServices.com")
+                               .arg(QString::fromUtf8(JVERA_OVERLAYS_VERSION)));
+    bsL->addWidget(brandTitle, 1);
 
-    toggleServerBtn_ = new QPushButton(QStringLiteral("⏹ Detener"), brandStrip);
+    auto *quickLinksJumpBtn = new QPushButton(QStringLiteral("📡 Wi-Fi"), brandStrip);
+    quickLinksJumpBtn->setObjectName(QStringLiteral("GhostBtn"));
+    quickLinksJumpBtn->setCursor(Qt::PointingHandCursor);
+    quickLinksJumpBtn->setToolTip(QStringLiteral("Ver IPs, URLs para OBS y control remoto Wi-Fi"));
+    connect(quickLinksJumpBtn, &QPushButton::clicked, this, [this]() {
+        if (tabs_) tabs_->setCurrentIndex(1);
+    });
+    bsL->addWidget(quickLinksJumpBtn);
+
+    toggleServerBtn_ = new QPushButton(QStringLiteral("⏹"), brandStrip);
     toggleServerBtn_->setCursor(Qt::PointingHandCursor);
     toggleServerBtn_->setToolTip(QStringLiteral("Detiene o inicia el servidor local para liberar RAM y puerto."));
     connect(toggleServerBtn_, &QPushButton::clicked, this, &OverlaysDock::onToggleServerRunning);
     bsL->addWidget(toggleServerBtn_);
-    root->addWidget(brandStrip);
-
-    // 1. Barra compacta de estado + detección de capa OBS
-    auto *hdrCard = new QFrame(this);
-    hdrCard->setObjectName(QStringLiteral("Card"));
-    auto *hl = new QVBoxLayout(hdrCard);
-    hl->setContentsMargins(10, 8, 10, 8);
-    hl->setSpacing(4);
+    bsOuter->addLayout(bsL);
 
     auto *topRow = new QHBoxLayout();
-    topRow->setSpacing(6);
-    statusDot_ = new QLabel(QStringLiteral("●"), hdrCard);
-    statusDot_->setStyleSheet(QStringLiteral("font-size: 14px; color: #22C55E; border: none;"));
-    statusTitle_ = new QLabel(QStringLiteral("ACTIVO"), hdrCard);
-    statusTitle_->setStyleSheet(QStringLiteral("font-size: 12px; font-weight: 800; color: #F8FAFC; border: none;"));
+    topRow->setSpacing(5);
+    statusDot_ = new QLabel(QStringLiteral("●"), brandStrip);
+    statusDot_->setStyleSheet(QStringLiteral("font-size: 11px; color: #22C55E; border: none;"));
+    statusTitle_ = new QLabel(QStringLiteral("ACTIVO"), brandStrip);
+    statusTitle_->setStyleSheet(QStringLiteral("font-size: 11px; font-weight: 700; color: #F8FAFC; border: none;"));
     topRow->addWidget(statusDot_);
     topRow->addWidget(statusTitle_, 1);
+    bsOuter->addLayout(topRow);
 
-    auto *quickLinksJumpBtn = new QPushButton(QStringLiteral("🔗 Ver IPs"), hdrCard);
-    quickLinksJumpBtn->setObjectName(QStringLiteral("GhostBtn"));
-    quickLinksJumpBtn->setCursor(Qt::PointingHandCursor);
-    quickLinksJumpBtn->setToolTip(QStringLiteral("Ver todas las direcciones (IPs/URLs) para OBS, navegador y tablet Wi-Fi"));
-    connect(quickLinksJumpBtn, &QPushButton::clicked, this, [this]() {
-        if (tabs_) tabs_->setCurrentIndex(1);
-    });
-    topRow->addWidget(quickLinksJumpBtn);
-    hl->addLayout(topRow);
-
-    statusSub_ = new QLabel(hdrCard);
-    statusSub_->setStyleSheet(QStringLiteral("font-size: 10.5px; color: #94A3B8; border: none;"));
+    statusSub_ = new QLabel(brandStrip);
+    statusSub_->setStyleSheet(QStringLiteral("font-size: 10px; color: #94A3B8; border: none;"));
     statusSub_->setWordWrap(true);
-    hl->addWidget(statusSub_);
+    bsOuter->addWidget(statusSub_);
 
-    obsLinkBadge_ = new QLabel(hdrCard);
+    obsLinkBadge_ = new QLabel(brandStrip);
     obsLinkBadge_->setWordWrap(true);
     obsLinkBadge_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    hl->addWidget(obsLinkBadge_);
-    root->addWidget(hdrCard);
+    bsOuter->addWidget(obsLinkBadge_);
+    root->addWidget(brandStrip);
 
     // 1b. Banner de actualización (oculto en vivo)
     updateBanner_ = new QFrame(this);
@@ -409,38 +399,34 @@ void OverlaysDock::buildUi()
     // 2. Pestañas claras: [🎬 Inicio & En Vivo] | [🔗 IPs, Enlaces y Wi-Fi]
     tabs_ = new QTabWidget(this);
 
-    // --- PESTAÑA 1: EN VIVO (FLUJO GUIADO PASO 1 -> PASO 2 + CONTROL RÁPIDO) ---
+    // --- PESTAÑA 1: EN VIVO (COMPACTA PARA DOCK PEQUEÑO EN OBS) ---
     auto *liveTab = new QWidget(tabs_);
     auto *liveLay = new QVBoxLayout(liveTab);
-    liveLay->setContentsMargins(0, 6, 0, 0);
-    liveLay->setSpacing(8);
+    liveLay->setContentsMargins(0, 4, 0, 0);
+    liveLay->setSpacing(5);
 
-    // Tarjeta de inicio rápido 1 -> 2 (Paso 1 auto-colapsa cuando la capa ya está activa en la escena actual)
+    // Tarjeta compacta: Conexión OBS (auto-colapsa) + Abrir Estudio en navegador
     auto *stepsCard = new QFrame(liveTab);
     stepsCard->setObjectName(QStringLiteral("Card"));
     auto *sl = new QVBoxLayout(stepsCard);
-    sl->setContentsMargins(10, 9, 10, 9);
-    sl->setSpacing(6);
+    sl->setContentsMargins(7, 6, 7, 6);
+    sl->setSpacing(5);
 
     // 1A) Paso 1 Expandido (cuando la capa falta por completo)
     step1ExpandedBox_ = new QWidget(stepsCard);
     auto *s1ExpLay = new QVBoxLayout(step1ExpandedBox_);
     s1ExpLay->setContentsMargins(0, 0, 0, 0);
-    s1ExpLay->setSpacing(5);
-
-    auto *step1Lbl = new QLabel(QStringLiteral("PASO 1 · Conectar la capa transparente en OBS"), step1ExpandedBox_);
-    step1Lbl->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 800; color: #86EFAC; border: none;"));
-    s1ExpLay->addWidget(step1Lbl);
+    s1ExpLay->setSpacing(4);
 
     auto *obsAddRow = new QHBoxLayout();
-    obsAddRow->setSpacing(6);
-    addToObsBtn_ = new QPushButton(QStringLiteral("➕ Escena Actual"), step1ExpandedBox_);
+    obsAddRow->setSpacing(4);
+    addToObsBtn_ = new QPushButton(QStringLiteral("➕ Escena"), step1ExpandedBox_);
     addToObsBtn_->setObjectName(QStringLiteral("GreenBtn"));
     addToObsBtn_->setCursor(Qt::PointingHandCursor);
-    addToObsBtn_->setToolTip(QStringLiteral("Crea la Fuente de Navegador arriba de todo, con ojito activo y bloqueada."));
+    addToObsBtn_->setToolTip(QStringLiteral("Conecta la capa transparente arriba de todo en la escena actual (ojito ON y bloqueada)."));
     connect(addToObsBtn_, &QPushButton::clicked, this, &OverlaysDock::onAddBrowserSourceToObs);
 
-    addToAllScenesBtn_ = new QPushButton(QStringLiteral("🌐 Todas las Escenas"), step1ExpandedBox_);
+    addToAllScenesBtn_ = new QPushButton(QStringLiteral("🌐 Todas"), step1ExpandedBox_);
     addToAllScenesBtn_->setObjectName(QStringLiteral("GhostBtn"));
     addToAllScenesBtn_->setCursor(Qt::PointingHandCursor);
     addToAllScenesBtn_->setToolTip(QStringLiteral("Agrega la capa a TODAS tus escenas de OBS para no perder overlays al cambiar cámara."));
@@ -454,19 +440,19 @@ void OverlaysDock::buildUi()
     // 1B) Paso 1 Compacto (cuando la capa YA está activa y visible en la escena actual)
     step1CompactBar_ = new QFrame(stepsCard);
     step1CompactBar_->setStyleSheet(QStringLiteral(
-        "QFrame { background-color: #10251C; border: 1px solid #1E5A3C; border-radius: 7px; }"));
+        "QFrame { background-color: #10251C; border: 1px solid #1E5A3C; border-radius: 6px; }"));
     auto *s1CompLay = new QHBoxLayout(step1CompactBar_);
-    s1CompLay->setContentsMargins(8, 5, 6, 5);
-    s1CompLay->setSpacing(5);
-    step1CompactLabel_ = new QLabel(QStringLiteral("✓ Capa conectada"), step1CompactBar_);
-    step1CompactLabel_->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 700; color: #86EFAC; border: none;"));
-    step1CompactLabel_->setWordWrap(true);
+    s1CompLay->setContentsMargins(6, 4, 5, 4);
+    s1CompLay->setSpacing(4);
+    step1CompactLabel_ = new QLabel(QStringLiteral("✓ OBS OK"), step1CompactBar_);
+    step1CompactLabel_->setStyleSheet(QStringLiteral("font-size: 10px; font-weight: 700; color: #86EFAC; border: none;"));
+    step1CompactLabel_->setWordWrap(false);
     s1CompLay->addWidget(step1CompactLabel_, 1);
 
     testPulseBtn_ = new QPushButton(QStringLiteral("👁 Probar"), step1CompactBar_);
     testPulseBtn_->setObjectName(QStringLiteral("GhostBtn"));
     testPulseBtn_->setCursor(Qt::PointingHandCursor);
-    testPulseBtn_->setToolTip(QStringLiteral("Muestra durante 3 segundos un aviso verde en tu vista previa de OBS para confirmar que la capa está recibiendo señal."));
+    testPulseBtn_->setToolTip(QStringLiteral("Muestra durante 3 segundos un aviso verde en OBS para confirmar señal."));
     connect(testPulseBtn_, &QPushButton::clicked, this, &OverlaysDock::onTriggerTestPulse);
     s1CompLay->addWidget(testPulseBtn_);
 
@@ -482,17 +468,17 @@ void OverlaysDock::buildUi()
     // 1C) Paso 1 Alerta (cuando la capa tiene el ojito apagado o solo existe en otra escena)
     step1AlertBar_ = new QFrame(stepsCard);
     step1AlertBar_->setStyleSheet(QStringLiteral(
-        "QFrame { background-color: #2B2110; border: 1px solid #D97706; border-radius: 7px; }"));
+        "QFrame { background-color: #2B2110; border: 1px solid #D97706; border-radius: 6px; }"));
     auto *s1AlertLay = new QVBoxLayout(step1AlertBar_);
-    s1AlertLay->setContentsMargins(8, 6, 8, 6);
-    s1AlertLay->setSpacing(5);
+    s1AlertLay->setContentsMargins(6, 5, 6, 5);
+    s1AlertLay->setSpacing(4);
     step1AlertLabel_ = new QLabel(step1AlertBar_);
     step1AlertLabel_->setWordWrap(true);
-    step1AlertLabel_->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 700; color: #FDE68A; border: none;"));
+    step1AlertLabel_->setStyleSheet(QStringLiteral("font-size: 10px; font-weight: 700; color: #FDE68A; border: none;"));
     s1AlertLay->addWidget(step1AlertLabel_);
 
     auto *alertBtnRow = new QHBoxLayout();
-    alertBtnRow->setSpacing(5);
+    alertBtnRow->setSpacing(4);
     step1FixBtn_ = new QPushButton(QStringLiteral("➕ Conectar Aquí"), step1AlertBar_);
     step1FixBtn_->setObjectName(QStringLiteral("GreenBtn"));
     step1FixBtn_->setCursor(Qt::PointingHandCursor);
@@ -508,47 +494,36 @@ void OverlaysDock::buildUi()
     step1AlertBar_->setVisible(false);
     sl->addWidget(step1AlertBar_);
 
-    auto *step2Lbl = new QLabel(QStringLiteral("PASO 2 · Abrir Estudio Visual (o copiar URL para navegador)"), stepsCard);
-    step2Lbl->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 800; color: #93C5FD; border: none; padding-top: 2px;"));
-    sl->addWidget(step2Lbl);
-
+    // Botón principal para abrir el Estudio Full HD en el navegador + copiar URL en 1 clic
     auto *openRow = new QHBoxLayout();
-    openRow->setSpacing(6);
-    openStudioBtn_ = new QPushButton(QStringLiteral("🎨 Abrir Estudio Visual"), stepsCard);
+    openRow->setSpacing(4);
+    openStudioBtn_ = new QPushButton(QStringLiteral("🎨 Abrir Estudio Web"), stepsCard);
     openStudioBtn_->setObjectName(QStringLiteral("PrimaryBtn"));
+    openStudioBtn_->setMinimumHeight(28);
     openStudioBtn_->setCursor(Qt::PointingHandCursor);
-    openStudioBtn_->setToolTip(QStringLiteral("Abre el Estudio completo (180 plantillas + Biblia Offline + Control Wi-Fi) en tu navegador."));
+    openStudioBtn_->setToolTip(QStringLiteral("Abre el Estudio completo Full HD (180 plantillas + Biblia Offline + Control Wi-Fi) en tu navegador."));
     connect(openStudioBtn_, &QPushButton::clicked, this, &OverlaysDock::onOpenExternalStudio);
-
     openRow->addWidget(openStudioBtn_, 1);
-    sl->addLayout(openRow);
 
-    // Dirección directa visible en Pestaña 1 para quien prefiera pegarla en Chrome/Edge manualmente
-    auto *quickUrlRow = new QHBoxLayout();
-    quickUrlRow->setSpacing(5);
     quickStudioUrlEdit_ = new QLineEdit(stepsCard);
-    quickStudioUrlEdit_->setObjectName(QStringLiteral("UrlBox"));
-    quickStudioUrlEdit_->setReadOnly(true);
-    quickStudioUrlEdit_->setToolTip(QStringLiteral("Dirección del Estudio Visual para abrir en cualquier navegador de esta PC."));
-    quickUrlRow->addWidget(quickStudioUrlEdit_, 1);
-
+    quickStudioUrlEdit_->setVisible(false);
     quickStudioCopyBtn_ = new QPushButton(QStringLiteral("📋"), stepsCard);
     quickStudioCopyBtn_->setObjectName(QStringLiteral("GhostBtn"));
-    quickStudioCopyBtn_->setFixedWidth(34);
+    quickStudioCopyBtn_->setFixedSize(28, 28);
     quickStudioCopyBtn_->setCursor(Qt::PointingHandCursor);
-    quickStudioCopyBtn_->setToolTip(QStringLiteral("Copiar URL del Estudio Visual"));
+    quickStudioCopyBtn_->setToolTip(QStringLiteral("Copiar dirección del Estudio Web para abrir en Chrome/Edge"));
     connect(quickStudioCopyBtn_, &QPushButton::clicked, this, [this]() {
         if (quickStudioUrlEdit_) copyToClipboardWithFeedback(quickStudioUrlEdit_->text().trimmed(), quickStudioCopyBtn_);
     });
-    quickUrlRow->addWidget(quickStudioCopyBtn_);
-    sl->addLayout(quickUrlRow);
+    openRow->addWidget(quickStudioCopyBtn_);
+    sl->addLayout(openRow);
 
     liveLay->addWidget(stepsCard);
 
     // Control rápido de overlays creados
     auto *quickHdr = new QHBoxLayout();
-    auto *qlbl = new QLabel(QStringLiteral("DISPARO RÁPIDO EN VIVO"), liveTab);
-    qlbl->setStyleSheet(QStringLiteral("font-size: 10px; font-weight: 800; color: #94A3B8;"));
+    auto *qlbl = new QLabel(QStringLiteral("DISPARO RÁPIDO"), liveTab);
+    qlbl->setStyleSheet(QStringLiteral("font-size: 9.5px; font-weight: 800; color: #94A3B8;"));
     quickHdr->addWidget(qlbl, 1);
 
     hideAllBtn_ = new QPushButton(QStringLiteral("■ Ocultar Todo"), liveTab);
@@ -568,7 +543,7 @@ void OverlaysDock::buildUi()
     listContainer_->setStyleSheet(QStringLiteral("background: transparent;"));
     listLayout_ = new QVBoxLayout(listContainer_);
     listLayout_->setContentsMargins(0, 0, 2, 0);
-    listLayout_->setSpacing(6);
+    listLayout_->setSpacing(4);
     listLayout_->addStretch(1);
 
     scrollArea_->setWidget(listContainer_);
@@ -576,24 +551,15 @@ void OverlaysDock::buildUi()
 
     tabs_->addTab(liveTab, QStringLiteral("🎬 En Vivo"));
 
-    // --- PESTAÑA 2: ENLACES / IPs / WI-FI (100% EXPLÍCITO Y COPIABLE) ---
+    // --- PESTAÑA 2: ENLACES / IPs / WI-FI (COMPACTA Y EXPLÍCITA) ---
     auto *linksScroll = new QScrollArea(tabs_);
     linksScroll->setWidgetResizable(true);
     linksScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     auto *linksTab = new QWidget(linksScroll);
     auto *linksLay = new QVBoxLayout(linksTab);
-    linksLay->setContentsMargins(0, 6, 2, 4);
-    linksLay->setSpacing(8);
-
-    auto *introTip = new QLabel(
-        QStringLiteral("💡 Cada dirección tiene un propósito distinto. Si ya pulsaste '➕ Escena Actual', OBS queda conectado automáticamente; usa estas URLs si quieres abrir el control en otro navegador, agregar la fuente manual o usar una tablet."),
-        linksTab);
-    introTip->setWordWrap(true);
-    introTip->setStyleSheet(QStringLiteral(
-        "QLabel { background-color: #0D1628; color: #BAE6FD; border: 1px solid #1E3A5F; "
-        "border-radius: 8px; padding: 7px 9px; font-size: 10.5px; }"));
-    linksLay->addWidget(introTip);
+    linksLay->setContentsMargins(0, 4, 2, 4);
+    linksLay->setSpacing(6);
 
     QPushButton *unusedStageOpen = nullptr;
     auto *stageCard = createUrlRowCard(
@@ -710,30 +676,35 @@ void OverlaysDock::buildUi()
 
     root->addWidget(tabs_, 1);
 
-    // 3. Pie compacto: Guía + Updates + Marca
+    // 3. Pie ultra-compacto y discreto: Guía + Updates + crédito limpio a JudaServices
     auto *footRow = new QHBoxLayout();
-    footRow->setSpacing(5);
+    footRow->setSpacing(4);
 
-    auto *guideBtn = new QPushButton(QStringLiteral("❓ Guía"), this);
+    auto *guideBtn = new QPushButton(QStringLiteral("?"), this);
     guideBtn->setObjectName(QStringLiteral("GhostBtn"));
+    guideBtn->setFixedWidth(26);
     guideBtn->setCursor(Qt::PointingHandCursor);
+    guideBtn->setToolTip(QStringLiteral("Guía rápida de conexión (OBS + Navegador + Tablet Wi-Fi)"));
     connect(guideBtn, &QPushButton::clicked, this, &OverlaysDock::onOpenQuickGuide);
     footRow->addWidget(guideBtn);
 
-    auto *checkUpdBtn = new QPushButton(QStringLiteral("🔄 Updates"), this);
+    auto *checkUpdBtn = new QPushButton(QStringLiteral("🔄"), this);
     checkUpdBtn->setObjectName(QStringLiteral("GhostBtn"));
+    checkUpdBtn->setFixedWidth(26);
     checkUpdBtn->setCursor(Qt::PointingHandCursor);
+    checkUpdBtn->setToolTip(QStringLiteral("Buscar actualizaciones de JVERA OBS MultiSuite"));
     connect(checkUpdBtn, &QPushButton::clicked, this, [this]() {
         if (server_) server_->checkForUpdates(true);
     });
     footRow->addWidget(checkUpdBtn);
 
     auto *creditLbl = new QLabel(
-        QStringLiteral("<a href=\"https://judaservices.com\" style=\"color:#60A5FA;text-decoration:none;font-weight:700;\">JudaServices.com</a>"),
+        QStringLiteral("por <a href=\"https://judaservices.com\" style=\"color:#60A5FA;text-decoration:none;font-weight:700;\">JudaServices.com</a>"),
         this);
     creditLbl->setOpenExternalLinks(true);
     creditLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    creditLbl->setStyleSheet(QStringLiteral("font-size: 10.5px; color: #94A3B8;"));
+    creditLbl->setToolTip(QStringLiteral("Desarrollado por Juan Vera · JudaServices.com"));
+    creditLbl->setStyleSheet(QStringLiteral("font-size: 10px; color: #64748B;"));
     footRow->addWidget(creditLbl, 1);
     root->addLayout(footRow);
 }
@@ -767,59 +738,53 @@ void OverlaysDock::refreshStatus()
     // Diagnóstico real por escena + visibilidad (ojito) + auto-colapso del Paso 1
     if (layer.presence == jvera::core::ObsLayerPresence::ActiveInCurrentScene) {
         obsLinkBadge_->setText(
-            QStringLiteral("✓ Capa activa en \"%1\" (%2/%3 escenas • %4 @ %5fps)  •  %6")
+            QStringLiteral("✓ \"%1\" (%2/%3) · %4@%5")
                 .arg(sceneName)
                 .arg(layer.scenesWithLayer)
                 .arg(qMax(1, layer.totalScenes))
                 .arg(canvas.label)
-                .arg(canvas.fps)
-                .arg(server_->stageUrl()));
+                .arg(canvas.fps));
+        obsLinkBadge_->setToolTip(QStringLiteral("Capa activa en OBS: %1").arg(server_->stageUrl()));
         obsLinkBadge_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #10251C; color: #86EFAC; border: 1px solid #1E5A3C; "
-            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700; }"));
+            "border-radius: 5px; padding: 3px 6px; font-size: 9.5px; font-weight: 700; }"));
         step1ExpandedBox_->setVisible(false);
         step1AlertBar_->setVisible(false);
         step1CompactBar_->setVisible(true);
-        step1CompactLabel_->setText(QStringLiteral("✓ Conectado en \"%1\" (%2/%3)")
-                                        .arg(sceneName)
+        step1CompactLabel_->setText(QStringLiteral("✓ OBS (%1/%2)")
                                         .arg(layer.scenesWithLayer)
                                         .arg(qMax(1, layer.totalScenes)));
         compactAllScenesBtn_->setVisible(layer.totalScenes > 1 && layer.scenesWithLayer < layer.totalScenes);
     } else if (layer.presence == jvera::core::ObsLayerPresence::HiddenInCurrentScene) {
-        obsLinkBadge_->setText(
-            QStringLiteral("👁 Capa OCULTA (ojito apagado) en \"%1\" — pulsa 'Activar y Subir' abajo")
-                .arg(sceneName));
+        obsLinkBadge_->setText(QStringLiteral("👁 Capa oculta en \"%1\"").arg(sceneName));
         obsLinkBadge_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #2B2110; color: #FDE68A; border: 1px solid #D97706; "
-            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700; }"));
+            "border-radius: 5px; padding: 3px 6px; font-size: 9.5px; font-weight: 700; }"));
         step1ExpandedBox_->setVisible(false);
         step1CompactBar_->setVisible(false);
         step1AlertBar_->setVisible(true);
-        step1AlertLabel_->setText(QStringLiteral("👁 La capa está oculta (ojito apagado) en \"%1\".").arg(sceneName));
-        step1FixBtn_->setText(QStringLiteral("👁 Activar y Subir Arriba"));
+        step1AlertLabel_->setText(QStringLiteral("👁 Oculta (ojito apagado) en \"%1\".").arg(sceneName));
+        step1FixBtn_->setText(QStringLiteral("👁 Activar y Subir"));
     } else if (layer.presence == jvera::core::ObsLayerPresence::InOtherSceneOnly) {
         obsLinkBadge_->setText(
-            QStringLiteral("⚠ Falta en \"%1\" (solo está en %2/%3 escenas) — agrégala con 1 clic")
+            QStringLiteral("⚠ Falta en \"%1\" (%2/%3)")
                 .arg(sceneName)
                 .arg(layer.scenesWithLayer)
                 .arg(qMax(1, layer.totalScenes)));
         obsLinkBadge_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #2B2110; color: #FDE68A; border: 1px solid #D97706; "
-            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700; }"));
+            "border-radius: 5px; padding: 3px 6px; font-size: 9.5px; font-weight: 700; }"));
         step1ExpandedBox_->setVisible(false);
         step1CompactBar_->setVisible(false);
         step1AlertBar_->setVisible(true);
         step1AlertLabel_->setText(
-            QStringLiteral("⚠ La capa no está en \"%1\" (solo en %2/%3 escenas).")
-                .arg(sceneName)
-                .arg(layer.scenesWithLayer)
-                .arg(qMax(1, layer.totalScenes)));
-        step1FixBtn_->setText(QStringLiteral("➕ Agregar a \"%1\"").arg(sceneName.left(18)));
+            QStringLiteral("⚠ Falta capa en \"%1\".").arg(sceneName));
+        step1FixBtn_->setText(QStringLiteral("➕ Agregar aquí"));
     } else {
-        obsLinkBadge_->setText(QStringLiteral("⚠ Paso 1 pendiente: pulsa '➕ Escena Actual' para ver los overlays en OBS"));
+        obsLinkBadge_->setText(QStringLiteral("⚠ Pulsa '➕ Escena' para conectar en OBS"));
         obsLinkBadge_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #2B2110; color: #FDE68A; border: 1px solid #B45309; "
-            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700; }"));
+            "border-radius: 5px; padding: 3px 6px; font-size: 9.5px; font-weight: 700; }"));
         step1ExpandedBox_->setVisible(true);
         step1CompactBar_->setVisible(false);
         step1AlertBar_->setVisible(false);
@@ -861,20 +826,21 @@ void OverlaysDock::refreshStatus()
 
     if (running) {
         statusDot_->setStyleSheet(liveCount > 0
-                                      ? QStringLiteral("font-size: 14px; color: #22C55E; border: none;")
-                                      : QStringLiteral("font-size: 14px; color: #38BDF8; border: none;"));
+                                      ? QStringLiteral("font-size: 11px; color: #22C55E; border: none;")
+                                      : QStringLiteral("font-size: 11px; color: #38BDF8; border: none;"));
         statusTitle_->setText(
             liveCount > 0
-                ? QStringLiteral("EN AIRE • %1 overlay(s) (:%2)").arg(liveCount).arg(server_->port())
-                : QStringLiteral("LISTO • Puerto :%1").arg(server_->port()));
+                ? QStringLiteral("EN AIRE · %1 (:%2)").arg(liveCount).arg(server_->port())
+                : QStringLiteral("LISTO · :%1").arg(server_->port()));
         statusSub_->setText(
-            QStringLiteral("%1 • %2 pantalla(s) conectada(s) • 180 plantillas offline")
-                .arg(server_->allowLan() ? QStringLiteral("📡 Wi-Fi activo (IP %1)").arg(server_->lanIpAddress()) : QStringLiteral("🔒 Solo esta PC (127.0.0.1)"))
+            QStringLiteral("%1 · %2 disp.")
+                .arg(server_->allowLan() ? QStringLiteral("📡 Wi-Fi %1").arg(server_->lanIpAddress()) : QStringLiteral("🔒 Solo PC"))
                 .arg(server_->connectedSseClients()));
 
-        toggleServerBtn_->setText(QStringLiteral("⏹ Detener"));
+        toggleServerBtn_->setText(QStringLiteral("⏹"));
+        toggleServerBtn_->setFixedWidth(26);
         toggleServerBtn_->setStyleSheet(QStringLiteral(
-            "QPushButton { background-color: #2B1A1D; color: #FCA5A5; border: 1px solid #991B1B; border-radius: 6px; padding: 4px 8px; font-size: 10.5px; font-weight: 700; }"
+            "QPushButton { background-color: #2B1A1D; color: #FCA5A5; border: 1px solid #991B1B; border-radius: 6px; padding: 3px 5px; font-size: 10.5px; font-weight: 700; }"
             "QPushButton:hover { background-color: #DC2626; color: #FFFFFF; border-color: #EF4444; }"));
 
         if (server_->allowLan()) {
@@ -892,16 +858,17 @@ void OverlaysDock::refreshStatus()
         lanUrlsBox_->setVisible(server_->allowLan());
     } else {
         statusDot_->setStyleSheet(enabled
-                                      ? QStringLiteral("font-size: 14px; color: #EF4444; border: none;")
-                                      : QStringLiteral("font-size: 14px; color: #64748B; border: none;"));
-        statusTitle_->setText(enabled ? QStringLiteral("ERROR DE PUERTO") : QStringLiteral("DETENIDO (AHORRO RAM)"));
+                                      ? QStringLiteral("font-size: 11px; color: #EF4444; border: none;")
+                                      : QStringLiteral("font-size: 11px; color: #64748B; border: none;"));
+        statusTitle_->setText(enabled ? QStringLiteral("ERROR PUERTO") : QStringLiteral("DETENIDO"));
         statusSub_->setText(enabled
-                                ? QStringLiteral("No se pudo abrir el puerto local. Pulsa Iniciar para reintentar.")
-                                : QStringLiteral("Servidor apagado • Puerto libre • 0 clientes activos."));
+                                ? QStringLiteral("No se pudo abrir el puerto. Pulsa ▶ para reintentar.")
+                                : QStringLiteral("Servidor en reposo · 0 clientes."));
 
-        toggleServerBtn_->setText(QStringLiteral("▶ Iniciar"));
+        toggleServerBtn_->setText(QStringLiteral("▶"));
+        toggleServerBtn_->setFixedWidth(26);
         toggleServerBtn_->setStyleSheet(QStringLiteral(
-            "QPushButton { background-color: #16A34A; color: #FFFFFF; border: none; border-radius: 6px; padding: 4px 10px; font-size: 10.5px; font-weight: 700; }"
+            "QPushButton { background-color: #16A34A; color: #FFFFFF; border: none; border-radius: 6px; padding: 3px 5px; font-size: 10.5px; font-weight: 700; }"
             "QPushButton:hover { background-color: #15803D; }"));
 
         pinBadgeLabel_->setText(QStringLiteral("💤 Servidor en reposo"));
@@ -1049,29 +1016,29 @@ void OverlaysDock::rebuildQuickList()
                                     accent));
 
         auto *rl = new QHBoxLayout(row);
-        rl->setContentsMargins(8, 6, 8, 6);
-        rl->setSpacing(7);
+        rl->setContentsMargins(6, 4, 6, 4);
+        rl->setSpacing(5);
 
         auto *tag = new QLabel(QStringLiteral("%1").arg(serviceBadgeLabel(it.service)), row);
         tag->setStyleSheet(QStringLiteral(
-            "QLabel { background-color: %1; color: #FFFFFF; border: none; border-radius: 5px; padding: 2px 6px; font-size: 9.5px; font-weight: 800; }")
+            "QLabel { background-color: %1; color: #FFFFFF; border: none; border-radius: 4px; padding: 1px 5px; font-size: 9px; font-weight: 800; }")
                                .arg(accent));
         rl->addWidget(tag);
 
         auto *name = new QLabel(
             i < 9 ? QStringLiteral("[%1] %2").arg(i + 1).arg(it.name) : it.name, row);
         name->setTextFormat(Qt::PlainText);
-        name->setStyleSheet(QStringLiteral("font-size: 11.5px; font-weight: 600; color: #F1F5F9; border: none;"));
+        name->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 600; color: #F1F5F9; border: none;"));
         rl->addWidget(name, 1);
 
-        auto *btn = new QPushButton(it.visible ? QStringLiteral("● EN AIRE") : QStringLiteral("▶ Mostrar"), row);
+        auto *btn = new QPushButton(it.visible ? QStringLiteral("● AIRE") : QStringLiteral("▶ Ver"), row);
         btn->setCursor(Qt::PointingHandCursor);
-        btn->setMinimumWidth(76);
+        btn->setMinimumWidth(62);
         btn->setStyleSheet(
             it.visible
-                ? QStringLiteral("QPushButton { background-color: #16A34A; color: #FFFFFF; border: none; border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 700; }"
+                ? QStringLiteral("QPushButton { background-color: #16A34A; color: #FFFFFF; border: none; border-radius: 5px; padding: 3px 6px; font-size: 10px; font-weight: 700; }"
                                  "QPushButton:hover { background-color: #DC2626; }")
-                : QStringLiteral("QPushButton { background-color: #252D3F; color: #E2E8F0; border: 1px solid #394661; border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 600; }"
+                : QStringLiteral("QPushButton { background-color: #252D3F; color: #E2E8F0; border: 1px solid #394661; border-radius: 5px; padding: 3px 6px; font-size: 10px; font-weight: 600; }"
                                  "QPushButton:hover { background-color: #2563EB; color: #FFFFFF; border-color: #3B82F6; }"));
         connect(btn, &QPushButton::clicked, this, [this, id = it.id]() {
             if (server_) server_->toggleItemVisibility(id);

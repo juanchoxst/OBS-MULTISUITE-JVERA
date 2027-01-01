@@ -153,14 +153,91 @@
   }
 
   window.setMobilePane = function (pane) {
-    document.body.classList.remove("mob-view-rundown", "mob-view-stage", "mob-view-bible", "mob-view-edit");
-    document.body.classList.add("mob-view-" + pane);
+    const valid = ["rundown", "bible", "templates", "edit"].includes(pane) ? pane : "bible";
+    document.body.classList.remove("mob-view-rundown", "mob-view-stage", "mob-view-bible", "mob-view-templates", "mob-view-edit");
+    document.body.classList.add("mob-view-" + valid);
     document.querySelectorAll("#mobileTabBar [data-mob-view]").forEach(btn => {
-      btn.classList.toggle("active", btn.getAttribute("data-mob-view") === pane);
+      btn.classList.toggle("active", btn.getAttribute("data-mob-view") === valid);
     });
-    if (pane === "bible") window.switchBottomTab("bible");
-    if (pane === "edit") renderInspector();
-    if (pane === "stage") setTimeout(rescaleStageNow, 40);
+    if (valid === "bible") window.switchBottomTab("bible");
+    if (valid === "templates") {
+      if (!selectedLiveItem() && appState && appState.items && appState.items.length) {
+        userClearedSelection = false;
+        selectedId = appState.items[0].id;
+      }
+      window.switchBottomTab("templates");
+      renderMobileOverlayBar();
+      setTimeout(() => { rescaleStageNow(); fitGalleryThumbs(); }, 40);
+    }
+    if (valid === "edit") {
+      if (!selectedLiveItem() && appState && appState.items && appState.items.length) {
+        userClearedSelection = false;
+        selectedId = appState.items[0].id;
+      }
+      renderMobileOverlayBar();
+      renderInspector();
+      setTimeout(rescaleStageNow, 40);
+    }
+  };
+
+  window.openTemplatesForSelected = function () {
+    if (window.innerWidth <= 1024) {
+      window.setMobilePane("templates");
+      return;
+    }
+    window.switchBottomTab("templates");
+    const grid = document.getElementById("galleryGrid");
+    if (grid) grid.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  window.__jveraMobQuickJump = function (ev, id, targetPane) {
+    if (ev) ev.stopPropagation();
+    userClearedSelection = false;
+    explicitTemplatePickId = null;
+    selectedId = id;
+    if (targetPane === "templates" || targetPane === "edit") {
+      previewSelectedOnStage = true;
+      stagePreviewItemId = id;
+    }
+    renderRundown();
+    renderStage();
+    renderInspector();
+    updateTopControls();
+    window.setMobilePane(targetPane);
+  };
+
+  function renderMobileOverlayBar() {
+    const bar = document.getElementById("mobileOverlayBar");
+    if (!bar || !appState) return;
+    const items = appState.items || [];
+    bar.innerHTML = items.map(it => {
+      const disp = getDisplayItem(it);
+      const svc = getRundownService(it);
+      const isSel = it.id === selectedId;
+      const sub = getRundownSubtitle(disp).trim();
+      const shortLbl = sub ? `${svc.name}: ${sub.slice(0, 12)}` : svc.name;
+      return `<button type="button" class="mob-ov-chip ${isSel ? "active" : ""} ${it.visible ? "is-live" : ""}" onclick="window.__jveraMobPickOverlay('${escJsAttr(it.id)}')">
+        ${it.visible ? `<span class="mob-live-dot"></span>` : ""}
+        <span>${svc.icon}</span>
+        <span>${esc(shortLbl)}</span>
+      </button>`;
+    }).join("");
+  }
+
+  window.__jveraMobPickOverlay = function (id) {
+    if (selectedId === id) return;
+    userClearedSelection = false;
+    explicitTemplatePickId = null;
+    stagePreviewItemId = id;
+    previewSelectedOnStage = true;
+    selectedId = id;
+    galleryTagFilter = "Todos";
+    renderRundown();
+    renderStage();
+    renderGallery();
+    renderInspector();
+    updateTopControls();
+    updateDockInfo();
   };
 
   const draftItems = new Map();
@@ -278,11 +355,15 @@
   window.submitLanPin = async function () {
     const inp = document.getElementById("pinInput");
     const err = document.getElementById("pinError");
+    const btn = document.getElementById("btnSubmitPin");
     const candidate = (inp && inp.value || "").trim();
     if (candidate.length < 4) {
-      if (err) err.textContent = "Ingresa el PIN de 6 digitos.";
+      if (err) err.textContent = "Ingresa el PIN de acceso (4 a 8 dígitos).";
+      if (inp) inp.focus();
       return;
     }
+    if (btn) { btn.disabled = true; btn.textContent = "Verificando..."; }
+    if (err) err.textContent = "";
     activePin = candidate;
     try {
       const r = await apiFetch("/api/auth/login", {
@@ -297,10 +378,12 @@
       } else if (r.status === 429) {
         if (err) err.textContent = "Demasiados intentos de PIN. Espera 60 segundos.";
       } else {
-        if (err) err.textContent = "PIN incorrecto. Verifica el codigo en el Dock de OBS.";
+        if (err) err.textContent = "PIN incorrecto. Verifica el código en el panel de OBS.";
       }
     } catch (_) {
       if (err) err.textContent = "No se pudo contactar con el servidor de OBS.";
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Entrar al Estudio"; }
     }
   };
 
@@ -523,7 +606,7 @@
       }
     }
     Promise.all(jobs).then(() => {
-      if (inspTab === "typo") renderInspector();
+      if (inspTab === "style" || inspTab === "typo") renderInspector();
       fitGalleryThumbs();
     }).catch(() => {});
   }
@@ -643,6 +726,7 @@
     const inspBtn = document.getElementById("btnSaveInspector");
     const inspFoot = document.getElementById("inspSaveFooter");
     const inspHint = document.getElementById("inspSaveHint");
+    const hasDraft = isSelectedUsingDraft();
     const btns = [topBtn, inspBtn].filter(Boolean);
 
     for (const btn of btns) {
@@ -651,8 +735,13 @@
       const isInsp = (btn === inspBtn);
       if (mode === "dirty") {
         btn.disabled = false;
-        btn.textContent = isInsp ? "● 💾 Guardar cambios" : "● 💾 Guardar";
-        btn.title = "Hay cambios sin confirmar — clic o Ctrl+S para guardar";
+        if (isInsp && hasDraft) {
+          btn.textContent = "🔄 Actualizar en Aire";
+          btn.title = "Publicar tus cambios del borrador en OBS y guardar en disco (Ctrl+S)";
+        } else {
+          btn.textContent = isInsp ? "● 💾 Guardar cambios" : "● 💾 Guardar";
+          btn.title = "Hay cambios sin guardar — clic o Ctrl+S para guardar en OBS y tablets";
+        }
       } else if (mode === "saving") {
         btn.disabled = true;
         btn.textContent = "⏳ Guardando...";
@@ -660,11 +749,11 @@
       } else if (mode === "saved") {
         btn.disabled = false;
         btn.textContent = "✓ Guardado";
-        btn.title = "Todos los cambios están guardados";
+        btn.title = "Todos los cambios están guardados y sincronizados";
       } else {
         btn.disabled = false;
-        btn.textContent = isInsp ? "💾 Guardar cambios" : "✓ Al día";
-        btn.title = "Guardar cambios (Ctrl+S)";
+        btn.textContent = isInsp ? "✓ Guardado" : "✓ Al día";
+        btn.title = "Todo está guardado (Ctrl+S para volver a guardar)";
       }
     }
 
@@ -673,9 +762,12 @@
       inspFoot.classList.add("is-" + mode);
     }
     if (inspHint) {
-      if (mode === "dirty") inspHint.textContent = "● Hay cambios sin confirmar";
-      else if (mode === "saving") inspHint.textContent = "⏳ Guardando cambios...";
-      else if (mode === "saved") inspHint.textContent = "✓ Cambios guardados";
+      if (mode === "dirty") {
+        inspHint.textContent = hasDraft
+          ? "✏️ Borrador en vivo (OBS muestra versión anterior)"
+          : "● Cambios sin guardar";
+      } else if (mode === "saving") inspHint.textContent = "⏳ Guardando en OBS...";
+      else if (mode === "saved") inspHint.textContent = "✓ Guardado y sincronizado";
       else inspHint.textContent = "✓ Todo guardado";
     }
   }
@@ -740,25 +832,33 @@
     if (bottomTab === "bible") renderBibleVersesPanel();
   }
 
-  window.manualSaveNow = async function () {
-    if (!appState || saveUiState === "saving") return;
+  window.manualSaveNow = async function (opts = {}) {
+    if (!appState || saveUiState === "saving") return false;
     if (conflict) {
       const revision = confirmedState.revision;
       const ok = await openConfirmDialog("Edición simultánea", "Otro operador modificó los mismos elementos. ¿Sobrescribir esos cambios con tu versión?", "Usar mi versión");
-      if (!ok || revision !== confirmedState.revision) return;
+      if (!ok || revision !== confirmedState.revision) return false;
       conflict = false;
     }
     const gen = ++saveUiDirtyGen;
     hasUnsavedChanges = true;
     clearTimeout(saveUiSavedTimer);
     setSaveBtnUi("saving");
-    for (const [id, draft] of draftItems) {
-      const idx = appState.items.findIndex(x => x.id === id);
-      if (idx >= 0) appState.items[idx] = { ...draft, visible: appState.items[idx].visible };
+    const startedMs = Date.now();
+    if (!opts.keepDrafts) {
+      for (const [id, draft] of draftItems) {
+        const idx = appState.items.findIndex(x => x.id === id);
+        if (idx >= 0) appState.items[idx] = { ...draft, visible: appState.items[idx].visible };
+      }
+      draftItems.clear();
     }
-    draftItems.clear();
     const saved = await persistState(true, { fromManualSave: true });
-    if (!saved || gen !== saveUiDirtyGen) return;
+    if (!saved) return false;
+    const elapsed = Date.now() - startedMs;
+    if (!opts.instant && elapsed < 320) {
+      await new Promise(r => setTimeout(r, 320 - elapsed));
+    }
+    if (gen !== saveUiDirtyGen) return true;
     hasUnsavedChanges = false;
     setSaveBtnUi("saved");
     renderRundown();
@@ -767,6 +867,7 @@
     saveUiSavedTimer = setTimeout(() => {
       if (gen === saveUiDirtyGen) setSaveBtnUi("idle");
     }, 2600);
+    return true;
   };
 
   function persistState(immediate, opts = {}) {
@@ -777,9 +878,8 @@
     // Capturar la intención al pulsar. Las órdenes en vivo parten del último
     // estado confirmado, nunca del proyecto completo que se está editando.
     const snapshot = opts.fromManualSave ? copyState(appState) : null;
-    const generation = remoteGeneration;
     const target = opts.id && copyState(appState.items.find(it => it.id === opts.id));
-    const send = async () => {
+    const sendOnce = async (allowRetry) => {
       if (opts.hideAll && serverOnline) {
         const response = await apiFetch("/api/clear", { method: "POST" });
         if (!response.ok) throw new Error();
@@ -792,10 +892,12 @@
       if (conflict && !opts.hide && !opts.hideAll && !opts.hideScripture) {
         throw new Error("Resuelve la edición simultánea con Guardar antes de publicar.");
       }
-      if (snapshot && (generation !== remoteGeneration || deferredState?.revision > confirmedState.revision)) {
-        throw new Error("Cambió la emisión. Revisa los cambios antes de guardar.");
+      if (deferredState && deferredState.revision > confirmedState.revision) {
+        receiveState(deferredState);
+        deferredState = null;
+        if (conflict) throw new Error("Otro operador editó el mismo overlay. Revisa y vuelve a guardar.");
       }
-      const payload = snapshot || copyState(confirmedState);
+      const payload = snapshot ? copyState(appState) : copyState(confirmedState);
       payload.revision = confirmedState.revision || 0;
       if (target) {
         const index = payload.items.findIndex(it => it.id === target.id);
@@ -819,7 +921,10 @@
         });
         if (response.status === 409) {
           const current = ensureStateDefaults(await response.json());
-          if (!deferredState || current.revision > deferredState.revision) deferredState = current;
+          receiveState(current);
+          if (allowRetry && !conflict) {
+            return sendOnce(false);
+          }
           throw new Error("El estado cambió en otro equipo. Revisa la vista actual y repite la acción.");
         }
         if (!response.ok) throw new Error("No se confirmó el cambio en OBS. Revisa la conexión y vuelve a intentarlo.");
@@ -835,6 +940,7 @@
       confirmedState = payload;
       return true;
     };
+    const send = () => sendOnce(true);
     inFlightSaves++;
     writeQueue = writeQueue.then(send).catch(error => {
       markUnsavedChange();
@@ -847,6 +953,13 @@
       for (const it of appState.items) it.visible = Boolean(visibility.get(it.id));
       if (deferredState && deferredState.revision > confirmedState.revision) receiveState(deferredState);
       deferredState = null;
+      if (hasUnsavedChanges && !draftItems.size && sameValue(
+        { items: appState.items, brand: appState.brand, settings: appState.settings, userTemplates: appState.userTemplates, speakerPresets: appState.speakerPresets, bibleQueue: appState.bibleQueue },
+        { items: confirmedState.items, brand: confirmedState.brand, settings: confirmedState.settings, userTemplates: confirmedState.userTemplates, speakerPresets: confirmedState.speakerPresets, bibleQueue: confirmedState.bibleQueue }
+      )) {
+        hasUnsavedChanges = false;
+        setSaveBtnUi("idle");
+      }
       renderRundown();
       renderStage();
       updateTopControls();
@@ -1090,7 +1203,7 @@
     `).join("");
   }
 
-  window.__jveraAddService = function (serviceId) {
+  window.__jveraAddService = async function (serviceId) {
     const pop = document.getElementById("addServicesGrid");
     if (pop) pop.classList.remove("open");
     pushUndoSnapshot(true);
@@ -1101,11 +1214,12 @@
     stagePreviewItemId = null;
     selectedId = item.id;
     galleryTagFilter = "Todos";
-    persistState(false);
     if (serviceId === "scripture") bottomTab = "bible";
     else bottomTab = "templates";
     switchBottomTab(bottomTab);
     renderAll();
+    await persistState(true, { fromManualSave: true });
+    showToast(`✓ Overlay "${item.name}" agregado y guardado`);
   };
 
   window.__jveraOpenCardMenu = function (ev, id) {
@@ -1218,10 +1332,13 @@
           <button class="btn live-btn ${it.visible ? "btn-green is-on-air" : "btn-off-air"}" onclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="${it.visible ? "Está EN AIRE en OBS — clic para ocultar" : "Oculto — clic para mostrar en OBS"}">
             ${it.visible ? "● EN AIRE" : "▶ Mostrar"}
           </button>
+          <button class="btn btn-sm rd-mob-edit-btn" title="Elegir plantilla" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','templates')">🎨</button>
+          <button class="btn btn-sm rd-mob-edit-btn" title="Editar texto y diseño" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','edit')">✏️</button>
           <button class="btn btn-sm rd-more-btn" title="Más opciones (Bloquear, Subir, Bajar, Duplicar, Eliminar)" onclick="window.__jveraOpenCardMenu(event,'${escJsAttr(it.id)}')">⋯</button>
         </div>
       </div>`;
     }).join("");
+    renderMobileOverlayBar();
   }
 
   function deselectCurrentOverlay() {
@@ -1282,6 +1399,7 @@
     document.querySelectorAll("#rundownList .rd-item").forEach(el => {
       el.classList.toggle("selected", el.getAttribute("data-rd-id") === id);
     });
+    renderMobileOverlayBar();
     renderStage();
     if (bottomTab === "bible") {
       ensureActiveBibleLoaded().then(() => renderBiblePanels());
@@ -1295,16 +1413,16 @@
     updateDockInfo();
   };
 
-  window.__jveraToggleLock = function (id) {
+  window.__jveraToggleLock = async function (id) {
     const it = appState.items.find(x => x.id === id);
     if (!it) return;
     pushUndoSnapshot(true);
     it.locked = !it.locked;
     if (draftItems.has(id)) draftItems.get(id).locked = it.locked;
-    persistState(true);
     renderRundown();
     renderStage();
     renderInspector();
+    await persistState(true, { fromManualSave: true });
   };
 
   function applyLocalExclusiveChannel(justActivatedId, state = appState) {
@@ -1331,12 +1449,21 @@
       clearTimeout(rundownDeselectTimer);
       rundownDeselectTimer = null;
     }
-    const it = appState.items.find(x => x.id === id);
-    if (!it) return;
+    const idx = appState.items.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const it = appState.items[idx];
     pushUndoSnapshot(true);
-    it.visible = !it.visible;
-    if (it.visible) applyLocalExclusiveChannel(id);
-    persistState(true, { liveAction: true, id, hide: !it.visible });
+    const nextVisible = !it.visible;
+    // Si tiene borrador pendiente al sacarlo EN AIRE, aplicar borrador para no proyectar texto viejo
+    if (nextVisible && draftItems.has(id)) {
+      const draft = draftItems.get(id);
+      appState.items[idx] = { ...draft, visible: true };
+      draftItems.delete(id);
+    } else {
+      it.visible = nextVisible;
+    }
+    if (nextVisible) applyLocalExclusiveChannel(id);
+    persistState(true, { liveAction: true, id, hide: !nextVisible });
     renderRundown();
     renderStage();
     updateTopControls();
@@ -1344,18 +1471,18 @@
     if (bottomTab === "bible") renderBibleVersesPanel();
   };
 
-  window.__jveraMove = function (id, delta) {
+  window.__jveraMove = async function (id, delta) {
     const idx = appState.items.findIndex(x => x.id === id);
     const next = idx + delta;
     if (idx < 0 || next < 0 || next >= appState.items.length) return;
     pushUndoSnapshot(true);
     const [el] = appState.items.splice(idx, 1);
     appState.items.splice(next, 0, el);
-    persistState(true);
     renderRundown();
+    await persistState(true, { fromManualSave: true });
   };
 
-  window.__jveraDup = function (id) {
+  window.__jveraDup = async function (id) {
     const orig = appState.items.find(x => x.id === id);
     if (!orig) return;
     pushUndoSnapshot(true);
@@ -1370,8 +1497,10 @@
     explicitTemplatePickId = null;
     stagePreviewItemId = null;
     selectedId = copy.id;
-    persistState(true);
     renderAll();
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`✓ Overlay duplicado y guardado`);
+    }
   };
 
   window.__jveraDel = async function (id) {
@@ -1384,8 +1513,8 @@
     draftItems.delete(id);
     appState.items = appState.items.filter(x => x.id !== id);
     if (selectedId === id) selectedId = appState.items.length ? appState.items[0].id : null;
-    persistState(true);
     renderAll();
+    await persistState(true, { fromManualSave: true });
   };
 
   window.clearAllLive = function () {
@@ -1426,6 +1555,7 @@
     const prevBtn = document.getElementById("btnPreviewSelected");
     if (prevBtn) prevBtn.classList.toggle("active", Boolean(previewSelectedOnStage && live && stagePreviewItemId === live.id));
     if (draftBar) draftBar.classList.toggle("show", isSelectedUsingDraft());
+    if (saveUiState === "dirty") setSaveBtnUi("dirty");
 
     if (!live) {
       btn.disabled = true;
@@ -1500,7 +1630,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.2", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.3", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -2374,7 +2504,7 @@
     if (idx < 0 || next < 0 || next >= bibQueue.length) return;
     const [el] = bibQueue.splice(idx, 1);
     bibQueue.splice(next, 0, el);
-    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true, { fromManualSave: true }); }
     saveLocalBibleHelpers();
     renderBibleVersesPanel();
   };
@@ -2383,7 +2513,7 @@
     const ok = await openConfirmDialog("Limpiar Cola de Prédica", "¿Deseas vaciar todos los pasajes de la Cola de Prédica?", "Vaciar cola");
     if (!ok) return;
     bibQueue = [];
-    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true, { fromManualSave: true }); }
     saveLocalBibleHelpers();
     renderBibleVersesPanel();
     showToast("Cola de Prédica vaciada", "info");
@@ -2391,7 +2521,7 @@
 
   window.__bibRemoveQueue = function (idx) {
     bibQueue.splice(idx, 1);
-    if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+    if (appState) { appState.bibleQueue = bibQueue; persistState(true, { fromManualSave: true }); }
     saveLocalBibleHelpers();
     renderBibleVersesPanel();
   };
@@ -2400,7 +2530,7 @@
     if (!hit) return;
     if (!bibQueue.some(x => x.reference === hit.reference)) {
       bibQueue.push(hit);
-      if (appState) { appState.bibleQueue = bibQueue; persistState(true); }
+      if (appState) { appState.bibleQueue = bibQueue; persistState(true, { fromManualSave: true }); }
       saveLocalBibleHelpers();
       showToast(`📌 ${hit.reference} agregado a Cola de Prédica`);
     } else {
@@ -3409,7 +3539,7 @@
     setTimeout(() => document.getElementById("ctName").focus(), 50);
   };
 
-  window.confirmSaveCustomTemplate = function () {
+  window.confirmSaveCustomTemplate = async function () {
     const it = getDisplayItem(selectedLiveItem());
     const name = (document.getElementById("ctName").value || "").trim();
     const tag = (document.getElementById("ctTag").value || "Iglesia").trim();
@@ -3439,15 +3569,16 @@
     // Asociar el item actual a su nueva plantilla propia
     const target = getEditableSelectedItem();
     if (target) target.templateId = newId;
-    persistState(true);
     closeModal("saveTplModal");
     setTemplateScope("custom");
     switchBottomTab("templates");
     renderRundown();
-    showToast(`⭐ Plantilla "${name}" guardada en Mis Plantillas`);
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`⭐ Plantilla "${name}" guardada en Mis Plantillas (PC y tablet)`);
+    }
   };
 
-  window.__updateCustomTpl = function (tplId) {
+  window.__updateCustomTpl = async function (tplId) {
     const it = getDisplayItem(selectedLiveItem());
     const tpl = (appState.userTemplates || []).find(t => t.id === tplId);
     if (!it || !tpl) return;
@@ -3460,9 +3591,10 @@
     tpl.pos = { x: it.transform.x, y: it.transform.y, maxWidth: it.transform.maxWidth, scale: it.transform.scale };
     tpl.animIn = it.animation.in;
     tpl.animOut = it.animation.out;
-    persistState(true);
     renderGallery();
-    showToast(`✓ Plantilla "${tpl.name}" actualizada`);
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`✓ Plantilla "${tpl.name}" actualizada y guardada`);
+    }
   };
 
   window.__renameCustomTpl = async function (tplId) {
@@ -3472,10 +3604,11 @@
     if (!next || !next.trim()) return;
     pushUndoSnapshot(true);
     tpl.name = next.trim();
-    persistState(true);
     renderGallery();
     renderRundown();
-    showToast(`✓ Renombrada a "${tpl.name}"`);
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`✓ Renombrada a "${tpl.name}"`);
+    }
   };
 
   window.__deleteCustomTpl = async function (tplId) {
@@ -3485,18 +3618,56 @@
     if (!ok) return;
     pushUndoSnapshot(true);
     appState.userTemplates = (appState.userTemplates || []).filter(t => t.id !== tplId);
-    persistState(true);
     renderGallery();
     renderRundown();
-    showToast(`Plantilla "${tpl.name}" eliminada`, "info");
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`Plantilla "${tpl.name}" eliminada`, "info");
+    }
   };
 
   // --------------------------------------------------------------------------
   // INSPECTOR DERECHO COMPLETO (CON RESPETO AL CANDADO DE DISENO)
   // --------------------------------------------------------------------------
+  const QUICK_PALETTES = [
+    { name: "Iglesia Azul",  primary: "#2563EB", accent: "#F59E0B", bg: "#0F172A", text: "#F8FAFC", border: "#3B82F6" },
+    { name: "Dorado Eleg.",  primary: "#D97706", accent: "#FDE68A", bg: "#141210", text: "#FFFBEB", border: "#D97706" },
+    { name: "Esmeralda",     primary: "#10B981", accent: "#A7F3D0", bg: "#0B1F1A", text: "#ECFDF5", border: "#10B981" },
+    { name: "Adoración",     primary: "#7C3AED", accent: "#F472B6", bg: "#160F29", text: "#F8FAFC", border: "#8B5CF6" },
+    { name: "Blanco TV",     primary: "#2563EB", accent: "#0EA5E9", bg: "#F8FAFC", text: "#0F172A", border: "#CBD5E1" },
+    { name: "Negro Pro",     primary: "#E11D48", accent: "#F59E0B", bg: "#09090B", text: "#FAFAFA", border: "#3F3F46" }
+  ];
+
+  window.__applyQuickPalette = function (idx) {
+    const p = QUICK_PALETTES[idx];
+    const it = getEditableSelectedItem();
+    if (!p || !it || it.locked) return;
+    pushUndoSnapshot(true);
+    it.style.primary = p.primary;
+    it.style.accent = p.accent;
+    it.style.bg = p.bg;
+    it.style.text = p.text;
+    it.style.textMuted = autoMutedForBg(p.bg);
+    it.style.borderColor = p.border;
+    afterMutateSelected(true, true);
+    showToast(`🎨 Paleta "${p.name}" aplicada`, "info");
+  };
+
+  window.__applyQuickTextSize = function (mainSz, subSz) {
+    const it = getEditableSelectedItem();
+    if (!it || it.locked) return;
+    pushUndoSnapshot(true);
+    it.style.titleSize = mainSz;
+    if (subSz) it.style.subtitleSize = subSz;
+    afterMutateSelected(true, true);
+  };
+
   window.switchInspTab = function (tab) {
-    inspTab = tab;
-    ["content", "style", "typo", "pos"].forEach(k => document.getElementById("itab-" + k).classList.toggle("active", k === tab));
+    const norm = tab === "typo" ? "style" : (["content", "style", "pos"].includes(tab) ? tab : "content");
+    inspTab = norm;
+    ["content", "style", "pos"].forEach(k => {
+      const el = document.getElementById("itab-" + k);
+      if (el) el.classList.toggle("active", k === norm);
+    });
     renderInspector();
   };
 
@@ -3516,9 +3687,39 @@
     </div>`;
   }
 
+  function renderInspectorContextBar(it) {
+    const bar = document.getElementById("inspContextBar");
+    if (!bar) return;
+    if (!it) {
+      bar.innerHTML = `<div class="insp-ctx-meta">
+        <span class="insp-ctx-title">Sin selección</span>
+        <span class="insp-ctx-sub">Elige un overlay en la escaleta</span>
+      </div>`;
+      return;
+    }
+    const svc = getRundownService(it);
+    const tpl = CAT.getTemplateById(it.templateId, it.service, appState && appState.userTemplates);
+    const sub = getRundownSubtitle(it).trim();
+    bar.innerHTML = `
+      <div class="insp-ctx-meta">
+        <span class="insp-ctx-title">${svc.icon} ${esc(svc.name)}${sub ? ` · ${esc(sub)}` : ""}</span>
+        <span class="insp-ctx-sub">Plantilla: ${tpl ? esc(tpl.name) : esc(it.templateId)}</span>
+      </div>
+      <button class="btn btn-sm btn-blue" onclick="openTemplatesForSelected()" title="Cambiar la plantilla visual de este overlay">🎨 Plantillas</button>
+    `;
+  }
+
+  let advStyleOpen = false;
+  let advPosOpen = false;
+  window.__setAdvOpen = function (which, isOpen) {
+    if (which === "style") advStyleOpen = Boolean(isOpen);
+    else if (which === "pos") advPosOpen = Boolean(isOpen);
+  };
+
   function renderInspector() {
     const body = document.getElementById("inspectorBody");
     const it = getDisplayItem(selectedLiveItem());
+    renderInspectorContextBar(it);
     if (!it) {
       body.innerHTML = `<div style="color:#94a3b8;text-align:center;padding:34px 14px;display:flex;flex-direction:column;gap:8px;align-items:center;">
         <div style="font-size:24px;opacity:0.7;">🎛️</div>
@@ -3535,30 +3736,35 @@
       let svcFields = "";
       if (it.service === "lower_third") {
         const speakers = (appState && appState.speakerPresets) || [];
-        const spkHtml = speakers.map((sp, idx) => `
-          <span class="spk-chip" onclick="window.__applySpeakerPreset(${idx})" title="${esc(sp.subtitle || "")}">
-            <span>🎤 ${esc(sp.title)}</span>
-            <button class="spk-chip-del" onclick="event.stopPropagation();window.__delSpeakerPreset(${idx})" title="Quitar">✕</button>
-          </span>
-        `).join("");
+        const curTitleLower = String(c.title || "").trim().toLowerCase();
+        const spkHtml = speakers.map((sp, idx) => {
+          const isCur = curTitleLower && String(sp.title || "").trim().toLowerCase() === curTitleLower;
+          return `
+            <span class="spk-chip${isCur ? " active" : ""}" onclick="window.__applySpeakerPreset(${idx})" title="${esc((sp.subtitle || "Sin cargo") + (sp.kicker ? " · " + sp.kicker : ""))}">
+              <span>🎤 ${esc(sp.title)}</span>
+              <button class="spk-chip-del" onclick="event.stopPropagation();window.__delSpeakerPreset(${idx})" title="Quitar del directorio">✕</button>
+            </span>
+          `;
+        }).join("");
         const curHide = Number(an.autoHideSec || 0);
         svcFields = `
+          <div class="field"><label>Nombre del predicador / invitado</label><input type="text" value="${esc(c.title)}" placeholder="Ej: Pr. Juan Vera" oninput="window.__uPreacherTitle(this.value)" /></div>
+          <div class="field"><label>Cargo / Serie / Mensaje</label><input type="text" value="${esc(c.subtitle)}" placeholder="Ej: Serie: Viviendo en Gracia" oninput="window.__uContent('subtitle',this.value)" /></div>
+          <div class="field"><label>Etiqueta superior (Kicker opcional)</label><input type="text" value="${esc(c.kicker)}" placeholder="Ej: MENSAJE DE HOY" oninput="window.__uContent('kicker',this.value)" /></div>
+          ${assetPickerBlock("Foto / Logo del predicador", "imageUrl", c.imageUrl)}
           <div class="box-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:11px;color:#cbd5e1;">🎤 Directorio de Predicadores</strong>
-              <button class="btn btn-sm btn-blue" onclick="window.__saveCurrentSpeakerPreset()">+ Guardar actual</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:11px;color:#e2e8f0;">🎤 Directorio de Predicadores</strong>
+              <button class="btn btn-sm btn-green" onclick="window.__saveCurrentSpeakerPreset()" title="Guarda el nombre, cargo, etiqueta y foto de este predicador para reutilizarlo en 1 toque desde PC o tablet">💾 Guardar predicador</button>
             </div>
-            <div class="speaker-chips">${spkHtml || `<span style="font-size:10.5px;color:#94a3b8;">Guarda predicadores frecuentes para cambiarlos en 1 clic.</span>`}</div>
+            <div style="font-size:10px;color:#94a3b8;line-height:1.35;">Toca cualquier nombre guardado para cambiar de predicador al instante (sin perder tu plantilla ni colores).</div>
+            <div class="speaker-chips">${spkHtml || `<span style="font-size:10.5px;color:#64748b;">Aún no hay predicadores guardados. Escribe el nombre arriba y pulsa <strong>💾 Guardar predicador</strong>.</span>`}</div>
           </div>
           <div class="field"><label>Auto-ocultar rápido (TV Broadcast)</label>
             <div class="quick-pills">
               ${[0, 8, 12, 20].map(sec => `<button class="btn btn-sm ${curHide === sec ? "active" : ""}" onclick="window.__uAnim('autoHideSec',${sec});renderInspector();">${sec === 0 ? "Fijo" : sec + "s"}</button>`).join("")}
             </div>
           </div>
-          <div class="field"><label>Etiqueta superior (Kicker)</label><input type="text" value="${esc(c.kicker)}" oninput="window.__uContent('kicker',this.value)" /></div>
-          <div class="field"><label>Título principal (Predicador)</label><input type="text" value="${esc(c.title)}" oninput="window.__uContent('title',this.value)" /></div>
-          <div class="field"><label>Subtítulo (Cargo / Serie)</label><input type="text" value="${esc(c.subtitle)}" oninput="window.__uContent('subtitle',this.value)" /></div>
-          ${assetPickerBlock("Imagen / Foto / Logo", "imageUrl", c.imageUrl)}
         `;
       } else if (it.service === "scripture") {
         const vDisp = RND.resolveVerseDisplay(c);
@@ -3731,86 +3937,122 @@
 
       const fixedSvc = getRundownService(it);
       body.innerHTML = `
-        <div class="field">
-          <label>Subtítulo en escaleta <span class="val" style="color:#94a3b8;font-weight:700;">${esc(fixedSvc.name)} (fijo)</span></label>
-          <input type="text" value="${esc(getRundownSubtitle(it))}" placeholder="Ej: Pastor Principal, Culto 11h, Anuncios..." oninput="window.__uName(this.value)" />
-        </div>
         ${svcFields}
+        <div class="field" style="padding-top:6px; border-top:1px solid var(--border);">
+          <label>Etiqueta corta en escaleta <span class="val" style="color:#94a3b8;font-weight:700;">${esc(fixedSvc.name)}</span></label>
+          <input id="inpRundownAlias" type="text" value="${esc(getRundownSubtitle(it))}" placeholder="Ej: Pastor Principal, Culto 11h, Anuncios..." oninput="window.__uName(this.value)" />
+        </div>
       `;
       return;
     }
 
-    if (inspTab === "style") {
+    if (inspTab === "style" || inspTab === "typo") {
       const surfOpts = RND.SURFACES.map(s => `<option value="${s.id}" ${(st.surface || "satin-grad") === s.id ? "selected" : ""}>${s.name}</option>`).join("");
-      body.innerHTML = `
-        ${lockBannerHtml(it)}
-        <div style="display:flex;gap:6px;">
-          <button class="btn btn-sm btn-blue" style="flex:1;" ${disAttr} onclick="window.__applyBrandToSelected()">🎨 Marca Iglesia</button>
-          <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()">⭐ Guardar Propia</button>
-        </div>
-        <div class="field">
-          <label>Material de Superficie (0% lag GPU)</label>
-          <select ${disAttr} onchange="window.__uStyle('surface',this.value)">${surfOpts}</select>
-        </div>
-        <div class="color-grid">
-          <div class="color-chip"><span>Primario</span><input type="color" ${disAttr} value="${safeHexColor(st.primary, "#2563EB")}" oninput="window.__uStyle('primary',this.value)" /></div>
-          <div class="color-chip"><span>Acento</span><input type="color" ${disAttr} value="${safeHexColor(st.accent, "#F59E0B")}" oninput="window.__uStyle('accent',this.value)" /></div>
-          <div class="color-chip"><span>Fondo</span><input type="color" ${disAttr} value="${safeHexColor(st.bg, "#0F172A")}" oninput="window.__uStyle('bg',this.value)" /></div>
-          <div class="color-chip"><span>Borde</span><input type="color" ${disAttr} value="${safeHexColor(st.borderColor, "#334155")}" oninput="window.__uStyle('borderColor',this.value)" /></div>
-          <div class="color-chip"><span>Texto 1</span><input type="color" ${disAttr} value="${safeHexColor(st.text, "#FFFFFF")}" oninput="window.__uStyle('text',this.value)" /></div>
-          <div class="color-chip"><span>Texto 2</span><input type="color" ${disAttr} value="${safeHexColor(st.textMuted, "#CBD5E1")}" oninput="window.__uStyle('textMuted',this.value)" /></div>
-        </div>
-        ${sliderField("Opacidad fondo", st.bgOpacity ?? 93, 20, 100, "%", "bgOpacity", 1, disAttr)}
-        ${sliderField("Redondeo esquinas", st.radius ?? 14, 0, 100, "px", "radius", 1, disAttr)}
-        ${sliderField("Grosor borde", st.borderWidth ?? 1, 0, 8, "px", "borderWidth", 1, disAttr)}
-        ${sliderField("Sombra", st.shadow ?? 68, 0, 100, "%", "shadow", 1, disAttr)}
-        ${sliderField("Espaciado interno", st.padding ?? 20, 6, 48, "px", "padding", 1, disAttr)}
-        <div class="field"><label>Alineación</label>
-          <div class="row3">
-            <button class="btn btn-sm ${st.align === "left" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','left',true)">Izq</button>
-            <button class="btn btn-sm ${st.align === "center" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','center',true)">Centro</button>
-            <button class="btn btn-sm ${st.align === "right" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','right',true)">Der</button>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    if (inspTab === "typo") {
       const curFont = st.fontFamily || "Inter";
       const sampleTxt = (it.service === "countdown")
         ? "05:00 • Comenzamos"
         : (it.service === "scripture"
             ? "El Señor es mi pastor · 23:1"
             : ((c && (c.title || c.label || c.heading)) ? String(c.title || c.label || c.heading).slice(0, 30) : "Abc 123 · Dios es amor"));
+      const curTitleSz = Number(st.titleSize ?? 36);
+      const sizeOpts = it.service === "countdown"
+        ? [{ lbl: "Compacto", m: 54, s: 20 }, { lbl: "Normal", m: 82, s: 24 }, { lbl: "Grande", m: 110, s: 28 }]
+        : [{ lbl: "Pequeño", m: 28, s: 18 }, { lbl: "Normal", m: 38, s: 22 }, { lbl: "Grande", m: 48, s: 26 }, { lbl: "XL", m: 60, s: 30 }];
 
       body.innerHTML = `
         ${lockBannerHtml(it)}
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-blue" style="flex:1;" ${disAttr} onclick="window.__applyBrandToSelected()">🎨 Aplicar Mi Marca</button>
+          <button class="btn btn-sm" onclick="openModal('brandModal')" title="Configurar colores y logo global de la iglesia">⚙ Marca</button>
+          <button class="btn btn-sm btn-amber" onclick="openSaveCustomTemplateModal()" title="Guarda este estilo visual como una plantilla propia reutilizable">⭐ Guardar Plantilla</button>
+        </div>
+
         <div class="field">
-          <label>Tipografía con vista previa real <span class="val">${esc(curFont)}</span></label>
+          <label>Paletas rápidas (1 clic)</label>
+          <div class="palette-grid">
+            ${QUICK_PALETTES.map((p, idx) => `
+              <button type="button" class="palette-btn" ${disAttr} onclick="window.__applyQuickPalette(${idx})">
+                <div class="palette-swatches">
+                  <span class="palette-dot" style="background:${p.bg};"></span>
+                  <span class="palette-dot" style="background:${p.primary};"></span>
+                  <span class="palette-dot" style="background:${p.accent};"></span>
+                </div>
+                <span class="palette-name">${esc(p.name)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Colores personalizados (100% editables)</label>
+          <div class="color-grid">
+            <div class="color-chip"><span>Primario</span><input type="color" ${disAttr} value="${safeHexColor(st.primary, "#2563EB")}" oninput="window.__uStyle('primary',this.value)" /></div>
+            <div class="color-chip"><span>Acento</span><input type="color" ${disAttr} value="${safeHexColor(st.accent, "#F59E0B")}" oninput="window.__uStyle('accent',this.value)" /></div>
+            <div class="color-chip"><span>Fondo</span><input type="color" ${disAttr} value="${safeHexColor(st.bg, "#0F172A")}" oninput="window.__uStyle('bg',this.value)" /></div>
+            <div class="color-chip"><span>Borde</span><input type="color" ${disAttr} value="${safeHexColor(st.borderColor, "#334155")}" oninput="window.__uStyle('borderColor',this.value)" /></div>
+            <div class="color-chip"><span>Texto 1</span><input type="color" ${disAttr} value="${safeHexColor(st.text, "#FFFFFF")}" oninput="window.__uStyle('text',this.value)" /></div>
+            <div class="color-chip"><span>Texto 2</span><input type="color" ${disAttr} value="${safeHexColor(st.textMuted, "#CBD5E1")}" oninput="window.__uStyle('textMuted',this.value)" /></div>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div class="field">
+            <label>Superficie</label>
+            <select ${disAttr} onchange="window.__uStyle('surface',this.value)">${surfOpts}</select>
+          </div>
+          ${sliderField("Opacidad fondo", st.bgOpacity ?? 93, 20, 100, "%", "bgOpacity", 1, disAttr)}
+        </div>
+
+        <div class="field">
+          <label>Tipografía (vista previa real) <span class="val">${esc(curFont)}</span></label>
           <input id="fontPickerSearch" type="text" value="${esc(fontFilterQuery)}" placeholder="Buscar fuente (Playfair, Oswald, Inter...)" oninput="window.__filterFontList(this.value)" />
           <div id="visualFontList" class="font-pick-list">${renderVisualFontCardsHtml(curFont, sampleTxt, disAttr)}</div>
         </div>
-        <button class="btn btn-sm btn-blue" ${disAttr} onclick="window.triggerUpload('font')">+ Importar fuente (.ttf / .otf / .woff2)</button>
-        ${sliderField("Tamaño principal", st.titleSize ?? 36, 16, 150, "px", "titleSize", 1, disAttr)}
-        ${sliderField("Tamaño subtítulo", st.subtitleSize ?? 22, 14, 56, "px", "subtitleSize", 1, disAttr)}
-        <div class="field"><label>Peso</label>
-          <select ${disAttr} onchange="window.__uStyle('fontWeight',Number(this.value))">
-            ${[400, 500, 600, 700, 800, 900].map(w => `<option value="${w}" ${(st.fontWeight || 700) === w ? "selected" : ""}>${w}</option>`).join("")}
-          </select>
+
+        <div class="field">
+          <label>Tamaño de letra rápido</label>
+          <div class="quick-pills">
+            ${sizeOpts.map(o => `<button class="btn btn-sm ${Math.abs(curTitleSz - o.m) <= 3 ? "active" : ""}" ${disAttr} onclick="window.__applyQuickTextSize(${o.m},${o.s})">${o.lbl}</button>`).join("")}
+          </div>
         </div>
-        ${sliderField("Espaciado letras", st.letterSpacing ?? 0, -1, 10, "px", "letterSpacing", 0.5, disAttr)}
-        ${sliderField("Altura de línea", st.lineHeight ?? 1.25, 0.9, 2.0, "", "lineHeight", 0.05, disAttr)}
-        <label class="chk-line"><input type="checkbox" ${disAttr} ${st.uppercase ? "checked" : ""} onchange="window.__uStyle('uppercase',this.checked)" /> MAYÚSCULAS</label>
-        <label class="chk-line"><input type="checkbox" ${disAttr} ${st.textShadow ? "checked" : ""} onchange="window.__uStyle('textShadow',this.checked)" /> Sombra de legibilidad</label>
+        ${sliderField("Tamaño principal", st.titleSize ?? 36, 16, 150, "px", "titleSize", 1, disAttr)}
+
+        <details class="adv-details" ${advStyleOpen ? "open" : ""} ontoggle="window.__setAdvOpen('style', this.open)">
+          <summary>⚙ Más ajustes de diseño (bordes, sombra, espaciado, peso)</summary>
+          <div class="adv-body">
+            ${sliderField("Redondeo esquinas", st.radius ?? 14, 0, 100, "px", "radius", 1, disAttr)}
+            ${sliderField("Grosor borde", st.borderWidth ?? 1, 0, 8, "px", "borderWidth", 1, disAttr)}
+            ${sliderField("Sombra", st.shadow ?? 68, 0, 100, "%", "shadow", 1, disAttr)}
+            ${sliderField("Espaciado interno", st.padding ?? 20, 6, 48, "px", "padding", 1, disAttr)}
+            <div class="field"><label>Alineación</label>
+              <div class="row3">
+                <button class="btn btn-sm ${st.align === "left" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','left',true)">Izq</button>
+                <button class="btn btn-sm ${st.align === "center" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','center',true)">Centro</button>
+                <button class="btn btn-sm ${st.align === "right" ? "active" : ""}" ${disAttr} onclick="window.__uStyle('align','right',true)">Der</button>
+              </div>
+            </div>
+            ${sliderField("Tamaño subtítulo", st.subtitleSize ?? 22, 14, 56, "px", "subtitleSize", 1, disAttr)}
+            <div class="field"><label>Peso tipográfico</label>
+              <select ${disAttr} onchange="window.__uStyle('fontWeight',Number(this.value))">
+                ${[400, 500, 600, 700, 800, 900].map(w => `<option value="${w}" ${(st.fontWeight || 700) === w ? "selected" : ""}>${w}</option>`).join("")}
+              </select>
+            </div>
+            ${sliderField("Espaciado letras", st.letterSpacing ?? 0, -1, 10, "px", "letterSpacing", 0.5, disAttr)}
+            ${sliderField("Altura de línea", st.lineHeight ?? 1.25, 0.9, 2.0, "", "lineHeight", 0.05, disAttr)}
+            <label class="chk-line"><input type="checkbox" ${disAttr} ${st.uppercase ? "checked" : ""} onchange="window.__uStyle('uppercase',this.checked)" /> MAYÚSCULAS</label>
+            <label class="chk-line"><input type="checkbox" ${disAttr} ${st.textShadow ? "checked" : ""} onchange="window.__uStyle('textShadow',this.checked)" /> Sombra de legibilidad</label>
+            <button class="btn btn-sm btn-blue" ${disAttr} onclick="window.triggerUpload('font')">+ Importar fuente (.ttf / .otf / .woff2)</button>
+          </div>
+        </details>
       `;
       return;
     }
 
     const animOpts = (cur) => CAT.ANIMATIONS.map(a => `<option value="${a.id}" ${cur === a.id ? "selected" : ""}>${a.name}</option>`).join("");
+    const curHidePos = Number(an.autoHideSec || 0);
     body.innerHTML = `
       ${lockBannerHtml(it)}
-      <div class="field"><label>Anclaje rápido SMPTE (centrado exacto)</label>
+      <div class="field"><label>Ubicación en pantalla (1 clic SMPTE)</label>
         <div class="anchor-grid">
           <button class="btn btn-sm" ${disAttr} onclick="window.__anchor(5,5)">↖ Arr Izq</button>
           <button class="btn btn-sm" ${disAttr} onclick="window.__anchorCenter(5)">↑ Arr Cen</button>
@@ -3823,21 +4065,32 @@
           <button class="btn btn-sm" ${disAttr} onclick="window.__anchorRight(66)">↘ Aba Der</button>
         </div>
       </div>
-      <div class="row2">
-        <div class="field"><label>Pos X (%)</label><input id="inpPosX" type="number" step="0.5" ${disAttr} value="${safeNum(tr.x, 5)}" oninput="window.__uTrans('x',Number(this.value))" /></div>
-        <div class="field"><label>Pos Y (%)</label><input id="inpPosY" type="number" step="0.5" ${disAttr} value="${safeNum(tr.y, 75)}" oninput="window.__uTrans('y',Number(this.value))" /></div>
-      </div>
-      ${transSlider("Escala", tr.scale ?? 100, 40, 180, "%", "scale", 1, disAttr)}
+      ${transSlider("Tamaño general (Escala)", tr.scale ?? 100, 40, 180, "%", "scale", 1, disAttr)}
       ${transSlider("Ancho tarjeta", tr.maxWidth ?? 820, 240, 1920, "px", "maxWidth", 20, disAttr)}
       ${transSlider("Opacidad", tr.opacity ?? 100, 15, 100, "%", "opacity", 1, disAttr)}
-      ${transSlider("Rotación", tr.rotation ?? 0, -25, 25, "°", "rotation", 1, disAttr)}
-      <div class="field"><label>Animación ENTRADA</label><select ${disAttr} onchange="window.__uAnim('in',this.value)">${animOpts(an.in)}</select></div>
-      <div class="field"><label>Animación SALIDA</label><select ${disAttr} onchange="window.__uAnim('out',this.value)">${animOpts(an.out)}</select></div>
-      <div class="row2">
-        <div class="field"><label>Duración (ms)</label><input type="number" min="150" max="2000" step="50" ${disAttr} value="${safeNum(an.durationMs, 520)}" oninput="window.__uAnim('durationMs',Number(this.value))" /></div>
-        <div class="field"><label>Auto-ocultar C++ (s)</label><input type="number" min="0" max="600" ${disAttr} value="${safeNum(an.autoHideSec, 0)}" oninput="window.__uAnim('autoHideSec',Number(this.value))" /></div>
+      <div class="field"><label>Animación de entrada</label><select ${disAttr} onchange="window.__uAnim('in',this.value)">${animOpts(an.in)}</select></div>
+      <div class="field"><label>Auto-ocultar automático</label>
+        <div class="quick-pills">
+          ${[0, 8, 15, 60].map(sec => `<button class="btn btn-sm ${curHidePos === sec ? "active" : ""}" ${disAttr} onclick="window.__uAnim('autoHideSec',${sec});renderInspector();">${sec === 0 ? "Fijo" : sec + "s"}</button>`).join("")}
+        </div>
       </div>
-      <div class="field"><label>CSS Personalizado (sanitizado)</label><textarea ${disAttr} placeholder="Ej: border-style: double;" oninput="window.__uStyle('customCss',this.value)">${esc(st.customCss || "")}</textarea></div>
+
+      <details class="adv-details" ${advPosOpen ? "open" : ""} ontoggle="window.__setAdvOpen('pos', this.open)">
+        <summary>⚙ Posición exacta, rotación, salida y CSS</summary>
+        <div class="adv-body">
+          <div class="row2">
+            <div class="field"><label>Pos X (%)</label><input id="inpPosX" type="number" step="0.5" ${disAttr} value="${safeNum(tr.x, 5)}" oninput="window.__uTrans('x',Number(this.value))" /></div>
+            <div class="field"><label>Pos Y (%)</label><input id="inpPosY" type="number" step="0.5" ${disAttr} value="${safeNum(tr.y, 75)}" oninput="window.__uTrans('y',Number(this.value))" /></div>
+          </div>
+          ${transSlider("Rotación", tr.rotation ?? 0, -25, 25, "°", "rotation", 1, disAttr)}
+          <div class="field"><label>Animación SALIDA</label><select ${disAttr} onchange="window.__uAnim('out',this.value)">${animOpts(an.out)}</select></div>
+          <div class="row2">
+            <div class="field"><label>Duración (ms)</label><input type="number" min="150" max="2000" step="50" ${disAttr} value="${safeNum(an.durationMs, 520)}" oninput="window.__uAnim('durationMs',Number(this.value))" /></div>
+            <div class="field"><label>Auto-ocultar exacto (s)</label><input type="number" min="0" max="600" ${disAttr} value="${safeNum(an.autoHideSec, 0)}" oninput="window.__uAnim('autoHideSec',Number(this.value))" /></div>
+          </div>
+          <div class="field"><label>CSS Personalizado (sanitizado)</label><textarea ${disAttr} placeholder="Ej: border-style: double;" oninput="window.__uStyle('customCss',this.value)">${esc(st.customCss || "")}</textarea></div>
+        </div>
+      </details>
     `;
   }
 
@@ -3875,17 +4128,35 @@
       </div>${quick}</div>`;
   }
 
-  // MUTATORS + DIRECTORIO DE PREDICADORES
-  window.__saveCurrentSpeakerPreset = function () {
+  // MUTATORS + DIRECTORIO DE PREDICADORES (PERSISTENCIA REAL EN OBS Y TABLETS)
+  window.__uPreacherTitle = function (v) {
+    pushUndoSnapshot(false);
+    const it = getEditableSelectedItem();
+    if (!it) return;
+    const prevTitle = String(it.content.title || "").trim();
+    const curSub = getRundownSubtitle(it).trim();
+    it.content.title = v;
+    if (!curSub || curSub === "Pastor Principal" || curSub === prevTitle) {
+      setRundownSubtitle(it, String(v || "").trim() || "Pastor Principal");
+      const aliasInp = document.getElementById("inpRundownAlias");
+      if (aliasInp) aliasInp.value = getRundownSubtitle(it);
+    }
+    afterMutateSelected(false, false);
+  };
+
+  window.__saveCurrentSpeakerPreset = async function () {
     const it = getDisplayItem(selectedLiveItem());
     if (!it || it.service !== "lower_third") return;
     const title = (it.content.title || "").trim();
-    if (!title) return;
+    if (!title) {
+      showToast("Escribe primero el nombre del predicador arriba", "warn");
+      return;
+    }
     pushUndoSnapshot(true);
     appState.speakerPresets = appState.speakerPresets || [];
     const existingIdx = appState.speakerPresets.findIndex(s => s.title.toLowerCase() === title.toLowerCase());
     const entry = {
-      id: "spk-" + Date.now().toString(36),
+      id: existingIdx >= 0 ? appState.speakerPresets[existingIdx].id : ("spk-" + Date.now().toString(36)),
       kicker: it.content.kicker || "",
       title,
       subtitle: it.content.subtitle || "",
@@ -3893,9 +4164,18 @@
     };
     if (existingIdx >= 0) appState.speakerPresets[existingIdx] = entry;
     else appState.speakerPresets.push(entry);
-    persistState(true);
+    // Sincronizar etiqueta en escaleta si aún tiene la genérica
+    const curSub = getRundownSubtitle(it).trim();
+    if (!curSub || curSub === "Pastor Principal") {
+      setRundownSubtitle(it, title);
+    }
+    const ok = await window.manualSaveNow({ keepDrafts: isSelectedUsingDraft() });
     renderInspector();
-    showToast(`🎤 Predicador "${title}" guardado en Directorio`);
+    if (ok) {
+      showToast(existingIdx >= 0
+        ? `✓ Predicador "${title}" actualizado y guardado (PC y tablet)`
+        : `✓ Predicador "${title}" guardado en Directorio (PC y tablet)`);
+    }
   };
 
   window.__applySpeakerPreset = function (idx) {
@@ -3909,15 +4189,18 @@
     if (sp.imageUrl !== undefined) it.content.imageUrl = sp.imageUrl;
     setRundownSubtitle(it, sp.title);
     afterMutateSelected(true, true);
-    showToast(`🎤 Cargado: ${sp.title}`, "info");
+    showToast(`🎤 Cargado: ${sp.title}${isSelectedUsingDraft() ? " — pulsa Actualizar en Aire" : ""}`, "info");
   };
 
-  window.__delSpeakerPreset = function (idx) {
+  window.__delSpeakerPreset = async function (idx) {
     if (!appState || !Array.isArray(appState.speakerPresets)) return;
+    const removed = appState.speakerPresets[idx];
     pushUndoSnapshot(true);
     appState.speakerPresets.splice(idx, 1);
-    persistState(true);
     renderInspector();
+    if (await persistState(true, { fromManualSave: true })) {
+      showToast(`Predicador "${removed ? removed.title : ""}" eliminado del directorio`, "info");
+    }
   };
 
   function hexLuminance(hex) {
@@ -4384,6 +4667,31 @@
     reader.readAsText(file);
   };
 
+  let selectedWifiIp = "";
+
+  window.onWifiIpChanged = function (ip) {
+    selectedWifiIp = String(ip || "").trim();
+    updateConnectModal();
+  };
+
+  window.toggleFullscreenMode = function () {
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.documentElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+  };
+
+  document.addEventListener("fullscreenchange", () => {
+    const fsBtn = document.getElementById("btnFullscreenTop");
+    if (!fsBtn) return;
+    const isFs = Boolean(document.fullscreenElement);
+    fsBtn.textContent = isFs ? "✕⛶" : "⛶";
+    fsBtn.title = isFs ? "Salir de pantalla completa" : "Pantalla completa";
+  });
+
   function updateConnectModal() {
     const stageEl = document.getElementById("infoStageUrl");
     const lanEl = document.getElementById("infoLanUrl");
@@ -4397,18 +4705,59 @@
     const statusPill = document.getElementById("wifiStatusPill");
     const clientsEl = document.getElementById("infoClientsCount");
     const topBtn = document.getElementById("btnWifiTop");
+    const topLogoutBtn = document.getElementById("btnRemoteLogoutTop");
+    const topFsBtn = document.getElementById("btnFullscreenTop");
+    const ipWrap = document.getElementById("wifiIpSelectWrap");
+    const ipSelect = document.getElementById("wifiIpSelect");
 
     const port = (serverInfo && serverInfo.port) || 4480;
     const baseLocal = `http://127.0.0.1:${port}`;
     const lanOn = Boolean(serverInfo && serverInfo.allowLan);
-    const isLocalHost = !serverInfo || serverInfo.isLocalHost !== false;
-    const cleanLanUrl = (serverInfo && serverInfo.studioLanUrl) || `${baseLocal}/studio`;
+    const isLocalHost = !serverInfo ? isLoopbackHost() : (serverInfo.isLocalHost !== false);
+    const lanIps = Array.isArray(serverInfo && serverInfo.lanIps) ? serverInfo.lanIps.filter(Boolean) : [];
+
+    if (ipSelect && ipWrap) {
+      if (isLocalHost && lanOn && lanIps.length > 1) {
+        if (!selectedWifiIp || !lanIps.includes(selectedWifiIp)) {
+          selectedWifiIp = (serverInfo && serverInfo.lanIp && lanIps.includes(serverInfo.lanIp))
+            ? serverInfo.lanIp
+            : lanIps[0];
+        }
+        ipSelect.innerHTML = lanIps.map((ip, idx) =>
+          `<option value="${esc(ip)}"${ip === selectedWifiIp ? " selected" : ""}>${esc(ip)}${idx === 0 ? " (Recomendada)" : ""}</option>`
+        ).join("");
+        ipWrap.style.display = "flex";
+      } else {
+        ipWrap.style.display = "none";
+        selectedWifiIp = lanIps[0] || (serverInfo && serverInfo.lanIp) || "";
+      }
+    }
+
+    let cleanLanUrl = (serverInfo && serverInfo.studioLanUrl) || `${baseLocal}/studio`;
+    if (!isLocalHost && location.protocol.startsWith("http")) {
+      cleanLanUrl = `${location.origin}/studio`;
+    } else if (selectedWifiIp) {
+      cleanLanUrl = `http://${selectedWifiIp}:${port}/studio`;
+    }
 
     if (stageEl) stageEl.textContent = (serverInfo && serverInfo.stageUrl) || `${baseLocal}/stage`;
 
+    document.body.classList.toggle("is-remote-session", !isLocalHost);
+    if (topLogoutBtn) {
+      topLogoutBtn.style.display = (serverOnline && !isLocalHost) ? "" : "none";
+    }
+    if (topFsBtn) {
+      topFsBtn.style.display = (document.fullscreenEnabled && (!isLocalHost || window.innerWidth <= 1024)) ? "" : "none";
+    }
+
     if (topBtn) {
       topBtn.classList.toggle("is-on", lanOn);
-      topBtn.textContent = lanOn ? "📱 Wi-Fi ●" : "📱 Control Wi-Fi";
+      topBtn.textContent = !isLocalHost
+        ? "📱 QR"
+        : (lanOn ? "📱 Wi-Fi ●" : "📱 Control Wi-Fi");
+      topBtn.title = !isLocalHost
+        ? "Mostrar QR y dirección para conectar otra tablet o móvil"
+        : "Control desde tablet, móvil u otro PC por Wi-Fi y conexión con OBS";
     }
 
     if (statusPill) {
@@ -4432,6 +4781,8 @@
 
     if (pinControls) pinControls.style.display = (serverOnline && isLocalHost && lanOn) ? "flex" : "none";
     if (remoteLogoutBox) remoteLogoutBox.style.display = (serverOnline && !isLocalHost) ? "block" : "none";
+    const obsBoxCard = document.getElementById("connectObsBoxCard");
+    if (obsBoxCard) obsBoxCard.style.display = isLocalHost ? "" : "none";
 
     if (activeGrid) activeGrid.style.display = lanOn ? "flex" : "none";
     if (inactiveHint) {
@@ -4451,7 +4802,7 @@
         const tot = Number((serverInfo && serverInfo.clients) ?? 0);
         clientsEl.textContent = rem > 0
           ? `${rem} remoto${rem === 1 ? "" : "s"} (${tot} total)`
-          : `${tot} conexión${tot === 1 ? "" : "es"} activa${tot === 1 ? "" : "s"}`;
+          : `${tot} ${tot === 1 ? "conexión activa" : "conexiones activas"}`;
       }
       if (qrEl && window.JVERA_QR) {
         qrEl.innerHTML = window.JVERA_QR.generateSvg(cleanLanUrl, { fg: "#0F172A", bg: "#FFFFFF", quiet: 4 });

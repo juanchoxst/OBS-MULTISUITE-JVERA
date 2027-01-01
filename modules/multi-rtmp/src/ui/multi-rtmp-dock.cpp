@@ -34,7 +34,7 @@ MultiRtmpDock::MultiRtmpDock(StreamManager *manager, QWidget *parent)
     : QWidget(parent), manager_(manager)
 {
     setObjectName(QStringLiteral("IglesiaMultiRtmpDock"));
-    setMinimumWidth(315);
+    setMinimumWidth(256);
     setStyleSheet(dockStyleSheet());
 
     buildUi();
@@ -59,47 +59,49 @@ MultiRtmpDock::MultiRtmpDock(StreamManager *manager, QWidget *parent)
 void MultiRtmpDock::buildUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(9);
+    root->setContentsMargins(6, 6, 6, 6);
+    root->setSpacing(5);
 
-    // 0. Cinta de marca oficial JVERA OBS MultiSuite
+    // 0. Cabecera unificada ultra-compacta: Marca JV + Estado + Reloj + Wi-Fi + Info
     auto *brandStrip = new QFrame(this);
     brandStrip->setObjectName(QStringLiteral("BrandStrip"));
-    auto *bsL = new QHBoxLayout(brandStrip);
-    bsL->setContentsMargins(9, 7, 9, 7);
-    bsL->setSpacing(8);
+    auto *bsOuter = new QVBoxLayout(brandStrip);
+    bsOuter->setContentsMargins(8, 6, 8, 6);
+    bsOuter->setSpacing(4);
+
+    auto *bsL = new QHBoxLayout();
+    bsL->setSpacing(6);
 
     auto *brandLogo = new QLabel(brandStrip);
-    brandLogo->setPixmap(loadJveraBrandPixmap(28));
-    brandLogo->setFixedSize(28, 28);
+    brandLogo->setPixmap(loadJveraBrandPixmap(20));
+    brandLogo->setFixedSize(20, 20);
     bsL->addWidget(brandLogo);
 
-    auto *brandTextCol = new QVBoxLayout();
-    brandTextCol->setSpacing(0);
     auto *brandTitle = new QLabel(QStringLiteral("JVERA Multi-RTMP"), brandStrip);
-    brandTitle->setStyleSheet(QStringLiteral("font-size: 12.5px; font-weight: 800; color: #F8FAFC; border: none;"));
-    auto *brandSub = new QLabel(
-        QStringLiteral("v%1 • Juan Vera · JudaServices.com").arg(QString::fromUtf8(IGLESIA_PLUGIN_VERSION)),
-        brandStrip);
-    brandSub->setStyleSheet(QStringLiteral("font-size: 10px; font-weight: 600; color: #38BDF8; border: none;"));
-    brandTextCol->addWidget(brandTitle);
-    brandTextCol->addWidget(brandSub);
-    bsL->addLayout(brandTextCol, 1);
+    brandTitle->setStyleSheet(QStringLiteral("font-size: 11.5px; font-weight: 800; color: #F8FAFC; border: none;"));
+    brandTitle->setToolTip(QStringLiteral("JVERA OBS MultiSuite v%1 • Juan Vera · JudaServices.com")
+                               .arg(QString::fromUtf8(IGLESIA_PLUGIN_VERSION)));
+    bsL->addWidget(brandTitle, 1);
+
+    auto *monitor = new QPushButton(QStringLiteral("📡 Wi-Fi"), brandStrip);
+    monitor->setObjectName(QStringLiteral("BtnGhost"));
+    monitor->setCursor(Qt::PointingHandCursor);
+    monitor->setToolTip(QStringLiteral("Monitor de encuadre remoto por Wi-Fi (tablet/móvil)"));
+    bsL->addWidget(monitor);
 
     auto *aboutQuickBtn = new QPushButton(QStringLiteral("ℹ"), brandStrip);
-    aboutQuickBtn->setFixedSize(26, 26);
+    aboutQuickBtn->setFixedSize(22, 22);
     aboutQuickBtn->setCursor(Qt::PointingHandCursor);
-    aboutQuickBtn->setToolTip(QStringLiteral("Acerca de JVERA OBS MultiSuite • Juan Vera · Juda Services"));
+    aboutQuickBtn->setToolTip(QStringLiteral("Guía, calculadora de internet y Acerca de JVERA OBS MultiSuite"));
     aboutQuickBtn->setStyleSheet(QStringLiteral(
-        "QPushButton { background-color: #1F2A42; color: #93C5FD; border: 1px solid #334A75; border-radius: 13px; font-weight: 800; font-size: 12px; }"
+        "QPushButton { background-color: #1F2A42; color: #93C5FD; border: 1px solid #334A75; border-radius: 11px; font-weight: 800; font-size: 11px; }"
         "QPushButton:hover { background-color: #2563EB; color: #FFFFFF; border-color: #38BDF8; }"));
     connect(aboutQuickBtn, &QPushButton::clicked, this, [this]() {
         onOpenInfoGuide(InfoGuideDialog::TabAbout);
     });
-    auto *monitor = new QPushButton(QStringLiteral("Monitor Wi-Fi"), this);
-    monitor->setObjectName(QStringLiteral("BtnGhost"));
-    bsL->addWidget(monitor);
     bsL->addWidget(aboutQuickBtn);
+    bsOuter->addLayout(bsL);
+
     auto *remote = new Remote(manager_->portrait(), [mgr = manager_] {
         return mgr ? mgr->targets() : QList<StreamTarget *>{};
     }, this);
@@ -140,7 +142,7 @@ void MultiRtmpDock::buildUi()
             network->addItem(QStringLiteral("Solo este PC"), QStringLiteral("127.0.0.1"));
             network->setCurrentIndex(std::max(0, network->findData(preferred)));
         }
-        monitor->setText(active ? QStringLiteral("Monitor ●") : QStringLiteral("Monitor Wi-Fi"));
+        monitor->setText(active ? QStringLiteral("📡 Wi-Fi ●") : QStringLiteral("📡 Wi-Fi"));
         network->setEnabled(!active);
         toggle->setText(active ? QStringLiteral("Desactivar monitor") : QStringLiteral("Activar monitor"));
         address->setVisible(active);
@@ -174,45 +176,40 @@ void MultiRtmpDock::buildUi()
         dialog->raise();
         dialog->activateWindow();
     });
-    root->addWidget(brandStrip);
 
-    // 1. Cabecera visual de estado general
-    auto *headerCard = new QFrame(this);
-    headerCard->setObjectName(QStringLiteral("BroadcastHeaderCard"));
-    auto *hLayout = new QVBoxLayout(headerCard);
-    hLayout->setContentsMargins(12, 10, 12, 10);
-    hLayout->setSpacing(6);
-
+    // Línea de estado integrada dentro de la misma cabecera compacta
     auto *topLine = new QHBoxLayout();
-    topLine->setSpacing(8);
+    topLine->setSpacing(5);
 
-    statusDotLabel_ = new QLabel(QStringLiteral("●"), headerCard);
-    statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #64748B;"));
+    statusDotLabel_ = new QLabel(QStringLiteral("●"), brandStrip);
+    statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 12px; color: #64748B; border: none;"));
     topLine->addWidget(statusDotLabel_);
 
-    headerTitleLabel_ = new QLabel(headerCard);
+    headerTitleLabel_ = new QLabel(brandStrip);
     headerTitleLabel_->setObjectName(QStringLiteral("HeaderTitle"));
+    headerTitleLabel_->setStyleSheet(QStringLiteral("border: none;"));
     topLine->addWidget(headerTitleLabel_, 1);
 
-    headerClockLabel_ = new QLabel(QStringLiteral("00:00"), headerCard);
+    headerClockLabel_ = new QLabel(QStringLiteral("00:00"), brandStrip);
     headerClockLabel_->setStyleSheet(QStringLiteral(
         "QLabel { background-color: #121620; color: #CBD5E1; border: 1px solid #2A3245; "
-        "border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 11px; }"));
+        "border-radius: 5px; padding: 1px 6px; font-weight: 700; font-size: 10px; }"));
     topLine->addWidget(headerClockLabel_);
-    hLayout->addLayout(topLine);
+    bsOuter->addLayout(topLine);
 
-    headerSubLabel_ = new QLabel(headerCard);
+    headerSubLabel_ = new QLabel(brandStrip);
     headerSubLabel_->setObjectName(QStringLiteral("HeaderSub"));
-    hLayout->addWidget(headerSubLabel_);
+    headerSubLabel_->setStyleSheet(QStringLiteral("border: none;"));
+    bsOuter->addWidget(headerSubLabel_);
 
-    uploadMeterBar_ = new QProgressBar(headerCard);
+    uploadMeterBar_ = new QProgressBar(brandStrip);
     uploadMeterBar_->setObjectName(QStringLiteral("UploadMeter"));
     uploadMeterBar_->setRange(0, 25000); // Escala visual 0 - 25 Mbps
     uploadMeterBar_->setValue(0);
     uploadMeterBar_->setTextVisible(false);
-    hLayout->addWidget(uploadMeterBar_);
+    bsOuter->addWidget(uploadMeterBar_);
 
-    root->addWidget(headerCard);
+    root->addWidget(brandStrip);
 
     // 1b. Banner discreto de actualizacion disponible (se oculta automaticamente en vivo)
     updateBanner_ = new QFrame(this);
@@ -276,29 +273,31 @@ void MultiRtmpDock::buildUi()
     updateBanner_->setVisible(false);
     root->addWidget(updateBanner_);
 
-    // 2. Botones maestros grandes
+    // 2. Botones maestros compactos
     auto *masterRow = new QHBoxLayout();
-    masterRow->setSpacing(8);
+    masterRow->setSpacing(5);
 
-    startAllBtn_ = new QPushButton(QStringLiteral("▶  INICIAR TODOS"), this);
+    startAllBtn_ = new QPushButton(QStringLiteral("▶ Iniciar todos"), this);
     startAllBtn_->setObjectName(QStringLiteral("BtnStartAll"));
     startAllBtn_->setCursor(Qt::PointingHandCursor);
-    startAllBtn_->setMinimumHeight(38);
+    startAllBtn_->setMinimumHeight(28);
+    startAllBtn_->setToolTip(QStringLiteral("Inicia todos los canales configurados usando la clave de cada destino."));
     connect(startAllBtn_, &QPushButton::clicked, this, &MultiRtmpDock::onStartAllClicked);
 
-    stopAllBtn_ = new QPushButton(QStringLiteral("■  DETENER TODOS"), this);
+    stopAllBtn_ = new QPushButton(QStringLiteral("■ Detener todos"), this);
     stopAllBtn_->setObjectName(QStringLiteral("BtnStopAll"));
     stopAllBtn_->setCursor(Qt::PointingHandCursor);
-    stopAllBtn_->setMinimumHeight(38);
+    stopAllBtn_->setMinimumHeight(28);
+    stopAllBtn_->setToolTip(QStringLiteral("Detiene solo los canales de este panel Multi-RTMP."));
     connect(stopAllBtn_, &QPushButton::clicked, this, &MultiRtmpDock::onStopAllClicked);
 
     masterRow->addWidget(startAllBtn_, 1);
     masterRow->addWidget(stopAllBtn_, 1);
     root->addLayout(masterRow);
 
-    // 3. Switch de sincronización con OBS
+    // 3. Switch compacto de sincronización con OBS
     globalSyncCheck_ = new QCheckBox(
-        QStringLiteral("Sincronizar canales marcados con OBS"),
+        QStringLiteral("Sincronizar con OBS"),
         this);
     globalSyncCheck_->setObjectName(QStringLiteral("SyncCheck"));
     globalSyncCheck_->setCursor(Qt::PointingHandCursor);
@@ -306,25 +305,26 @@ void MultiRtmpDock::buildUi()
         if (manager_)
             manager_->setGlobalSyncWithObs(checked);
     });
-    globalSyncCheck_->setToolTip(QStringLiteral("Al iniciar la transmisión principal se activan los canales marcados. Al detener OBS solo se cierran los que inició automáticamente."));
+    globalSyncCheck_->setToolTip(QStringLiteral("Al iniciar la transmisión principal de OBS se activan los canales marcados. Detener aquí solo afecta a este panel."));
     root->addWidget(globalSyncCheck_);
-    auto *hint = new QLabel(QStringLiteral("Iniciar canal usa la clave de ese destino. Detener solo afecta a este panel."), this);
-    hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color:#94A3B8;font-size:11px;"));
-    root->addWidget(hint);
 
     panBar_ = new QWidget(this);
     auto *panRow = new QHBoxLayout(panBar_);
     panRow->setContentsMargins(0, 0, 0, 0);
+    panRow->setSpacing(5);
     auto *pan = new QSlider(Qt::Horizontal, panBar_);
     pan->setRange(0, 100);
     auto *portrait = &manager_->portrait();
     pan->setValue(portrait->pan());
     pan->setAccessibleName(QStringLiteral("Encuadre compartido de todos los canales verticales"));
-    pan->setToolTip(QStringLiteral("Mueve todos los destinos verticales a la vez. La señal horizontal se mantiene completa."));
+    pan->setToolTip(QStringLiteral("Mueve todos los destinos verticales 9:16 a la vez. La señal horizontal se mantiene completa."));
     auto *center = new QPushButton(QStringLiteral("Centrar"), panBar_);
     center->setObjectName(QStringLiteral("BtnGhost"));
-    panRow->addWidget(new QLabel(QStringLiteral("Vertical 9:16"), panBar_));
+    center->setCursor(Qt::PointingHandCursor);
+    auto *panLbl = new QLabel(QStringLiteral("9:16"), panBar_);
+    panLbl->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 700; color: #94A3B8;"));
+    panLbl->setToolTip(QStringLiteral("Encuadre Vertical 9:16"));
+    panRow->addWidget(panLbl);
     panRow->addWidget(pan, 1);
     panRow->addWidget(center);
     connect(pan, &QSlider::valueChanged, portrait, &PortraitOutput::setPan);
@@ -332,37 +332,36 @@ void MultiRtmpDock::buildUi()
     connect(center, &QPushButton::clicked, pan, [pan] { pan->setValue(50); });
     root->addWidget(panBar_);
 
-    // 4. Estado vacío amigable (primera vez)
+    // 4. Estado vacío compacto (primera vez)
     emptyStateCard_ = new QFrame(this);
     emptyStateCard_->setObjectName(QStringLiteral("EmptyStateCard"));
     auto *emptyLayout = new QVBoxLayout(emptyStateCard_);
-    emptyLayout->setContentsMargins(18, 24, 18, 24);
-    emptyLayout->setSpacing(10);
+    emptyLayout->setContentsMargins(12, 16, 12, 16);
+    emptyLayout->setSpacing(8);
     emptyLayout->setAlignment(Qt::AlignCenter);
 
     auto *emptyIcon = new QLabel(emptyStateCard_);
-    emptyIcon->setPixmap(loadJveraBrandPixmap(56));
+    emptyIcon->setPixmap(loadJveraBrandPixmap(42));
     emptyIcon->setAlignment(Qt::AlignCenter);
     emptyLayout->addWidget(emptyIcon);
 
     auto *emptyTitle = new QLabel(QStringLiteral("Aún no tienes canales"), emptyStateCard_);
     emptyTitle->setAlignment(Qt::AlignCenter);
-    emptyTitle->setStyleSheet(QStringLiteral("font-size: 14px; font-weight: 700; color: #F8FAFC;"));
+    emptyTitle->setStyleSheet(QStringLiteral("font-size: 13px; font-weight: 700; color: #F8FAFC;"));
     emptyLayout->addWidget(emptyTitle);
 
     auto *emptyBody = new QLabel(
-        QStringLiteral("Agrega YouTube, Facebook, Instagram, TikTok o tu servidor RTMP "
-                       "en 3 pasos fáciles y transmite a todos a la vez."),
+        QStringLiteral("Agrega YouTube, Facebook, Instagram, TikTok o RTMP y transmite en simultáneo."),
         emptyStateCard_);
     emptyBody->setAlignment(Qt::AlignCenter);
     emptyBody->setWordWrap(true);
-    emptyBody->setStyleSheet(QStringLiteral("font-size: 11.5px; color: #94A3B8;"));
+    emptyBody->setStyleSheet(QStringLiteral("font-size: 11px; color: #94A3B8;"));
     emptyLayout->addWidget(emptyBody);
 
     auto *emptyAddBtn = new QPushButton(QStringLiteral("+ Agregar mi primer canal"), emptyStateCard_);
     emptyAddBtn->setObjectName(QStringLiteral("BtnPrimary"));
     emptyAddBtn->setCursor(Qt::PointingHandCursor);
-    emptyAddBtn->setMinimumHeight(38);
+    emptyAddBtn->setMinimumHeight(32);
     connect(emptyAddBtn, &QPushButton::clicked, this, &MultiRtmpDock::onAddChannelClicked);
     emptyLayout->addWidget(emptyAddBtn);
 
@@ -378,21 +377,22 @@ void MultiRtmpDock::buildUi()
     cardsContainer_->setObjectName(QStringLiteral("CardScrollContent"));
     cardsLayout_ = new QVBoxLayout(cardsContainer_);
     cardsLayout_->setContentsMargins(0, 0, 2, 0);
-    cardsLayout_->setSpacing(9);
+    cardsLayout_->setSpacing(5);
     cardsLayout_->addStretch(1);
 
     scrollArea_->setWidget(cardsContainer_);
     root->addWidget(scrollArea_, 1);
 
-    // 6. Barra inferior de utilidades
+    // 6. Barra inferior compacta de utilidades (encaja desde 256px de ancho)
     auto *footerRow = new QHBoxLayout();
-    footerRow->setSpacing(6);
+    footerRow->setSpacing(4);
 
-    addBtn_ = new QPushButton(QStringLiteral("+ Nuevo canal"), this);
+    addBtn_ = new QPushButton(QStringLiteral("+ Canal"), this);
     addBtn_->setObjectName(QStringLiteral("BtnPrimary"));
     addBtn_->setCursor(Qt::PointingHandCursor);
+    addBtn_->setToolTip(QStringLiteral("Agregar un nuevo destino de transmisión"));
     connect(addBtn_, &QPushButton::clicked, this, &MultiRtmpDock::onAddChannelClicked);
-    footerRow->addWidget(addBtn_, 2);
+    footerRow->addWidget(addBtn_, 1);
 
     safeModeBtn_ = new QPushButton(QStringLiteral("🔒 Seguro"), this);
     safeModeBtn_->setObjectName(QStringLiteral("BtnGhost"));
@@ -538,10 +538,11 @@ void MultiRtmpDock::buildUi()
 
     footerRow->addWidget(backupMenuBtn_);
 
-    infoBtn_ = new QPushButton(QStringLiteral("? Guía"), this);
+    infoBtn_ = new QPushButton(QStringLiteral("?"), this);
     infoBtn_->setObjectName(QStringLiteral("BtnGhost"));
+    infoBtn_->setFixedWidth(26);
     infoBtn_->setCursor(Qt::PointingHandCursor);
-    infoBtn_->setToolTip(QStringLiteral("Ver plataformas soportadas, calculadora de internet, atajos OBS y actualizaciones."));
+    infoBtn_->setToolTip(QStringLiteral("Guía: plataformas soportadas, calculadora de internet, atajos OBS y actualizaciones."));
     connect(infoBtn_, &QPushButton::clicked, this, [this]() {
         onOpenInfoGuide(InfoGuideDialog::TabPlatforms);
     });
@@ -592,65 +593,62 @@ void MultiRtmpDock::refreshHeader()
     const BroadcastSummary s = manager_->summary();
 
     if (s.liveCount > 0) {
-        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #22C55E;"));
+        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 12px; color: #22C55E; border: none;"));
         headerTitleLabel_->setText(
-            QStringLiteral("EN VIVO • %1 de %2 %3")
+            QStringLiteral("EN VIVO · %1/%2")
                 .arg(s.liveCount)
-                .arg(s.totalCount)
-                .arg(s.totalCount == 1 ? QStringLiteral("canal") : QStringLiteral("canales")));
+                .arg(s.totalCount));
         headerSubLabel_->setText(
-            QStringLiteral("Subida total: %1 Mbps  •  %2")
+            QStringLiteral("Subida: %1 Mbps%2")
                 .arg(QString::number(s.totalBitrateKbps / 1000.0, 'f', 1))
                 .arg(s.errorCount > 0
-                         ? QStringLiteral("%1 canal necesita revisión").arg(s.errorCount)
-                         : QStringLiteral("Señal transmitiendo correctamente")));
+                         ? QStringLiteral(" · ⚠ %1 revisar").arg(s.errorCount)
+                         : QStringLiteral(" · Señal estable")));
         headerClockLabel_->setText(formatUptime(s.maxUptimeSeconds));
         headerClockLabel_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #143B28; color: #4ADE80; border: 1px solid #22C55E; "
-            "border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 11px; }"));
+            "border-radius: 5px; padding: 1px 6px; font-weight: 700; font-size: 10px; }"));
     } else if (s.connectingCount > 0) {
-        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #F59E0B;"));
-        headerTitleLabel_->setText(QStringLiteral("CONECTANDO CANALES..."));
-        headerSubLabel_->setText(QStringLiteral("Estableciendo enlace con %1 destino(s).").arg(s.connectingCount));
+        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 12px; color: #F59E0B; border: none;"));
+        headerTitleLabel_->setText(QStringLiteral("CONECTANDO..."));
+        headerSubLabel_->setText(QStringLiteral("Enlazando %1 destino(s).").arg(s.connectingCount));
         headerClockLabel_->setText(QStringLiteral("00:00"));
     } else if (s.stoppingCount > 0) {
-        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #94A3B8;"));
-        headerTitleLabel_->setText(QStringLiteral("DETENIENDO CANALES..."));
-        headerSubLabel_->setText(QStringLiteral("Cerrando %1 transmisión(es). Pulsa Detener para forzar cierre.").arg(s.stoppingCount));
+        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 12px; color: #94A3B8; border: none;"));
+        headerTitleLabel_->setText(QStringLiteral("DETENIENDO..."));
+        headerSubLabel_->setText(QStringLiteral("Cerrando %1 transmisión(es).").arg(s.stoppingCount));
         headerClockLabel_->setText(QStringLiteral("00:00"));
     } else if (s.errorCount > 0) {
-        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 16px; color: #EF4444;"));
-        headerTitleLabel_->setText(QStringLiteral("ATENCIÓN • REVISAR CANAL"));
-        headerSubLabel_->setText(QStringLiteral("%1 canal mostró un aviso. Revisa la tarjeta roja abajo.").arg(s.errorCount));
+        statusDotLabel_->setStyleSheet(QStringLiteral("font-size: 12px; color: #EF4444; border: none;"));
+        headerTitleLabel_->setText(QStringLiteral("REVISAR CANAL"));
+        headerSubLabel_->setText(QStringLiteral("%1 canal con aviso abajo.").arg(s.errorCount));
         headerClockLabel_->setText(QStringLiteral("00:00"));
     } else {
         const int missingKeys = manager_->missingKeyCount();
         statusDotLabel_->setStyleSheet(missingKeys > 0
-                                           ? QStringLiteral("font-size: 16px; color: #F59E0B;")
-                                           : QStringLiteral("font-size: 16px; color: #38BDF8;"));
+                                           ? QStringLiteral("font-size: 12px; color: #F59E0B; border: none;")
+                                           : QStringLiteral("font-size: 12px; color: #38BDF8; border: none;"));
         headerTitleLabel_->setText(missingKeys ? QStringLiteral("FALTAN CLAVES")
-                                              : s.totalCount ? QStringLiteral("LISTO PARA TRANSMITIR")
-                                                             : QStringLiteral("CONFIGURA TU PRIMER CANAL"));
+                                              : s.totalCount ? QStringLiteral("LISTO · %1 %2")
+                                                                   .arg(s.totalCount)
+                                                                   .arg(s.totalCount == 1 ? QStringLiteral("canal") : QStringLiteral("canales"))
+                                                             : QStringLiteral("SIN CANALES"));
         if (s.totalCount == 0) {
-            headerSubLabel_->setText(QStringLiteral("Agrega tus plataformas para transmitir en simultáneo."));
+            headerSubLabel_->setText(QStringLiteral("Agrega tu primer canal abajo."));
         } else if (missingKeys > 0) {
             headerSubLabel_->setText(
-                QStringLiteral("%1 %2 • ~%3 Mbps est. • ⚠ %4 sin clave")
-                    .arg(s.totalCount)
-                    .arg(s.totalCount == 1 ? QStringLiteral("canal") : QStringLiteral("canales"))
+                QStringLiteral("~%1 Mbps est. · ⚠ %2 sin clave")
                     .arg(QString::number(manager_->totalEstimatedUploadMbps(), 'f', 1))
                     .arg(missingKeys));
         } else {
             headerSubLabel_->setText(
-                QStringLiteral("%1 %2 listo(s) • ~%3 Mbps subida est.")
-                    .arg(s.totalCount)
-                    .arg(s.totalCount == 1 ? QStringLiteral("canal") : QStringLiteral("canales"))
+                QStringLiteral("~%1 Mbps subida est.")
                     .arg(QString::number(manager_->totalEstimatedUploadMbps(), 'f', 1)));
         }
         headerClockLabel_->setText(QStringLiteral("00:00"));
         headerClockLabel_->setStyleSheet(QStringLiteral(
             "QLabel { background-color: #121620; color: #94A3B8; border: 1px solid #2A3245; "
-            "border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 11px; }"));
+            "border-radius: 5px; padding: 1px 6px; font-weight: 700; font-size: 10px; }"));
     }
 
     uploadMeterBar_->setValue(std::clamp(static_cast<int>(s.totalBitrateKbps), 0, 25000));
@@ -670,8 +668,8 @@ void MultiRtmpDock::refreshHeader()
     uploadMeterBar_->setVisible(anyRunning);
     startAllBtn_->setEnabled(s.totalCount > 0 && anyStopped);
     const bool closing = s.stoppingCount > 0 && !s.liveCount && !s.connectingCount;
-    stopAllBtn_->setText(pending && !anyRunning ? QStringLiteral("Cancelar inicio")
-                        : closing ? QStringLiteral("Forzar cierre") : QStringLiteral("■  DETENER TODOS"));
+    stopAllBtn_->setText(pending && !anyRunning ? QStringLiteral("Cancelar")
+                        : closing ? QStringLiteral("Forzar cierre") : QStringLiteral("■ Detener todos"));
     stopAllBtn_->setEnabled(anyRunning || pending);
     refreshUpdateBannerVisibility();
 }
@@ -684,8 +682,8 @@ void MultiRtmpDock::refreshSettings()
 
     safeModeBtn_->blockSignals(true);
     safeModeBtn_->setChecked(manager_->safeModeEnabled());
-    safeModeBtn_->setText(manager_->safeModeEnabled() ? QStringLiteral("🔒 Seguro: ON")
-                                                      : QStringLiteral("🔓 Seguro: OFF"));
+    safeModeBtn_->setText(manager_->safeModeEnabled() ? QStringLiteral("🔒 Seguro")
+                                                      : QStringLiteral("🔓 Libre"));
     safeModeBtn_->blockSignals(false);
 }
 

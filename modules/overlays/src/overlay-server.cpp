@@ -401,6 +401,19 @@ QJsonObject OverlayServer::buildServerInfoPayload(bool includeSecrets) const
     info[QStringLiteral("deckLocalUrl")] = deckLocalUrl();
     info[QStringLiteral("studioLocalUrl")] = studioLocalUrl();
     info[QStringLiteral("studioLanUrl")] = studioLanUrl();
+    const QString mainLanIp = lanIpAddress();
+    info[QStringLiteral("lanIp")] = mainLanIp;
+    QJsonArray lanIpsArr;
+    if (!mainLanIp.isEmpty() && mainLanIp != QStringLiteral("127.0.0.1")) {
+        lanIpsArr.append(mainLanIp);
+    }
+    for (const QString &ip : jvera::core::localIpv4Addresses()) {
+        if (ip.isEmpty() || ip == mainLanIp || ip == QStringLiteral("127.0.0.1")) continue;
+        const quint32 n = QHostAddress(ip).toIPv4Address();
+        const bool isPrivate = ((n >> 24) == 10) || ((n >> 20) == 0xac1) || ((n >> 16) == 0xc0a8);
+        if (isPrivate) lanIpsArr.append(ip);
+    }
+    info[QStringLiteral("lanIps")] = lanIpsArr;
     if (includeSecrets) {
         info[QStringLiteral("pin")] = accessPin_;
         info[QStringLiteral("studioLanAuthUrl")] = studioLanAuthenticatedUrl();
