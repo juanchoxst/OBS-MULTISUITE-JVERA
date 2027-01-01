@@ -6,6 +6,14 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.6
+
+- **Cliente Wi-Fi de Overlays 100% completo (paridad total con la PC madre):**
+  - El operador remoto (otro PC, tablet o móvil por IP Wi-Fi) ahora tiene acceso completo a **todas** las herramientas: gestión de capas, 180 plantillas vivas + plantillas propias, Biblia offline/importador, Marca de la iglesia, Proyecto (exportar/importar), Deshacer/Rehacer y conexión 1-clic con escenas de OBS + pulso de prueba.
+- **Versión móvil rediseñada para entenderse al instante (`<= 1024px` / teléfonos `360–430px`):**
+  - Abre directo en **`📋 Capas`** con botones claros **`▶ Mostrar`**, **`🎨 Estilo`** y **`✏️ Editar`** en cada tarjeta.
+  - Barra inferior limpia de 5 iconos apilados con etiqueta corta (**`📋 Capas`**, **`📖 Biblia`**, **`🎨 Estilos`**, **`✏️ Editar`**, **`■ Apagar`**), menú **`☰ Menú`** con todas las herramientas de escritorio y cuadrícula de plantillas corregida a 2 columnas limpias sin aplastarse.
+
 ## 1.0.5
 
 - **Plantillas 100% vivas y personalizables en Overlays Studio:**

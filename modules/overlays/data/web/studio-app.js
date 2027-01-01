@@ -403,7 +403,7 @@
     }
     loadUiPrefs();
     document.body.classList.toggle("stage-compact", compactStage);
-    document.body.classList.add("mob-view-bible");
+    document.body.classList.add("mob-view-rundown");
     const bc = document.getElementById("btnCompactStage");
     if (bc) bc.classList.toggle("active", compactStage);
     const sg = document.getElementById("stageGuides");
@@ -620,7 +620,7 @@
     if (appState.items && appState.items.length) selectedId = appState.items[0].id;
     syncBibleSelectorOptions();
     if (window.innerWidth <= 1024) {
-      window.setMobilePane("bible");
+      window.setMobilePane("rundown");
     }
     renderAll();
 
@@ -1426,8 +1426,8 @@
           <button class="btn live-btn ${it.visible ? "btn-green is-on-air" : "btn-off-air"}" onclick="window.__jveraToggle('${escJsAttr(it.id)}')" title="${it.visible ? "Está EN AIRE en OBS — clic para ocultar" : "Oculto — clic para mostrar en OBS"}">
             ${it.visible ? "● EN AIRE" : "▶ Mostrar"}
           </button>
-          <button class="btn btn-sm rd-mob-edit-btn" title="Elegir plantilla" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','templates')">🎨</button>
-          <button class="btn btn-sm rd-mob-edit-btn" title="Editar texto y diseño" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','edit')">✏️</button>
+          <button class="btn btn-sm rd-mob-edit-btn" title="Elegir plantilla" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','templates')">🎨 Estilo</button>
+          <button class="btn btn-sm rd-mob-edit-btn" title="Editar texto y diseño" onclick="window.__jveraMobQuickJump(event,'${escJsAttr(it.id)}','edit')">✏️ Editar</button>
           <button class="btn btn-sm rd-more-btn" title="Más opciones (Bloquear, Subir, Bajar, Duplicar, Eliminar)" onclick="window.__jveraOpenCardMenu(event,'${escJsAttr(it.id)}')">⋯</button>
         </div>
       </div>`;
@@ -1732,7 +1732,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.5", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.6", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -4917,8 +4917,10 @@
 
     if (pinControls) pinControls.style.display = (serverOnline && isLocalHost && lanOn) ? "flex" : "none";
     if (remoteLogoutBox) remoteLogoutBox.style.display = (serverOnline && !isLocalHost) ? "block" : "none";
+    const mobLogoutBtn = document.getElementById("mobToolsLogoutBtn");
+    if (mobLogoutBtn) mobLogoutBtn.style.display = (serverOnline && !isLocalHost) ? "block" : "none";
     const obsBoxCard = document.getElementById("connectObsBoxCard");
-    if (obsBoxCard) obsBoxCard.style.display = isLocalHost ? "" : "none";
+    if (obsBoxCard) obsBoxCard.style.display = "";
 
     if (activeGrid) activeGrid.style.display = lanOn ? "flex" : "none";
     if (inactiveHint) {

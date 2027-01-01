@@ -1367,7 +1367,7 @@ test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP pic
   const studioCss = fs.readFileSync(path.join(WEB, "styles-studio.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
   assert.ok(srvCpp.includes('info[QStringLiteral("lanIps")]'), "overlay-server.cpp debe exponer lanIps para seleccion de red/IP en equipos multi-NIC");
-  assert.ok(studioHtml.includes('id="mobileOverlayBar"') && studioHtml.includes('data-mob-view="templates"') && studioHtml.includes('data-mob-view="edit"'), "Faltan pestañas moviles/remotas de Plantillas, Editor y selector rapido de capas");
+  assert.ok(studioHtml.includes('id="mobileOverlayBar"') && studioHtml.includes('id="mobileToolsModal"') && studioHtml.includes('id="btnMobileMoreMenu"') && studioHtml.includes('data-mob-view="templates"') && studioHtml.includes('data-mob-view="edit"'), "Faltan pestañas moviles/remotas de Plantillas, Editor, menu completo movil y selector rapido de capas");
   assert.ok(studioHtml.includes('id="btnRemoteLogoutTop"') && studioHtml.includes('id="btnFullscreenTop"') && studioHtml.includes('id="wifiIpSelect"'), "Faltan botones remotos Salir/Fullscreen o selector multi-IP en studio.html");
   assert.ok(studioJs.includes("QUICK_PALETTES") && studioJs.includes("renderMobileOverlayBar") && studioJs.includes("onWifiIpChanged") && studioJs.includes("toggleFullscreenMode"), "Faltan paletas rapidas, barra movil de capas, selector IP o fullscreen en studio-app.js");
   assert.ok(studioJs.includes('class="adv-details"') && studioJs.includes("__setAdvOpen") && studioJs.includes("__uPreacherTitle"), "El Inspector debe preservar estado de adv-details, sincronizar titulo del predicador y persistir presets");
