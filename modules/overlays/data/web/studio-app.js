@@ -420,7 +420,7 @@
     if (bvg) bvg.classList.toggle("active", showVerticalGuides);
 
     const keepChk = document.getElementById("chkKeepColors");
-    if (keepChk) keepChk.addEventListener("change", saveUiPrefs);
+    if (keepChk) keepChk.addEventListener("change", () => { saveUiPrefs(); if (bottomTab === "templates") window.renderGallery(); });
     const dlgInp = document.getElementById("dlgInput");
     if (dlgInp) dlgInp.addEventListener("keydown", e => { if (e.key === "Enter") window.confirmDialogModal(); });
 
@@ -558,6 +558,9 @@
       bibleInstantAir: true
     }, st.settings || {});
     st.userTemplates = Array.isArray(st.userTemplates) ? st.userTemplates : [];
+    st.templateOverrides = (st.templateOverrides && typeof st.templateOverrides === "object" && !Array.isArray(st.templateOverrides))
+      ? st.templateOverrides
+      : {};
     st.items = (st.items || []).map(it => RND.normalizeItem(it, st.userTemplates));
     st.customThemes = st.customThemes || [];
     st.assets = st.assets || [];
@@ -858,7 +861,7 @@
         if (chosen) merged.push({ ...chosen, visible: Boolean(next?.visible) });
       }
       const updated = copyState(remote);
-      for (const key of ["brand", "settings", "userTemplates", "bibleQueue", "speakerPresets", "customThemes"]) {
+      for (const key of ["brand", "settings", "userTemplates", "templateOverrides", "bibleQueue", "speakerPresets", "customThemes"]) {
         if (sameValue(appState[key], confirmedState[key])) continue;
         if (!sameValue(remote[key], confirmedState[key]) && !sameValue(appState[key], remote[key])) conflict = true;
         updated[key] = appState[key];
@@ -1001,8 +1004,8 @@
       if (deferredState && deferredState.revision > confirmedState.revision) receiveState(deferredState);
       deferredState = null;
       if (hasUnsavedChanges && !draftItems.size && sameValue(
-        { items: appState.items, brand: appState.brand, settings: appState.settings, userTemplates: appState.userTemplates, speakerPresets: appState.speakerPresets, bibleQueue: appState.bibleQueue },
-        { items: confirmedState.items, brand: confirmedState.brand, settings: confirmedState.settings, userTemplates: confirmedState.userTemplates, speakerPresets: confirmedState.speakerPresets, bibleQueue: confirmedState.bibleQueue }
+        { items: appState.items, brand: appState.brand, settings: appState.settings, userTemplates: appState.userTemplates, templateOverrides: appState.templateOverrides, speakerPresets: appState.speakerPresets, bibleQueue: appState.bibleQueue },
+        { items: confirmedState.items, brand: confirmedState.brand, settings: confirmedState.settings, userTemplates: confirmedState.userTemplates, templateOverrides: confirmedState.templateOverrides, speakerPresets: confirmedState.speakerPresets, bibleQueue: confirmedState.bibleQueue }
       )) {
         hasUnsavedChanges = false;
         setSaveBtnUi("idle");
@@ -1086,15 +1089,15 @@
   function historySnapshot() {
     return JSON.stringify({
       items: appState.items, brand: appState.brand, settings: appState.settings,
-      userTemplates: appState.userTemplates, drafts: Array.from(draftItems)
+      userTemplates: appState.userTemplates, templateOverrides: appState.templateOverrides || {}, drafts: Array.from(draftItems)
     });
   }
 
   function restoreHistory(snapshot) {
-    const { items, brand, settings, userTemplates, drafts } = JSON.parse(snapshot);
+    const { items, brand, settings, userTemplates, templateOverrides, drafts } = JSON.parse(snapshot);
     const visible = new Set(confirmedState.items.filter(it => it.visible).map(it => it.id));
     for (const it of items) it.visible = visible.has(it.id);
-    Object.assign(appState, { items, brand, settings, userTemplates });
+    Object.assign(appState, { items, brand, settings, userTemplates, templateOverrides: templateOverrides || {} });
     draftItems.clear();
     for (const [id, draft] of drafts) draftItems.set(id, draft);
     markUnsavedChange();
@@ -1197,7 +1200,43 @@
     showToast("Cambios descartados — OBS sigue mostrando la versión anterior", "info");
   };
 
-  function afterMutateSelected(immediate, rerenderInsp) {
+  let galleryRefreshTimer = null;
+
+  function scheduleGalleryRefresh(immediate) {
+    if (bottomTab !== "templates") return;
+    if (galleryRefreshTimer) { clearTimeout(galleryRefreshTimer); galleryRefreshTimer = null; }
+    if (immediate) {
+      window.renderGallery();
+      return;
+    }
+    galleryRefreshTimer = setTimeout(() => {
+      galleryRefreshTimer = null;
+      if (bottomTab === "templates") window.renderGallery();
+    }, 120);
+  }
+
+  function recordTemplateOverrideFromItem(it) {
+    if (!appState || !it || !it.templateId || it.locked) return;
+    appState.templateOverrides = appState.templateOverrides || {};
+    appState.templateOverrides[it.templateId] = {
+      service: it.service,
+      style: JSON.parse(JSON.stringify(it.style || {})),
+      pos: {
+        x: it.transform ? it.transform.x : undefined,
+        y: it.transform ? it.transform.y : undefined,
+        maxWidth: it.transform ? it.transform.maxWidth : undefined,
+        scale: it.transform ? it.transform.scale : undefined
+      },
+      animIn: it.animation ? it.animation.in : undefined,
+      animOut: it.animation ? it.animation.out : undefined
+    };
+  }
+
+  function afterMutateSelected(immediate, rerenderInsp, opts = {}) {
+    const curDisp = getDisplayItem(selectedLiveItem());
+    if (opts.designChanged && curDisp) {
+      recordTemplateOverrideFromItem(curDisp);
+    }
     if (previewSelectedOnStage && selectedId) {
       stagePreviewItemId = selectedId;
     }
@@ -1207,6 +1246,7 @@
       renderStage();
       updateTopControls();
       if (rerenderInsp) renderInspector();
+      scheduleGalleryRefresh(Boolean(immediate));
       return;
     }
     persistState(immediate);
@@ -1214,6 +1254,7 @@
     renderStage();
     updateTopControls();
     if (rerenderInsp) renderInspector();
+    scheduleGalleryRefresh(Boolean(immediate));
   }
 
   function renderAll() {
@@ -1691,7 +1732,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.4", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.5", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -3241,28 +3282,44 @@
         })
       : (it ? it.content : CAT.defaultContentForService(service));
 
+    const keepColorsChk = document.getElementById("chkKeepColors");
+    const keepColorsPreview = Boolean(keepColorsChk && keepColorsChk.checked && it && it.style);
+    const overrides = (appState && appState.templateOverrides) || {};
+
     const renderCard = (t, isCustom, displayIdx) => {
       const isCur = Boolean(it && explicitTemplatePickId === t.id && it.templateId === t.id);
       const isLiveTpl = Boolean(liveSel && liveSel.visible && it && it.templateId === t.id);
+      const ov = overrides[t.id];
+      const isCustomized = Boolean(!isCustom && ov && ov.style);
       const sampleMaxW = sampleWidthForTemplate(service, t.variant);
       const initScale = fallbackScaleForService(service);
+      const mergedStyle = Object.assign({
+        primary: "#2563EB", accent: "#F59E0B", bg: "#0F172A", bgOpacity: 93,
+        text: "#F8FAFC", textMuted: "#CBD5E1", borderColor: "#3B82F6", borderWidth: 1,
+        radius: 14, surface: "satin-grad", shadow: 65, padding: 18, align: "left",
+        fontFamily: "Inter", titleSize: 34, subtitleSize: 20, fontWeight: 700,
+        letterSpacing: 0.2, lineHeight: 1.32, uppercase: false, textShadow: true, customCss: ""
+      }, t.style, ov && ov.style ? ov.style : null, (it && it.templateId === t.id && it.style) ? it.style : null);
+      if (keepColorsPreview && (!it || it.templateId !== t.id)) {
+        mergedStyle.primary = it.style.primary;
+        mergedStyle.accent = it.style.accent;
+        mergedStyle.bg = it.style.bg;
+        mergedStyle.text = it.style.text;
+        mergedStyle.textMuted = it.style.textMuted;
+        mergedStyle.borderColor = it.style.borderColor;
+        mergedStyle.fontFamily = it.style.fontFamily;
+      }
       const sampleItem = {
         service,
         templateId: t.id,
         content: sampleContent,
         transform: { maxWidth: sampleMaxW },
-        style: Object.assign({
-          primary: "#2563EB", accent: "#F59E0B", bg: "#0F172A", bgOpacity: 93,
-          text: "#F8FAFC", textMuted: "#CBD5E1", borderColor: "#3B82F6", borderWidth: 1,
-          radius: 14, surface: "satin-grad", shadow: 65, padding: 18, align: "left",
-          fontFamily: "Inter", titleSize: 34, subtitleSize: 20, fontWeight: 700,
-          letterSpacing: 0.2, lineHeight: 1.32, uppercase: false, textShadow: true, customCss: ""
-        }, t.style)
+        style: mergedStyle
       };
       const miniHtml = RND.renderInnerCardHtml(sampleItem, appState.brand, 0, appState.userTemplates);
       const num = String(displayIdx).padStart(2, "0");
       return `<div class="tpl-card ${isCustom ? "is-custom" : ""} ${isCur ? "active" : ""} ${isLiveTpl ? "is-live-tpl" : ""}" data-tpl-id="${esc(t.id)}" onclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',false)" ondblclick="window.__jveraApplyTemplate('${escJsAttr(t.id)}',true)" title="1 clic: seleccionar / deseleccionar • Doble clic: EN AIRE / Ocultar">
-        <span class="tpl-badge-corner">${isCustom ? "⭐ PROPIA" : "🛡 OFICIAL"}</span>
+        <span class="tpl-badge-corner">${isCustom ? "⭐ PROPIA" : (isCustomized ? "✦ EDITADA" : "🛡 OFICIAL")}</span>
         <span class="tpl-state-pill">${isLiveTpl ? "● EN AIRE" : "✓ SEL"}</span>
         ${isCustom ? `<div class="tpl-custom-tools" onclick="event.stopPropagation()">
           <button class="tpl-mini-btn" title="Actualizar esta plantilla con el diseño actual" onclick="window.__updateCustomTpl('${escJsAttr(t.id)}')">⟳</button>
@@ -3299,8 +3356,8 @@
     if (templateScope === "all" || templateScope === "official") {
       sectionsHtml += `<div>
         <div class="tpl-group-hdr">
-          <span>🛡 Plantillas Oficiales Protegidas (${filteredOfficial.length} de 30)</span>
-          <span style="font-size:10px;text-transform:none;font-weight:600;color:#94a3b8;">1 clic: aplicar • Doble clic: EN AIRE al instante • Solo lectura</span>
+          <span>🛡 Plantillas Oficiales (${filteredOfficial.length} de 30)</span>
+          <span style="font-size:10px;text-transform:none;font-weight:600;color:#94a3b8;">1 clic: aplicar • Doble clic: EN AIRE • Personalizables y restaurables con ↺ Fábrica</span>
         </div>
         <div class="tpl-cards-grid" style="margin-top:8px;">${filteredOfficial.map((t) => renderCard(t, false, officialList.indexOf(t) + 1)).join("")}</div>
       </div>`;
@@ -3433,21 +3490,22 @@
     pushUndoSnapshot(true);
     const keepColors = document.getElementById("chkKeepColors").checked;
     const prevStyle = Object.assign({}, it.style);
+    const savedOv = (appState && appState.templateOverrides && appState.templateOverrides[t.id]) || null;
 
     it.templateId = t.id;
-    it.style = Object.assign({}, it.style, JSON.parse(JSON.stringify(t.style)));
+    it.style = Object.assign({}, it.style, JSON.parse(JSON.stringify(t.style)), (savedOv && savedOv.style) ? JSON.parse(JSON.stringify(savedOv.style)) : null);
     if (keepColors) {
       it.style.primary = prevStyle.primary; it.style.accent = prevStyle.accent;
       it.style.bg = prevStyle.bg; it.style.text = prevStyle.text;
       it.style.textMuted = prevStyle.textMuted; it.style.borderColor = prevStyle.borderColor;
       it.style.fontFamily = prevStyle.fontFamily;
     }
-    it.animation.in = t.animIn || it.animation.in;
-    it.animation.out = t.animOut || it.animation.out;
+    it.animation.in = (savedOv && savedOv.animIn) || t.animIn || it.animation.in;
+    it.animation.out = (savedOv && savedOv.animOut) || t.animOut || it.animation.out;
 
-    // Restablecer posición base limpia de la plantilla o centrado matemático exacto (evita quedar "chueco")
+    // Restablecer posición base limpia (respetando personalización previa de esta plantilla si existe)
     const svcDef = CAT.defaultTransformForService(it.service);
-    const targetPos = Object.assign({}, svcDef, t.pos || {});
+    const targetPos = Object.assign({}, svcDef, t.pos || {}, (savedOv && savedOv.pos) ? savedOv.pos : null);
     it.transform.maxWidth = targetPos.maxWidth;
     it.transform.y = targetPos.y;
     if (targetPos.scale !== undefined) it.transform.scale = targetPos.scale;
@@ -3550,6 +3608,10 @@
       if (!factory) return;
       pushUndoSnapshot(true);
       const fresh = CAT.createNewOverlayItem(it.service, factory.id);
+      if (appState.templateOverrides) {
+        delete appState.templateOverrides[it.templateId];
+        delete appState.templateOverrides[factory.id];
+      }
       it.templateId = factory.id;
       it.style = fresh.style;
       it.transform = fresh.transform;
@@ -3564,6 +3626,12 @@
     if (scope === "service") {
       pushUndoSnapshot(true);
       let resetCount = 0;
+      if (appState.templateOverrides) {
+        for (const key of Object.keys(appState.templateOverrides)) {
+          const ov = appState.templateOverrides[key];
+          if (ov && ov.service === service) delete appState.templateOverrides[key];
+        }
+      }
       for (const item of (appState.items || [])) {
         if (item.service !== service || item.locked) continue;
         const curTpl = CAT.getTemplateById(item.templateId, service, appState.userTemplates);
@@ -3709,7 +3777,7 @@
     it.style.text = p.text;
     it.style.textMuted = autoMutedForBg(p.bg);
     it.style.borderColor = p.border;
-    afterMutateSelected(true, true);
+    afterMutateSelected(true, true, { designChanged: true });
     showToast(`🎨 Paleta "${p.name}" aplicada`, "info");
   };
 
@@ -3719,7 +3787,7 @@
     pushUndoSnapshot(true);
     it.style.titleSize = mainSz;
     if (subSz) it.style.subtitleSize = subSz;
-    afterMutateSelected(true, true);
+    afterMutateSelected(true, true, { designChanged: true });
   };
 
   window.switchInspTab = function (tab) {
@@ -4486,7 +4554,7 @@
     if (!it || it.locked) return;
     pushUndoSnapshot(true);
     it.style.fontFamily = family;
-    afterMutateSelected(true, true);
+    afterMutateSelected(true, true, { designChanged: true });
   };
 
   window.updateBrandFontPreview = function (family) {
@@ -4504,7 +4572,7 @@
     it.content.durationSec = total; if (!it.content.running) it.content.pausedRemainingSec = total;
     afterMutateSelected(true, true);
   };
-  window.__uStyle = function (k, v, re) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(false); it.style[k] = v; afterMutateSelected(false, re); };
+  window.__uStyle = function (k, v, re) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(false); it.style[k] = v; afterMutateSelected(false, re, { designChanged: true }); };
   window.__uTrans = function (k, v) {
     const it = getEditableSelectedItem(); if (!it || it.locked) return;
     pushUndoSnapshot(false);
@@ -4516,19 +4584,19 @@
       const ix = document.getElementById("inpPosX");
       if (ix) ix.value = it.transform.x;
     }
-    afterMutateSelected(false, false);
+    afterMutateSelected(false, false, { designChanged: true });
   };
-  window.__anchor = function (x, y) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(true); it.transform.x = x; it.transform.y = y; afterMutateSelected(true, true); };
-  window.__anchorCenter = function (y) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(true); it.transform.x = RND.computeCenteredX(it); it.transform.y = y; afterMutateSelected(true, true); };
+  window.__anchor = function (x, y) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(true); it.transform.x = x; it.transform.y = y; afterMutateSelected(true, true, { designChanged: true }); };
+  window.__anchorCenter = function (y) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(true); it.transform.x = RND.computeCenteredX(it); it.transform.y = y; afterMutateSelected(true, true, { designChanged: true }); };
   window.__anchorRight = function (y) {
     const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(true);
     const mw = Number(it.transform.maxWidth || 660) * (Number(it.transform.scale || 100) / 100);
     const wPct = (mw / 1920) * 100;
     it.transform.x = Number(Math.max(5, 95 - wPct).toFixed(2));
     it.transform.y = y;
-    afterMutateSelected(true, true);
+    afterMutateSelected(true, true, { designChanged: true });
   };
-  window.__uAnim = function (k, v) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(false); it.animation[k] = v; afterMutateSelected(false, false); if (k === "in") window.testSelectedAnim(); };
+  window.__uAnim = function (k, v) { const it = getEditableSelectedItem(); if (!it || it.locked) return; pushUndoSnapshot(false); it.animation[k] = v; afterMutateSelected(false, false, { designChanged: true }); if (k === "in") window.testSelectedAnim(); };
   window.__applyBrandToSelected = function () {
     const it = getEditableSelectedItem(); if (!it || it.locked || !appState.brand) return;
     pushUndoSnapshot(true);
@@ -4536,7 +4604,7 @@
     it.style.primary = b.primary; it.style.accent = b.accent; it.style.bg = b.bg;
     it.style.text = b.text; it.style.textMuted = b.textMuted || autoMutedForBg(b.bg);
     it.style.borderColor = b.primary; it.style.fontFamily = b.font;
-    afterMutateSelected(true, true);
+    afterMutateSelected(true, true, { designChanged: true });
   };
 
   // SUBIDA IMAGENES / FUENTES

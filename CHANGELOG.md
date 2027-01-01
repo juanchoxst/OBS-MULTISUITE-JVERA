@@ -6,6 +6,12 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.5
+
+- **Plantillas 100% vivas y personalizables en Overlays Studio:**
+  - Las 30 miniaturas del servicio activo se actualizan en tiempo real al escribir tu contenido (nombre del predicador, cargo, versículo, ofrendas QR, cuenta regresiva, cintillo o mosca) y al activar **`Mantener colores`**.
+  - Tus personalizaciones de diseño en cualquier plantilla oficial (colores, fuente, tamaño, posición o animación) se conservan automáticamente (`✦ EDITADA`) aunque cambies a otra plantilla para comparar, y siguen siendo restaurables al estado original con **`↺ Fábrica ▾`** (solo esa plantilla o todas las de ese servicio).
+
 ## 1.0.4
 
 - **Código QR nativo dentro de OBS (`Multi-RTMP` y `Overlays`):** nuevo generador ISO/IEC 18004 en C++ (`core/qr-code.hpp`) que muestra el código QR escaneable directo en el diálogo `📡 Wi-Fi` de Multi-RTMP y en la pestaña Wi-Fi de Overlays sin tener que abrir el navegador en el PC.

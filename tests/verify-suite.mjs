@@ -1380,6 +1380,7 @@ test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP pic
   assert.ok(rtmpDock.includes("setMinimumWidth(256)") && rtmpDock.includes("renderQrPixmap"), "MultiRtmpDock debe permitir 256px y mostrar QR nativo sin abrir navegador");
   assert.ok(ovDock.includes("setMinimumWidth(256)") && ovDock.includes("judaservices.com") && ovDock.includes("renderQrPixmap") && ovDock.includes("URL Navegador"), "OverlaysDock debe ser compacto (256px), mostrar QR nativo, ofrecer Escena/Navegador y conservar enlace a JudaServices");
   assert.ok(studioHtml.includes("openStageInBrowser()") && studioJs.includes("window.openStageInBrowser"), "Overlays Studio debe ofrecer abrir la capa en navegador o añadirla a OBS");
+  assert.ok(studioJs.includes("scheduleGalleryRefresh") && studioJs.includes("templateOverrides") && studioJs.includes("recordTemplateOverrideFromItem"), "Las miniaturas de plantillas deben responder en vivo al contenido y conservar personalizaciones restaurables con Fabrica");
   assert.ok(rtmpCard.includes("metricsRowWidget_->setVisible(live)"), "StreamCardWidget debe ocultar la fila de metricas en reposo para ahorrar altura en OBS");
 });
 
