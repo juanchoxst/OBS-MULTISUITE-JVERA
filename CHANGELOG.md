@@ -6,6 +6,16 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.1.1
+
+- **Correcciones de pulido, UX y estabilidad (auditoría v1.1):**
+  - **Pantalla amigable de desbloqueo con PIN en salidas remotas de Letras (`/confidence`, `/stage`, `/stream`):** al abrir un iPad en tarima o Smart TV por Wi-Fi sin `?pin=` en la URL, muestra una pantalla limpia de PIN que inicia sesión con cookie `HttpOnly` y carga la vista al instante (en vez de texto plano `401`).
+  - **0 diálogos nativos bloqueantes en toda la suite:** reemplazado el último `confirm()` nativo en Letras Studio por un modal no bloqueante `#lyConfirmModal` compatible con OBS CEF y móviles.
+  - **Avisador discreto de actualizaciones en `modules/lyrics`:** comprueba GitHub Releases en silencio (oculto automáticamente mientras OBS transmite o hay letras en aire) + botón `🔄` en el Dock de Letras.
+  - **Estado calmado en escenas sin letras (`LyricsDock`):** evita alertas amarillas innecesarias cuando cambias a escenas de OBS que intencionalmente no llevan letras (como Prédica o Cuenta Regresiva).
+  - **Vista previa de Cantantes sin solapamiento:** la etiqueta `PREVIO / EN AIRE` se reubica abajo a la derecha en modo `🎤 Cantantes` para no tapar el título de la canción.
+  - Documentación (`ROADMAP.md` y `MANUAL-USUARIO.md`) sincronizada con las capacidades reales de `v1.1.1`.
+
 ## 1.1.0
 
 - **Letras & Proyección al nivel Pro de toda la Suite (`modules/lyrics`):**

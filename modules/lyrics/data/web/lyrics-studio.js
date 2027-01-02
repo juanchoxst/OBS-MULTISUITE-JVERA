@@ -737,6 +737,8 @@
     document.getElementById("mTabStage").classList.toggle("active", mode === "stage");
     document.getElementById("mTabStream").classList.toggle("active", mode === "stream");
     document.getElementById("mTabConf").classList.toggle("active", mode === "confidence");
+    const mf = document.getElementById("monitorFrame");
+    if (mf) mf.classList.toggle("mode-confidence", mode === "confidence");
     renderMonitor();
   };
   window.setInspTab = tab => {
@@ -1380,9 +1382,34 @@
     else render();
     toast("❐ Canción duplicada");
   };
+  let lyConfirmResolver = null;
+  function openLyricsConfirm(title, message, okLabel = "Confirmar") {
+    return new Promise(resolve => {
+      lyConfirmResolver = resolve;
+      const t = document.getElementById("lyConfirmTitle");
+      const m = document.getElementById("lyConfirmMsg");
+      const b = document.getElementById("lyConfirmOkBtn");
+      if (t) t.textContent = title || "Confirmar";
+      if (m) m.textContent = message || "";
+      if (b) b.textContent = okLabel || "Confirmar";
+      document.getElementById("lyConfirmModal")?.classList.add("open");
+    });
+  }
+  window.resolveLyricsConfirm = ok => {
+    document.getElementById("lyConfirmModal")?.classList.remove("open");
+    const fn = lyConfirmResolver;
+    lyConfirmResolver = null;
+    if (fn) fn(Boolean(ok));
+  };
+
   window.deleteSong = async () => {
     if (!editId || !editorIsCurrent()) return;
-    if (!confirm("¿Eliminar esta canción del cancionero y del setlist?")) return;
+    const ok = await openLyricsConfirm(
+      "Eliminar canción",
+      "¿Eliminar esta canción del cancionero y del setlist? Esta acción no se puede deshacer.",
+      "🗑 Eliminar"
+    );
+    if (!ok) return;
     const songs = lib.songs.filter(x => x.id !== editId);
     const deletedId = editId;
     if (!await saveLib(songs)) return;
@@ -1720,7 +1747,7 @@
   // ATAJOS DE TECLADO EN VIVO
   window.addEventListener("keydown", e => {
     const tag = (e.target && e.target.tagName) || "";
-    if (e.key === "Escape") { closeEditor(); closeQuickModal(); closeScreensModal(); closeKeysModal(); closeGuideModal(); return; }
+    if (e.key === "Escape") { resolveLyricsConfirm(false); closeEditor(); closeQuickModal(); closeScreensModal(); closeKeysModal(); closeGuideModal(); return; }
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
         document.querySelector(".modal-bg.open") || e.target?.isContentEditable ||
         tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;

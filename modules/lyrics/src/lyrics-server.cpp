@@ -21,6 +21,8 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QNetworkInterface>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -48,6 +50,14 @@ LyricsServer::LyricsServer(QObject *parent) : QObject(parent)
     connect(&server_, &QTcpServer::newConnection, this, &LyricsServer::onNewConnection);
     keepAliveTimer_.setInterval(15000);
     connect(&keepAliveTimer_, &QTimer::timeout, this, &LyricsServer::sendSseKeepAlive);
+
+    netManager_ = new QNetworkAccessManager(this);
+    updateInfo_[QStringLiteral("currentVersion")] = QString::fromUtf8(JVERA_LYRICS_VERSION);
+    updateInfo_[QStringLiteral("latestVersion")] = QString::fromUtf8(JVERA_LYRICS_VERSION);
+    updateInfo_[QStringLiteral("hasUpdate")] = false;
+    QTimer::singleShot(10000, this, [this]() {
+        if (!destroying_ && serverEnabled_) checkForUpdates(false);
+    });
 }
 
 LyricsServer::~LyricsServer()
@@ -392,6 +402,88 @@ void LyricsServer::setServerEnabled(bool enabled)
         stop();
         logInfo("Servidor JVERA Letras detenido por el usuario (ahorro RAM/puerto).");
     }
+}
+
+void LyricsServer::checkForUpdates(bool manualRequest)
+{
+    if (checkingUpdates_ || !netManager_) return;
+    const QString repo = QString::fromUtf8(JVERA_GITHUB_REPO).trimmed();
+    if (repo.isEmpty() || !repo.contains(QLatin1Char('/'))) return;
+
+    checkingUpdates_ = true;
+    updateInfo_[QStringLiteral("checking")] = true;
+    updateInfo_[QStringLiteral("error")] = QString();
+
+    const QUrl apiUrl(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(repo));
+    QNetworkRequest req(apiUrl);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setRawHeader("User-Agent", ("JVERA-OBS-MultiSuite/" + QByteArray(JVERA_LYRICS_VERSION)));
+    req.setTransferTimeout(10000);
+
+    QNetworkReply *reply = netManager_->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, manualRequest, repo]() {
+        checkingUpdates_ = false;
+        updateInfo_[QStringLiteral("checking")] = false;
+        const auto netErr = reply->error();
+        const QByteArray body = reply->readAll();
+        reply->deleteLater();
+
+        if (netErr != QNetworkReply::NoError) {
+            updateInfo_[QStringLiteral("error")] = QStringLiteral("No se pudo comprobar actualizaciones (sin internet o GitHub no respondió).");
+            emit updateInfoChanged(manualRequest);
+            return;
+        }
+        QJsonParseError jErr{};
+        const QJsonDocument doc = QJsonDocument::fromJson(body, &jErr);
+        if (jErr.error != QJsonParseError::NoError || !doc.isObject()) {
+            updateInfo_[QStringLiteral("error")] = QStringLiteral("Respuesta inesperada de GitHub Releases.");
+            emit updateInfoChanged(manualRequest);
+            return;
+        }
+        const QJsonObject obj = doc.object();
+        QString tag = obj.value(QStringLiteral("tag_name")).toString().trimmed();
+        if (tag.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) tag.remove(0, 1);
+
+        const QString curVer = QString::fromUtf8(JVERA_LYRICS_VERSION);
+        const QString latestVer = tag.isEmpty() ? curVer : tag;
+        const QString releasePage = obj.value(QStringLiteral("html_url")).toString(
+            QStringLiteral("https://github.com/%1/releases").arg(repo));
+
+        auto parseVer = [](const QString &v) {
+            QList<int> parts;
+            for (const QString &p : v.split(QLatin1Char('.'))) {
+                QString digits;
+                for (const QChar &ch : p) { if (ch.isDigit()) digits.append(ch); else break; }
+                parts.append(digits.isEmpty() ? 0 : digits.toInt());
+            }
+            while (parts.size() < 3) parts.append(0);
+            return parts;
+        };
+        const auto r = parseVer(latestVer);
+        const auto l = parseVer(curVer);
+        bool hasUpd = false;
+        for (int i = 0; i < 3; ++i) {
+            if (r[i] != l[i]) { hasUpd = r[i] > l[i]; break; }
+        }
+
+        QString exeUrl;
+        for (const auto &aVal : obj.value(QStringLiteral("assets")).toArray()) {
+            const QJsonObject aObj = aVal.toObject();
+            if (aObj.value(QStringLiteral("name")).toString().endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) {
+                exeUrl = aObj.value(QStringLiteral("browser_download_url")).toString();
+                break;
+            }
+        }
+        if (exeUrl.isEmpty()) exeUrl = releasePage;
+
+        updateInfo_[QStringLiteral("currentVersion")] = curVer;
+        updateInfo_[QStringLiteral("latestVersion")] = latestVer;
+        updateInfo_[QStringLiteral("hasUpdate")] = hasUpd;
+        updateInfo_[QStringLiteral("releasePageUrl")] = releasePage;
+        updateInfo_[QStringLiteral("installerDownloadUrl")] = exeUrl;
+        updateInfo_[QStringLiteral("error")] = QString();
+        emit updateInfoChanged(manualRequest);
+    });
 }
 
 void LyricsServer::broadcastAuthRevokedToRemoteSse(const QString &reason)
@@ -1335,10 +1427,40 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
         return;
     }
 
-    // Salidas broadcast protegidas por PIN en LAN
+    // Salidas broadcast protegidas por PIN en LAN (con pantalla amigable de desbloqueo para tablets/Smart TVs)
     auto serveProtectedOutput = [&](const QString &fileName) {
         bool rateLimited = false;
         if (!isRequestAuthorized(socket, req, &rateLimited)) {
+            const bool wantsHtml = req.headers.value(QStringLiteral("accept")).contains(QStringLiteral("text/html"), Qt::CaseInsensitive);
+            if (wantsHtml && fileName.endsWith(QStringLiteral(".html"), Qt::CaseInsensitive)) {
+                const QByteArray lockHtml = QByteArrayLiteral(
+                    "<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'>"
+                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    "<title>Acceso Wi-Fi — JVERA Letras</title>"
+                    "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;"
+                    "background:#070b14;color:#f8fafc;font-family:Inter,'Segoe UI',sans-serif;padding:18px;}"
+                    ".card{width:100%;max-width:360px;background:#111827;border:1px solid #2a3a5c;border-radius:14px;"
+                    "padding:22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.6);}"
+                    "h2{margin:8px 0 6px;font-size:18px;}p{margin:0 0 14px;color:#94a3b8;font-size:12.5px;}"
+                    "input{width:100%;box-sizing:border-box;padding:12px;border-radius:9px;border:1px solid #334155;"
+                    "background:#090d16;color:#fff;font-size:24px;font-weight:800;text-align:center;letter-spacing:.25em;}"
+                    "button{width:100%;margin-top:12px;padding:11px;border:none;border-radius:9px;background:#2563eb;"
+                    "color:#fff;font-size:14px;font-weight:800;cursor:pointer;}#err{color:#f87171;min-height:18px;"
+                    "font-size:12px;font-weight:700;margin-top:8px;}</style></head><body><div class='card'>"
+                    "<div style='font-size:32px;'>🔐</div><h2>Pantalla Protegida por PIN</h2>"
+                    "<p>Introduce el PIN Wi-Fi que aparece en JVERA Letras (OBS Studio) para ver esta pantalla.</p>"
+                    "<form id='f'><input id='p' type='text' inputmode='numeric' maxlength='8' placeholder='000000' autofocus>"
+                    "<button type='submit'>Desbloquear Pantalla</button><div id='err'></div></form></div>"
+                    "<script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();"
+                    "const pin=document.getElementById('p').value.trim();const err=document.getElementById('err');"
+                    "err.textContent='';const r=await fetch('/api/auth/login',{method:'POST',"
+                    "headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})}).catch(()=>null);"
+                    "if(r&&r.ok){location.reload();}else{err.textContent=(r&&r.status===429)?"
+                    "'Demasiados intentos. Espera 60s.':'PIN incorrecto.';}};</script></body></html>");
+                sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized",
+                             "text/html; charset=utf-8", lockHtml);
+                return;
+            }
             sendResponse(socket, rateLimited ? 429 : 401, rateLimited ? "Too Many Requests" : "Unauthorized", "text/plain",
                          rateLimited ? "Demasiados intentos de PIN. Espera 60 segundos." : "PIN requerido.");
             return;
@@ -1761,6 +1883,16 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
             return;
         }
         sendResponse(socket, 200, "OK", "application/json; charset=utf-8", f.readAll());
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/updates")) {
+        sendJson(socket, 200, QJsonDocument(updateInfo_));
+        return;
+    }
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/updates/check")) {
+        checkForUpdates(true);
+        sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("checking"), true}}));
         return;
     }
 

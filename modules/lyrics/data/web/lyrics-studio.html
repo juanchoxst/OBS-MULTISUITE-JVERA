@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JVERA Letras & Proyección Studio v1.1.0</title>
+<title>JVERA Letras & Proyección Studio v1.1.1</title>
 <link rel="icon" type="image/png" href="./favicon.png" />
 <link rel="stylesheet" href="./fonts.css" />
 <link rel="stylesheet" href="./lyrics-studio.css" />
@@ -31,7 +31,7 @@
       <img src="./favicon.png" alt="JV" />
       <div>
         <div class="brand-title">JVERA Letras & Proyección Studio</div>
-        <div class="brand-sub"><span id="lyVerLabel">v1.1.0</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener">Juan Vera · JudaServices.com</a></div>
+        <div class="brand-sub"><span id="lyVerLabel">v1.1.1</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener">Juan Vera · JudaServices.com</a></div>
       </div>
       <span id="statusPill" class="pill">● PREVIO</span>
     </div>
@@ -829,6 +829,21 @@
         <span class="kbd">L</span><span>Pantalla de Logo / Bienvenida</span>
         <span class="kbd">B</span><span>Negro instantáneo (Blackout)</span>
         <span class="kbd">Esc</span><span>Cerrar ventana modal abierta</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIRMACIÓN NO BLOQUEANTE (0 confirm() NATIVOS) -->
+  <div id="lyConfirmModal" class="modal-bg">
+    <div class="modal" style="max-width:410px;">
+      <div class="modal-hdr">
+        <h3 id="lyConfirmTitle">Confirmar acción</h3>
+        <button class="btn btn-sm" onclick="resolveLyricsConfirm(false)">✕</button>
+      </div>
+      <div id="lyConfirmMsg" style="font-size:12.5px;color:#cbd5e1;line-height:1.5;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" onclick="resolveLyricsConfirm(false)">Cancelar</button>
+        <button id="lyConfirmOkBtn" class="btn btn-red" onclick="resolveLyricsConfirm(true)">Eliminar</button>
       </div>
     </div>
   </div>

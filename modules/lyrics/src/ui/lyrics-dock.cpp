@@ -135,6 +135,7 @@ LyricsDock::LyricsDock(LyricsServer *server, QWidget *parent)
         refreshStatus();
     });
     connect(server_, &LyricsServer::clientCountChanged, this, [this](int) { refreshStatus(); });
+    connect(server_, &LyricsServer::updateInfoChanged, this, &LyricsDock::onUpdateInfoChanged);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *) { refreshMonitorsCombo(); });
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) { refreshMonitorsCombo(); });
 
@@ -317,6 +318,43 @@ void LyricsDock::buildUi()
     canvasInfoLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     hl->addWidget(canvasInfoLabel_);
     root->addWidget(hdrCard);
+
+    // 1b. Banner discreto de actualización (oculto automáticamente mientras transmites o hay letras en aire)
+    updateBanner_ = new QFrame(this);
+    updateBanner_->setStyleSheet(QStringLiteral(
+        "QFrame { background-color: #162921; border: 1px solid #22C55E; border-radius: 9px; }"));
+    auto *ubL = new QVBoxLayout(updateBanner_);
+    ubL->setContentsMargins(9, 6, 9, 6);
+    ubL->setSpacing(5);
+    auto *ubTop = new QHBoxLayout();
+    updateBannerLabel_ = new QLabel(updateBanner_);
+    updateBannerLabel_->setWordWrap(true);
+    updateBannerLabel_->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 700; color: #86EFAC; border: none;"));
+    ubTop->addWidget(updateBannerLabel_, 1);
+    auto *ubClose = new QPushButton(QStringLiteral("✕"), updateBanner_);
+    ubClose->setFixedSize(20, 20);
+    ubClose->setCursor(Qt::PointingHandCursor);
+    ubClose->setStyleSheet(QStringLiteral("QPushButton { background: transparent; color: #86EFAC; border: none; font-weight: 700; }"));
+    connect(ubClose, &QPushButton::clicked, this, [this]() {
+        updateBannerDismissed_ = true;
+        refreshUpdateBannerVisibility();
+    });
+    ubTop->addWidget(ubClose);
+    ubL->addLayout(ubTop);
+    auto *ubDl = new QPushButton(QStringLiteral("⬇ Descargar nueva versión (.exe)"), updateBanner_);
+    ubDl->setObjectName(QStringLiteral("GreenBtn"));
+    ubDl->setCursor(Qt::PointingHandCursor);
+    connect(ubDl, &QPushButton::clicked, this, [this]() {
+        if (!server_) return;
+        const QJsonObject u = server_->updateInfo();
+        const QString url = u.value(QStringLiteral("installerDownloadUrl")).toString().isEmpty()
+                                ? u.value(QStringLiteral("releasePageUrl")).toString()
+                                : u.value(QStringLiteral("installerDownloadUrl")).toString();
+        if (jvera::core::isSafeExternalGithubUrl(url)) QDesktopServices::openUrl(QUrl(url));
+    });
+    ubL->addWidget(ubDl);
+    updateBanner_->setVisible(false);
+    root->addWidget(updateBanner_);
 
     // 2. Pestañas intuitivas: [🎵 En Vivo] | [🖥 Proyector] | [🔗 IPs y Enlaces]
     tabs_ = new QTabWidget(this);
@@ -778,6 +816,16 @@ void LyricsDock::buildUi()
     });
     footRow->addWidget(backupBtn);
 
+    auto *checkUpdBtn = new QPushButton(QStringLiteral("🔄"), this);
+    checkUpdBtn->setObjectName(QStringLiteral("GhostBtn"));
+    checkUpdBtn->setFixedWidth(26);
+    checkUpdBtn->setCursor(Qt::PointingHandCursor);
+    checkUpdBtn->setToolTip(QStringLiteral("Buscar actualizaciones de JVERA OBS MultiSuite"));
+    connect(checkUpdBtn, &QPushButton::clicked, this, [this]() {
+        if (server_) server_->checkForUpdates(true);
+    });
+    footRow->addWidget(checkUpdBtn);
+
     auto *foot = new QLabel(
         QStringLiteral("v%1 • <a href=\"https://judaservices.com\" style=\"color:#38BDF8;text-decoration:none;font-weight:700;\">JudaServices.com</a>")
             .arg(QString::fromUtf8(JVERA_LYRICS_VERSION)),
@@ -882,26 +930,32 @@ void LyricsDock::refreshStatus()
         step1ExpandedBox_->setVisible(false);
         step1CompactBar_->setVisible(false);
         step1AlertBar_->setVisible(true);
+        step1AlertBar_->setStyleSheet(QStringLiteral(
+            "QFrame { background-color: #2B2110; border: 1px solid #D97706; border-radius: 7px; }"));
+        step1AlertLabel_->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 700; color: #FDE68A; border: none;"));
         step1AlertLabel_->setText(QStringLiteral("👁 La capa de Letras está oculta (ojito apagado) en \"%1\".").arg(sceneName));
         step1FixBtn_->setText(QStringLiteral("👁 Activar y Subir Arriba"));
     } else if (layer.presence == jvera::core::ObsLayerPresence::InOtherSceneOnly) {
         canvasInfoLabel_->setText(
-            QStringLiteral("⚠ Falta en \"%1\" (solo está en %2/%3 escenas) — agrégala con 1 clic")
+            QStringLiteral("ℹ Escena \"%1\" sin letras (activa en %2/%3 escenas)")
                 .arg(sceneName)
                 .arg(layer.scenesWithLayer)
                 .arg(qMax(1, layer.totalScenes)));
         canvasInfoLabel_->setStyleSheet(QStringLiteral(
-            "QLabel { background-color: #2B2110; color: #FDE68A; border: 1px solid #D97706; "
-            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700; }"));
+            "QLabel { background-color: #11192A; color: #93C5FD; border: 1px solid #263B5E; "
+            "border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 600; }"));
         step1ExpandedBox_->setVisible(false);
         step1CompactBar_->setVisible(false);
         step1AlertBar_->setVisible(true);
+        step1AlertBar_->setStyleSheet(QStringLiteral(
+            "QFrame { background-color: #101A2C; border: 1px solid #2563EB; border-radius: 7px; }"));
+        step1AlertLabel_->setStyleSheet(QStringLiteral("font-size: 10.5px; font-weight: 600; color: #BAE6FD; border: none;"));
         step1AlertLabel_->setText(
-            QStringLiteral("⚠ Falta la capa en \"%1\" (solo está en %2/%3 escenas).")
+            QStringLiteral("ℹ Escena \"%1\" sin capa de letras (conectada en %2/%3 escenas).")
                 .arg(sceneName)
                 .arg(layer.scenesWithLayer)
                 .arg(qMax(1, layer.totalScenes)));
-        step1FixBtn_->setText(QStringLiteral("➕ Agregar a \"%1\"").arg(sceneName.left(18)));
+        step1FixBtn_->setText(QStringLiteral("➕ Añadir aquí"));
     } else {
         canvasInfoLabel_->setText(
             QStringLiteral("⚠ Paso 1 pendiente: pulsa '➕ Escena Actual' para ver las letras en OBS (%1)")
@@ -1066,6 +1120,46 @@ void LyricsDock::refreshStatus()
     lanStudioCopyBtn_->setEnabled(running && server_->allowLan());
     lanStageCopyBtn_->setEnabled(running && server_->allowLan());
     lanConfCopyBtn_->setEnabled(running && server_->allowLan());
+    refreshUpdateBannerVisibility();
+}
+
+void LyricsDock::refreshUpdateBannerVisibility()
+{
+    if (!updateBanner_ || !server_) return;
+    const QJsonObject u = server_->updateInfo();
+    const bool hasUpd = u.value(QStringLiteral("hasUpdate")).toBool(false);
+    const bool liveNow = server_->buildLivePayload().value(QStringLiteral("live")).toBool(false);
+    const bool streaming = obs_frontend_streaming_active();
+    const bool show = hasUpd && !updateBannerDismissed_ && !liveNow && !streaming;
+    if (show && updateBannerLabel_) {
+        updateBannerLabel_->setText(
+            QStringLiteral("✨ Nueva versión disponible: v%1 (tienes v%2)")
+                .arg(u.value(QStringLiteral("latestVersion")).toString(),
+                     u.value(QStringLiteral("currentVersion")).toString()));
+    }
+    updateBanner_->setVisible(show);
+}
+
+void LyricsDock::onUpdateInfoChanged(bool manualRequest)
+{
+    refreshUpdateBannerVisibility();
+    if (!manualRequest || !server_) return;
+    const QJsonObject u = server_->updateInfo();
+    const QString err = u.value(QStringLiteral("error")).toString();
+    if (!err.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Actualizaciones"), err);
+        return;
+    }
+    if (u.value(QStringLiteral("hasUpdate")).toBool(false)) {
+        updateBannerDismissed_ = false;
+        refreshUpdateBannerVisibility();
+    } else {
+        QMessageBox::information(
+            this,
+            QStringLiteral("JVERA OBS MultiSuite al día"),
+            QStringLiteral("Ya tienes instalada la versión más reciente (v%1).")
+                .arg(u.value(QStringLiteral("currentVersion")).toString()));
+    }
 }
 
 void LyricsDock::onToggleServerRunning()

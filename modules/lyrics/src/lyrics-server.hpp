@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QNetworkAccessManager>
 #include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -83,12 +84,16 @@ public:
     QString streamResolutionMode() const { return streamResolutionMode_; }
     void setMonitorPreferences(int stageIdx, int confIdx, const QString &resMode = QString());
 
+    void checkForUpdates(bool manualRequest = false);
+    QJsonObject updateInfo() const { return updateInfo_; }
+
 signals:
     void serverStatusChanged();
     void stateUpdated();
     void libraryUpdated();
     void obsSceneChanged();
     void clientCountChanged(int count);
+    void updateInfoChanged(bool manualRequest);
 
 private slots:
     void onNewConnection();
@@ -173,6 +178,10 @@ private:
 
     QJsonObject library_;
     QJsonObject state_;
+
+    QNetworkAccessManager *netManager_ = nullptr;
+    QJsonObject updateInfo_;
+    bool checkingUpdates_ = false;
 };
 
 } // namespace jvera::lyrics

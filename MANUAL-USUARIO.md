@@ -1,4 +1,4 @@
-# Manual Completo del Operador — JVERA OBS MultiSuite v1.0.1
+# Manual Completo del Operador — JVERA OBS MultiSuite v1.1.1
 
 **Desarrollado por Juan Vera — Juda Services ([https://judaservices.com](https://judaservices.com))**  
 **Compatible con:** OBS Studio 30 / 31 / 32+ (Windows 10 / 11 x64)
@@ -11,9 +11,9 @@
 
 | Utilidad | Plugin en OBS | Panel (Dock) en OBS | Puerto local | Qué hace |
 | :--- | :--- | :--- | :---: | :--- |
-| **1. Multi-RTMP** | `iglesia-multi-rtmp.dll` | `JVERA Multi-RTMP` | — | Transmite en simultáneo a YouTube, Facebook, Twitch, Kick, TikTok (Vertical 9:16) y servidores RTMP personalizados. |
-| **2. Overlays & Biblia** | `jvera-overlays.dll` | `JVERA Overlays • Studio` | `:4480` | 180 plantillas broadcast, Biblia 100% offline (31,084 versículos + 6 formatos XML/JSON), QR SVG, Muro de Oración y Control Deck Wi-Fi (`/deck`). |
-| **3. Letras & Proyección** | `jvera-lyrics.dll` | `JVERA Letras • Proyección` | `:4490` | Cancionero offline, Setlist, 10 fondos animados 60fps, videos loop MP4/WebM, Logo, Avisos urgentes, Monitor Cantantes con cronómetro y soporte Multimonitor nativo. |
+| **1. Multi-RTMP** | `iglesia-multi-rtmp.dll` | `JVERA Multi-RTMP` | — | Transmite en simultáneo a YouTube, Facebook, Twitch, Kick, TikTok (Vertical 9:16) y servidores RTMP personalizados, con reconexión automática inteligente, semáforo de salud y QR Wi-Fi nativo. |
+| **2. Overlays & Biblia** | `jvera-overlays.dll` | `JVERA Overlays • Studio` | `:4480` | 180 plantillas broadcast (incl. 15 Cuentas Regresivas Pantalla Completa con logo), Biblia 100% offline (31,084 versículos + 6 formatos XML/JSON), editor offline de recorte/zoom QR de Ofrendas y control remoto Wi-Fi completo. |
+| **3. Letras & Proyección** | `jvera-lyrics.dll` | `JVERA Letras • Proyección` | `:4490` | Cancionero offline con importación en lote, Setlist, Biblia compartida en Proyector, 10 fondos animados 60fps, videos loop MP4/WebM, Logo/Marca compartida, Monitor Cantantes con cronómetro, QR Wi-Fi nativo y móvil táctil. |
 
 > **Ahorro de RAM / CPU sin desinstalar:** Tanto **Overlays (`:4480`)** como **Letras (`:4490`)** incluyen un botón **`⏹ Detener / ▶ Iniciar`** en la esquina superior derecha de su Dock en OBS. Si un día no necesitas esa utilidad, pulsa **Detener** y consumirá `0%` de red y cerrará sus conexiones sin tener que desinstalarla.
 

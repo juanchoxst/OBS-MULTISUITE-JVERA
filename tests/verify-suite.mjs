@@ -1478,6 +1478,21 @@ test("v1.1.0: Letras Pro (Dock 256px + QR + Wi-Fi seguro + Biblia compartida + m
   assert.ok(rtmpCard.includes("nextReconnectSec") && rtmpCard.includes("🔗 Auto"), "StreamCardWidget debe mostrar cuenta atras de reintento, semaforo de salud y badge Auto");
 });
 
+test("v1.1.1: Login PIN amigable en pantallas Letras, 0 confirm() nativos, avisador updates en Letras y tally sin solape", () => {
+  const lySrv = fs.readFileSync(path.join(ROOT, "modules", "lyrics", "src", "lyrics-server.cpp"), "utf8");
+  const lyDock = fs.readFileSync(path.join(ROOT, "modules", "lyrics", "src", "ui", "lyrics-dock.cpp"), "utf8");
+  const lyHtml = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.html"), "utf8");
+  const lyJs = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.js"), "utf8");
+  const lyCss = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.css"), "utf8");
+
+  assert.ok(lySrv.includes("Pantalla Protegida por PIN") && lySrv.includes("/api/auth/login"), "Salidas protegidas de Letras deben servir pantalla HTML de desbloqueo con PIN a navegadores remotos");
+  assert.ok(lySrv.includes("checkForUpdates") && lySrv.includes("/api/updates"), "LyricsServer debe comprobar actualizaciones de GitHub Releases");
+  assert.ok(lyDock.includes("refreshUpdateBannerVisibility") && lyDock.includes("obs_frontend_streaming_active"), "LyricsDock debe ocultar el banner de actualizaciones mientras OBS transmite o hay letras en aire");
+  assert.ok(lyHtml.includes('id="lyConfirmModal"') && lyJs.includes("openLyricsConfirm"), "Letras Studio debe usar modal propio #lyConfirmModal");
+  assert.equal(/\b(alert|confirm|prompt)\s*\(/.test(lyJs), false, "lyrics-studio.js no debe usar dialogos nativos alert/confirm/prompt");
+  assert.ok(lyCss.includes(".monitor-frame.mode-confidence .mon-tally"), "Vista previa Cantantes debe reubicar .mon-tally para no tapar el titulo");
+});
+
 console.log(`\nResultado: ${passed} pruebas aprobadas.`);
 if (process.exitCode) {
   process.exit(process.exitCode);

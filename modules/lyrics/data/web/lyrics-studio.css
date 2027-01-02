@@ -259,6 +259,9 @@ input[type="color"] {
   padding: 2px 7px; border-radius: 5px; font-size: 9px; font-weight: 900; letter-spacing: 0.08em;
   background: rgba(15, 23, 42, 0.85); color: #94a3b8; border: 1px solid rgba(255,255,255,0.16);
 }
+.monitor-frame.mode-confidence .mon-tally {
+  top: auto; left: auto; bottom: 6px; right: 8px;
+}
 .mon-tally.air { background: #16a34a; color: #fff; border-color: #4ade80; }
 .mon-tally.blk { background: #dc2626; color: #fff; border-color: #fca5a5; }
 .mon-tally.logo { background: #2563eb; color: #fff; border-color: #93c5fd; }

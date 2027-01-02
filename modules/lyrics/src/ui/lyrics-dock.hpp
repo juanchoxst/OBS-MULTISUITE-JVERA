@@ -33,9 +33,11 @@ private slots:
     void onLaunchStageOnSelectedMonitor();
     void onLaunchConfidenceOnSelectedMonitor();
     void onOpenQuickGuide();
+    void onUpdateInfoChanged(bool manualRequest);
 
 private:
     void buildUi();
+    void refreshUpdateBannerVisibility();
     void copyToClipboardWithFeedback(const QString &text, QPushButton *btn);
     QFrame *createUrlRowCard(QWidget *parent,
                              const QString &title,
@@ -117,6 +119,9 @@ private:
     QPushButton *lanConfCopyBtn_ = nullptr;
 
     QPushButton *guideBtn_ = nullptr;
+    QFrame *updateBanner_ = nullptr;
+    QLabel *updateBannerLabel_ = nullptr;
+    bool updateBannerDismissed_ = false;
     bool lastAirState_ = false;
 };
 
