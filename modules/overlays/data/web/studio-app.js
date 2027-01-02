@@ -1733,7 +1733,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.7", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.0.8", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);
@@ -1949,7 +1949,7 @@
         }
         entry.badge.style.display = (isSel || live.visible) ? "" : "none";
       }
-      RND.applySlotTransform(entry.slot, disp);
+      RND.applySlotTransform(entry.slot, disp, appState.userTemplates);
       entry.animWrap.style.setProperty("--jv-dur", ((disp.animation && disp.animation.durationMs) || 520) + "ms");
 
       const nextKey = RND.computeItemRenderKey(disp, appState.brand, appState.userTemplates);
@@ -1981,6 +1981,7 @@
       }
       const target = getEditableSelectedItem();
       if (!target || target.locked) return; // Protegido contra arrastre accidental
+      if (slot.classList.contains("jv-slot-fullscreen")) return; // Plantillas pantalla completa fijadas a 1920x1080
 
       pushUndoSnapshot(true);
       isDragging = true;
@@ -2006,7 +2007,7 @@
         }
         target.transform.x = Number(nx.toFixed(1));
         target.transform.y = Number(ny.toFixed(1));
-        RND.applySlotTransform(slot, target);
+        RND.applySlotTransform(slot, target, appState.userTemplates);
         if (inspTab === "pos") {
           const ix = document.getElementById("inpPosX");
           const iy = document.getElementById("inpPosY");
@@ -3249,6 +3250,7 @@
       if (svc === "ticker") return 1240;
       if (svc === "scripture") return (variant === "sc-side-ref" || variant === "sc-split-vertical") ? 1140 : 1040;
       if (svc === "countdown") {
+        if (String(variant || "").startsWith("cd-fs-")) return 1920;
         if (variant === "cd-broadcast-bar") return 1160;
         if (variant === "cd-corner-pill") return 560;
         if (variant === "cd-progress-ring") return 540;
@@ -3287,7 +3289,8 @@
       const ov = overrides[t.id];
       const isCustomized = Boolean(!isCustom && ov && ov.style);
       const sampleMaxW = sampleWidthForTemplate(service, t.variant);
-      const initScale = fallbackScaleForService(service);
+      const isFsThumb = Boolean(service === "countdown" && String(t.variant || "").startsWith("cd-fs-"));
+      const initScale = isFsThumb ? 0.088 : fallbackScaleForService(service);
       const mergedStyle = Object.assign({
         primary: "#2563EB", accent: "#F59E0B", bg: "#0F172A", bgOpacity: 93,
         text: "#F8FAFC", textMuted: "#CBD5E1", borderColor: "#3B82F6", borderWidth: 1,
@@ -3321,7 +3324,7 @@
           <button class="tpl-mini-btn" title="Renombrar" onclick="window.__renameCustomTpl('${escJsAttr(t.id)}')">✎</button>
           <button class="tpl-mini-btn del" title="Eliminar plantilla propia" onclick="window.__deleteCustomTpl('${escJsAttr(t.id)}')">✕</button>
         </div>` : ""}
-        <div class="tpl-thumb">
+        <div class="tpl-thumb ${isFsThumb ? "is-fs-thumb" : ""}">
           <div class="tpl-thumb-scale" style="transform:scale(${initScale});">${miniHtml}</div>
         </div>
         <div class="tpl-meta">
@@ -3370,13 +3373,14 @@
       const scaler = thumb.querySelector(".tpl-thumb-scale");
       const card = scaler && scaler.firstElementChild;
       if (!scaler || !card) return;
-      const availW = Math.max(80, thumb.clientWidth - 18);
-      const availH = Math.max(36, thumb.clientHeight - 28);
-      const natW = card.offsetWidth || 720;
-      const natH = card.offsetHeight || 160;
+      const isFs = thumb.classList.contains("is-fs-thumb");
+      const availW = Math.max(80, thumb.clientWidth - (isFs ? 4 : 18));
+      const availH = Math.max(36, thumb.clientHeight - (isFs ? 4 : 28));
+      const natW = card.offsetWidth || (isFs ? 1920 : 720);
+      const natH = card.offsetHeight || (isFs ? 1080 : 160);
       if (natW > 0 && natH > 0) {
         const sc = Math.min(availW / natW, availH / natH, 0.52);
-        scaler.style.transform = `scale(${Math.max(0.08, sc).toFixed(4)})`;
+        scaler.style.transform = `scale(${Math.max(0.04, sc).toFixed(4)})`;
       }
     });
   }
@@ -3938,6 +3942,27 @@
           <div class="field"><label>Encabezado</label><input type="text" value="${esc(c.heading)}" oninput="window.__uContent('heading',this.value)" /></div>
           <div class="field"><label>Subtítulo / Invitación</label><input type="text" value="${esc(c.subheading)}" oninput="window.__uContent('subheading',this.value)" /></div>
           <div class="field"><label>Mensaje al llegar a 00:00</label><input type="text" value="${esc(c.finishText)}" oninput="window.__uContent('finishText',this.value)" /></div>
+          <div class="box-card">
+            <strong style="font-size:11px;color:#93c5fd;">🏛 Logo de la Iglesia y Fondo (ideal Pantalla Completa)</strong>
+            <label class="chk-line">
+              <input type="checkbox" ${c.showLogo !== false ? "checked" : ""} onchange="window.__uContent('showLogo',this.checked,true)" />
+              Mostrar logo / nombre de la iglesia
+            </label>
+            ${c.showLogo !== false ? `
+              <div class="field">
+                <label>Tamaño del logo <span class="val">${Math.max(48, Math.min(260, Number(c.logoSize ?? 120)))}px</span></label>
+                <input type="range" min="48" max="240" step="4" value="${Math.max(48, Math.min(240, Number(c.logoSize ?? 120)))}" oninput="window.__uContent('logoSize',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'px'" />
+              </div>
+              ${assetPickerBlock("Logo propio para esta cuenta (vacío = usa Mi Marca)", "logoUrl", c.logoUrl)}
+            ` : ""}
+            ${assetPickerBlock("Imagen de fondo opcional (Pantalla Completa)", "bgImageUrl", c.bgImageUrl)}
+            ${c.bgImageUrl ? `
+              <div class="field">
+                <label>Visibilidad de la imagen de fondo <span class="val">${Math.max(5, Math.min(90, Number(c.bgImageOpacity ?? 35)))}%</span></label>
+                <input type="range" min="5" max="90" step="5" value="${Math.max(5, Math.min(90, Number(c.bgImageOpacity ?? 35)))}" oninput="window.__uContent('bgImageOpacity',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'%'" />
+              </div>
+            ` : ""}
+          </div>
         `;
       } else if (it.service === "ticker") {
         const isRot = c.tickerMode === "rotate";
@@ -4057,6 +4082,32 @@
           <div class="field"><label>Alternativa para móvil (Bizum / IBAN / Transferencia)</label><textarea oninput="window.__uQrField('details',this.value)">${esc(c.details)}</textarea></div>
           <div class="field"><label>URL corta o Redes (respaldo legible)</label><input type="text" value="${esc(c.handle)}" oninput="window.__uQrField('handle',this.value)" /></div>
           ${assetPickerBlock("O subir imagen de Código QR propia (PayPal / MercadoPago / Bizum)", "qrImageUrl", c.qrImageUrl)}
+          ${c.qrImageUrl ? `
+            <div class="box-card" style="border-color:#0284c7;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:11px;color:#7dd3fc;">✂️ Recorte y Encuadre de Foto QR</strong>
+                <button class="btn btn-sm btn-blue" type="button" onclick="openQrCropModal()">✂️ Recortar / Encuadrar</button>
+              </div>
+              <div class="field">
+                <label>Zoom de la foto <span class="val">${Math.max(50, Math.min(350, Number(c.qrImgZoom ?? 100)))}%</span></label>
+                <input type="range" min="50" max="350" step="2" value="${Math.max(50, Math.min(350, Number(c.qrImgZoom ?? 100)))}" oninput="window.__uQrField('qrImgZoom',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'%'" />
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label>Mover X <span class="val">${Math.max(-60, Math.min(60, Number(c.qrImgOffsetX ?? 0)))}%</span></label>
+                  <input type="range" min="-60" max="60" step="1" value="${Math.max(-60, Math.min(60, Number(c.qrImgOffsetX ?? 0)))}" oninput="window.__uQrField('qrImgOffsetX',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'%'" />
+                </div>
+                <div class="field">
+                  <label>Mover Y <span class="val">${Math.max(-60, Math.min(60, Number(c.qrImgOffsetY ?? 0)))}%</span></label>
+                  <input type="range" min="-60" max="60" step="1" value="${Math.max(-60, Math.min(60, Number(c.qrImgOffsetY ?? 0)))}" oninput="window.__uQrField('qrImgOffsetY',Number(this.value));this.previousElementSibling.querySelector('.val').textContent=this.value+'%'" />
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm" type="button" onclick="window.__rotateQrImg()">↻ Rotar 90° (${Number(c.qrImgRotate || 0)}°)</button>
+                <button class="btn btn-sm" type="button" onclick="window.__resetQrImgFrame()">↺ Centrar encuadre</button>
+              </div>
+            </div>
+          ` : ""}
         `;
       }
 
@@ -4247,7 +4298,7 @@
     return `<div class="box-card">
       <label style="font-size:11px;font-weight:700;color:#cbd5e1;">${label}</label>
       <div style="display:flex;gap:5px;">
-        <input type="text" value="${esc(currentUrl || "")}" placeholder="Sube imagen local..." oninput="window.__uContent('${contentKey}',this.value)" />
+        <input type="text" value="${esc(currentUrl || "")}" placeholder="Sube imagen local..." oninput="window.__uContent('${contentKey}',this.value)" onchange="window.__uContent('${contentKey}',this.value,true)" />
         <button class="btn btn-sm btn-blue" onclick="window.triggerUpload('content:${contentKey}')">Subir</button>
         ${currentUrl ? `<button class="btn btn-sm" onclick="window.__uContent('${contentKey}','',true)">✕</button>` : ""}
       </div>${quick}</div>`;
@@ -4355,7 +4406,14 @@
 
     let thumbHtml = `<div class="qr-studio-thumb-empty">PEGA URL<br>O SUBE QR</div>`;
     if (imgUrl) {
-      thumbHtml = `<img src="${esc(imgUrl)}" alt="QR">`;
+      const z = Math.max(50, Math.min(350, Number(c.qrImgZoom ?? 100))) / 100;
+      const ox = Math.max(-60, Math.min(60, Number(c.qrImgOffsetX ?? 0)));
+      const oy = Math.max(-60, Math.min(60, Number(c.qrImgOffsetY ?? 0)));
+      const rot = [0, 90, 180, 270].includes(Number(c.qrImgRotate)) ? Number(c.qrImgRotate) : 0;
+      const tf = (z !== 1 || ox !== 0 || oy !== 0 || rot !== 0)
+        ? ` style="transform:translate(${ox.toFixed(1)}%,${oy.toFixed(1)}%) scale(${z.toFixed(3)}) rotate(${rot}deg);"`
+        : "";
+      thumbHtml = `<div class="qr-studio-thumb-clip"><img src="${esc(imgUrl)}" alt="QR"${tf}></div>`;
     } else if (qrText && window.JVERA_QR) {
       thumbHtml = window.JVERA_QR.generateSvg(qrText, { fg: qrFg, bg: qrBg, quiet: 4 });
     }
@@ -4490,6 +4548,255 @@
     it.content.qrFgColor = "#0F172A";
     it.content.qrBgColor = "#FFFFFF";
     afterMutateSelected(true, true);
+  };
+
+  window.__rotateQrImg = function () {
+    pushUndoSnapshot(true);
+    const it = getEditableSelectedItem();
+    if (!it || !it.content) return;
+    it.content.qrImgRotate = ((Number(it.content.qrImgRotate || 0) + 90) % 360 + 360) % 360;
+    afterMutateSelected(true, true);
+  };
+
+  window.__resetQrImgFrame = function () {
+    pushUndoSnapshot(true);
+    const it = getEditableSelectedItem();
+    if (!it || !it.content) return;
+    it.content.qrImgZoom = 100;
+    it.content.qrImgOffsetX = 0;
+    it.content.qrImgOffsetY = 0;
+    it.content.qrImgRotate = 0;
+    afterMutateSelected(true, true);
+  };
+
+  // ========================================================================
+  // EDITOR INTERACTIVO DE RECORTE / ZOOM / ENCUADRE DE FOTO QR (100% OFFLINE)
+  // ========================================================================
+  let qrCropState = {
+    img: null,
+    zoom: 100,
+    panX: 0,
+    panY: 0,
+    rotate: 0,
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    origPanX: 0,
+    origPanY: 0,
+    bound: false
+  };
+
+  function bindQrCropCanvasEvents() {
+    if (qrCropState.bound) return;
+    const canvas = document.getElementById("qrCropCanvas");
+    if (!canvas) return;
+    qrCropState.bound = true;
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (!qrCropState.img) return;
+      ev.preventDefault();
+      canvas.setPointerCapture(ev.pointerId);
+      qrCropState.dragging = true;
+      qrCropState.startX = ev.clientX;
+      qrCropState.startY = ev.clientY;
+      qrCropState.origPanX = qrCropState.panX;
+      qrCropState.origPanY = qrCropState.panY;
+    });
+
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!qrCropState.dragging || !qrCropState.img) return;
+      const rect = canvas.getBoundingClientRect();
+      const ratio = rect.width > 0 ? (canvas.width / rect.width) : 1;
+      qrCropState.panX = qrCropState.origPanX + (ev.clientX - qrCropState.startX) * ratio;
+      qrCropState.panY = qrCropState.origPanY + (ev.clientY - qrCropState.startY) * ratio;
+      window.qrCropRedraw();
+    });
+
+    const endDrag = () => { qrCropState.dragging = false; };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+
+    canvas.addEventListener("wheel", (ev) => {
+      if (!qrCropState.img) return;
+      ev.preventDefault();
+      const delta = ev.deltaY < 0 ? 10 : -10;
+      window.qrCropStepZoom(delta);
+    }, { passive: false });
+  }
+
+  function renderQrCropToContext(ctx, size, showGuides) {
+    const img = qrCropState.img;
+    const useMargin = Boolean(document.getElementById("qrCropWhiteMargin") && document.getElementById("qrCropWhiteMargin").checked);
+    const pad = useMargin ? Math.round(size * 0.06) : 0;
+    const inner = size - pad * 2;
+    const scaleFactor = size / 360;
+
+    ctx.save();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, size, size);
+
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pad, pad, inner, inner);
+      ctx.clip();
+
+      const rotRad = (qrCropState.rotate * Math.PI) / 180;
+      const rotated = (Math.abs(qrCropState.rotate) % 180) === 90;
+      const effW = rotated ? img.naturalHeight : img.naturalWidth;
+      const effH = rotated ? img.naturalWidth : img.naturalHeight;
+      const baseScale = Math.min(inner / effW, inner / effH);
+      const totalScale = baseScale * (qrCropState.zoom / 100);
+
+      ctx.translate(size / 2 + qrCropState.panX * scaleFactor, size / 2 + qrCropState.panY * scaleFactor);
+      ctx.rotate(rotRad);
+      ctx.scale(totalScale, totalScale);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+      ctx.restore();
+    }
+
+    if (showGuides) {
+      ctx.strokeStyle = "rgba(14, 165, 233, 0.72)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(pad + 1, pad + 1, inner - 2, inner - 2);
+      ctx.setLineDash([]);
+      // Guías de esquina para alinear el cuadrado del QR
+      const cLen = 18;
+      ctx.strokeStyle = "#0284C7";
+      ctx.lineWidth = 3;
+      const corners = [
+        [pad + 2, pad + 2, 1, 1],
+        [size - pad - 2, pad + 2, -1, 1],
+        [pad + 2, size - pad - 2, 1, -1],
+        [size - pad - 2, size - pad - 2, -1, -1]
+      ];
+      corners.forEach(([x, y, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y + dy * cLen);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + dx * cLen, y);
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  window.qrCropRedraw = function () {
+    const canvas = document.getElementById("qrCropCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    renderQrCropToContext(ctx, canvas.width, true);
+    const lbl = document.getElementById("qrCropZoomVal");
+    const rng = document.getElementById("qrCropZoomRange");
+    if (lbl) lbl.textContent = Math.round(qrCropState.zoom) + "%";
+    if (rng && Number(rng.value) !== Math.round(qrCropState.zoom)) rng.value = Math.round(qrCropState.zoom);
+  };
+
+  window.qrCropSetZoom = function (val) {
+    qrCropState.zoom = Math.max(40, Math.min(400, Number(val || 100)));
+    window.qrCropRedraw();
+  };
+
+  window.qrCropStepZoom = function (delta) {
+    window.qrCropSetZoom(qrCropState.zoom + Number(delta || 0));
+  };
+
+  window.qrCropRotate = function (deg) {
+    qrCropState.rotate = ((qrCropState.rotate + Number(deg || 0)) % 360 + 360) % 360;
+    window.qrCropRedraw();
+  };
+
+  window.qrCropReset = function (mode) {
+    qrCropState.panX = 0;
+    qrCropState.panY = 0;
+    if (mode === "fill" && qrCropState.img && qrCropState.img.naturalWidth > 0 && qrCropState.img.naturalHeight > 0) {
+      const rot90 = (Math.abs(qrCropState.rotate) % 180) === 90;
+      const w = rot90 ? qrCropState.img.naturalHeight : qrCropState.img.naturalWidth;
+      const h = rot90 ? qrCropState.img.naturalWidth : qrCropState.img.naturalHeight;
+      const ratio = Math.max(w / h, h / w);
+      qrCropState.zoom = Math.max(100, Math.min(350, Math.round(ratio * 100)));
+    } else {
+      qrCropState.zoom = 100;
+      if (mode === "fit") qrCropState.rotate = 0;
+    }
+    window.qrCropRedraw();
+  };
+
+  window.openQrCropModal = function () {
+    const it = getDisplayItem(selectedLiveItem());
+    const src = it && it.content ? String(it.content.qrImageUrl || "").trim() : "";
+    if (!src) {
+      showToast("Sube primero una imagen QR para recortarla", "warn");
+      return;
+    }
+    bindQrCropCanvasEvents();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      qrCropState.img = img;
+      qrCropState.zoom = Math.max(40, Math.min(400, Number(it.content.qrImgZoom ?? 100)));
+      qrCropState.panX = (Number(it.content.qrImgOffsetX ?? 0) / 100) * 320;
+      qrCropState.panY = (Number(it.content.qrImgOffsetY ?? 0) / 100) * 320;
+      qrCropState.rotate = [0, 90, 180, 270].includes(Number(it.content.qrImgRotate)) ? Number(it.content.qrImgRotate) : 0;
+      openModal("qrCropModal");
+      window.qrCropRedraw();
+    };
+    img.onerror = () => {
+      showToast("No se pudo cargar la imagen QR para recortar", "warn");
+    };
+    img.src = src;
+  };
+
+  window.applyQrCrop = async function () {
+    if (!qrCropState.img) return;
+    const it = getEditableSelectedItem();
+    if (!it || it.service !== "giving") return;
+    const btn = document.getElementById("btnApplyQrCrop");
+    if (btn) btn.disabled = true;
+    try {
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = 640;
+      outCanvas.height = 640;
+      const ctx = outCanvas.getContext("2d");
+      renderQrCropToContext(ctx, 640, false);
+      const dataUrl = outCanvas.toDataURL("image/png");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const fileName = `qr-recortado-${Date.now().toString(36)}.png`;
+      let finalUrl = dataUrl;
+      if (serverOnline) {
+        try {
+          const resp = await apiFetch("/api/assets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: fileName, kind: "image", dataBase64: base64 })
+          });
+          if (resp.ok) {
+            const j = await resp.json();
+            if (j && j.url) finalUrl = j.url;
+            if (j && j.assets) appState.assets = j.assets;
+          }
+        } catch (_) {
+          // fallback offline dataUrl if local upload unavailable
+        }
+      }
+      pushUndoSnapshot(true);
+      it.content.qrImageUrl = finalUrl;
+      it.content.qrImgZoom = 100;
+      it.content.qrImgOffsetX = 0;
+      it.content.qrImgOffsetY = 0;
+      it.content.qrImgRotate = 0;
+      closeModal("qrCropModal");
+      afterMutateSelected(true, true);
+      showToast("✓ Foto QR recortada y encuadrada");
+    } catch (_) {
+      showToast("No se pudo exportar el recorte (verifica permisos de imagen).", "warn");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   };
 
   function renderVisualFontCardsHtml(curFont, sampleTxt, disAttr) {
@@ -4642,7 +4949,21 @@
         document.getElementById("bkLogoUrl").value = finalUrl;
       } else if (pendingUploadTarget && pendingUploadTarget.startsWith("content:")) {
         const k = pendingUploadTarget.split(":")[1];
-        const it = getEditableSelectedItem(); if (it) { pushUndoSnapshot(true); it.content[k] = finalUrl; afterMutateSelected(true, true); }
+        const it = getEditableSelectedItem();
+        if (it) {
+          pushUndoSnapshot(true);
+          it.content[k] = finalUrl;
+          if (k === "qrImageUrl") {
+            it.content.qrImgZoom = 100;
+            it.content.qrImgOffsetX = 0;
+            it.content.qrImgOffsetY = 0;
+            it.content.qrImgRotate = 0;
+          }
+          afterMutateSelected(true, true);
+          if (k === "qrImageUrl" && it.service === "giving") {
+            setTimeout(() => window.openQrCropModal(), 120);
+          }
+        }
       }
     };
     reader.readAsDataURL(file);

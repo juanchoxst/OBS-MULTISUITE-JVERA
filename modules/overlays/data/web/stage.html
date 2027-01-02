@@ -150,7 +150,7 @@
         domSlots.set(item.id, entry);
       }
 
-      RND.applySlotTransform(entry.slot, item);
+      RND.applySlotTransform(entry.slot, item, state.userTemplates);
       entry.animWrap.style.setProperty("--jv-dur", ((item.animation && item.animation.durationMs) || 520) + "ms");
 
       // Diffing real por item: si su contenido/estilo no cambio, NO reconstruimos el DOM.

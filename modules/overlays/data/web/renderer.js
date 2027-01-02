@@ -318,6 +318,15 @@
       `--jv-autofit:${autoFit.toFixed(2)}`,
       `--jv-dur:${Math.max(150, Math.min(2000, Number(anim.durationMs ?? 520)))}ms`
     ];
+    if (item.service === "countdown") {
+      const cc = item.content || {};
+      const logoSz = Math.max(48, Math.min(260, Number(cc.logoSize ?? 120)));
+      const bgImgOp = (Math.max(5, Math.min(90, Number(cc.bgImageOpacity ?? 35))) / 100).toFixed(2);
+      vars.push(
+        `--jv-cd-logo-size:${logoSz}px`,
+        `--jv-cd-bgimg-op:${bgImgOp}`
+      );
+    }
     if (item.service === "giving") {
       const gc = item.content || {};
       const qrSize = Math.max(110, Math.min(420, Number(gc.qrSize ?? 220)));
@@ -332,6 +341,12 @@
       );
     }
     return vars.join(";").replace(/"/g, "'");
+  }
+
+  function isFullscreenCountdownItem(item, userTemplates) {
+    if (!item || item.service !== "countdown") return false;
+    const tpl = global.JVERA_CATALOG.getTemplateById(item.templateId, item.service, userTemplates);
+    return Boolean(tpl && String(tpl.variant || "").startsWith("cd-fs-"));
   }
 
   // Llave determinista para diffing real: si no cambia, NO reconstruimos el DOM
@@ -349,7 +364,8 @@
       st,
       mw: tr.maxWidth || 0,
       dur: (item.animation && item.animation.durationMs) || 520,
-      logo: (brand && brand.logoUrl) || ""
+      logo: (brand && brand.logoUrl) || "",
+      church: (brand && brand.churchName) || ""
     });
   }
 
@@ -560,7 +576,7 @@
     }
 
     // ========================================================================
-    // 3. COUNTDOWN / CUENTA REGRESIVA (10 geometrias reales + live hooks)
+    // 3. COUNTDOWN / CUENTA REGRESIVA (15 compactas + 15 Pantalla Completa 1920x1080)
     // ========================================================================
     if (item.service === "countdown") {
       const rem = computeRemainingSec(c);
@@ -570,9 +586,150 @@
       const timeStr = finished ? (c.finishText || "¡YA COMENZAMOS!") : formatMMSS(rem);
       const mins = String(Math.floor(rem / 60)).padStart(2, "0");
       const secs = String(rem % 60).padStart(2, "0");
+      const showCdLogo = c.showLogo !== false;
+      const cdLogoSrc = showCdLogo ? sanitizeAssetUrl(c.logoUrl || (brand && brand.logoUrl) || "") : "";
+      const churchTitle = (brand && brand.churchName) ? String(brand.churchName).trim() : "";
+      const cdBgImg = sanitizeAssetUrl(c.bgImageUrl || "");
+      const cdMiniLogoHtml = cdLogoSrc
+        ? `<div class="jv-cd-mini-logo-wrap jv-layer-anchor"><img class="jv-cd-mini-logo" src="${escHtml(cdLogoSrc)}" alt="Logo"></div>`
+        : "";
+
+      // --- 7 GEOMETRIAS PANTALLA COMPLETA 1920x1080 (cd-fs-*) ---
+      if (variant.startsWith("cd-fs-")) {
+        const fsCls = `${cls} jv-cd-fs`;
+        const bgLayer = cdBgImg
+          ? `<div class="jv-cd-fs-bgimg" style="background-image:url('${escHtml(cdBgImg)}');"></div><div class="jv-cd-fs-scrim"></div>`
+          : `<div class="jv-cd-fs-glow"></div>`;
+        const fsLogoHtml = showCdLogo
+          ? (cdLogoSrc
+              ? `<div class="jv-cd-fs-brand jv-layer-anchor"><img class="jv-cd-logo" src="${escHtml(cdLogoSrc)}" alt="Logo Iglesia">${churchTitle ? `<span class="jv-cd-fs-church">${escHtml(churchTitle)}</span>` : ""}</div>`
+              : (churchTitle ? `<div class="jv-cd-fs-brand jv-layer-anchor"><span class="jv-cd-fs-church-pill">${escHtml(churchTitle)}</span></div>` : ""))
+          : "";
+
+        if (variant === "cd-fs-ring") {
+          const radius = 166;
+          const circ = 2 * Math.PI * radius;
+          const dashOff = circ * (1 - pct / 100);
+          return `<div class="${fsCls}" style="${styleAttr}" data-jv-circ="${circ.toFixed(2)}">
+            ${bgLayer}
+            <div class="jv-cd-fs-inner">
+              ${fsLogoHtml}
+              ${c.heading ? `<div class="jv-kicker jv-cd-fs-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
+              <div class="jv-cd-ring-wrap jv-cd-fs-ring-wrap jv-layer-title">
+                <svg viewBox="0 0 380 380" width="380" height="380">
+                  <circle cx="190" cy="190" r="${radius}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="14"></circle>
+                  <circle data-jv-live="cd-ring" cx="190" cy="190" r="${radius}" fill="none" stroke="var(--jv-primary)" stroke-width="14" stroke-linecap="round"
+                    stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOff.toFixed(2)}"></circle>
+                </svg>
+                <div class="jv-cd-ring-val jv-cd-fs-ring-val" data-jv-live="cd-time">${finished ? "EN VIVO" : formatMMSS(rem)}</div>
+              </div>
+              ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+            </div>
+          </div>`;
+        }
+
+        if (variant === "cd-fs-flip") {
+          return `<div class="${fsCls}" style="${styleAttr}" data-jv-finished="${finished ? "1" : "0"}">
+            ${bgLayer}
+            <div class="jv-cd-fs-inner">
+              ${fsLogoHtml}
+              ${c.heading ? `<div class="jv-kicker jv-cd-fs-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
+              <div class="jv-layer-title">
+                <div class="jv-cd-flip-row jv-cd-fs-flip-row" data-jv-live="cd-flip-row" style="${finished ? "display:none;" : ""}">
+                  <div class="jv-cd-box jv-cd-fs-box"><div class="jv-cd-digits" data-jv-live="cd-min" style="font-size:calc(var(--jv-tsize,132px)*0.9);">${mins}</div><div class="jv-cd-box-lbl">MINUTOS</div></div>
+                  <span class="jv-cd-colon">:</span>
+                  <div class="jv-cd-box jv-cd-fs-box"><div class="jv-cd-digits" data-jv-live="cd-sec" style="font-size:calc(var(--jv-tsize,132px)*0.9);">${secs}</div><div class="jv-cd-box-lbl">SEGUNDOS</div></div>
+                </div>
+                <div class="jv-cd-digits" data-jv-live="cd-finish-msg" style="font-size:calc(var(--jv-tsize,132px)*0.52);${finished ? "" : "display:none;"}">${escHtml(c.finishText || "¡YA COMENZAMOS!")}</div>
+              </div>
+              ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+              <div class="jv-cd-progress-track jv-cd-fs-track"><div class="jv-cd-progress-fill" data-jv-live="cd-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+            </div>
+          </div>`;
+        }
+
+        if (variant === "cd-fs-split") {
+          return `<div class="${fsCls}" style="${styleAttr}">
+            ${bgLayer}
+            <div class="jv-cd-fs-inner jv-cd-fs-split-grid">
+              <div class="jv-cd-fs-split-left">
+                ${fsLogoHtml}
+                ${c.heading ? `<div class="jv-kicker jv-cd-fs-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
+                <div class="jv-cd-fs-accent-line"></div>
+                ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+              </div>
+              <div class="jv-cd-fs-split-right">
+                <div class="jv-cd-digits jv-cd-fs-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,144px)*0.48);" : ""}">${escHtml(timeStr)}</div>
+                <div class="jv-cd-progress-track jv-cd-fs-track"><div class="jv-cd-progress-fill" data-jv-live="cd-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+              </div>
+            </div>
+          </div>`;
+        }
+
+        if (variant === "cd-fs-cathedral") {
+          return `<div class="${fsCls}" style="${styleAttr}">
+            ${bgLayer}
+            <div class="jv-cd-fs-frame"></div>
+            <div class="jv-cd-fs-inner">
+              ${fsLogoHtml}
+              ${c.heading ? `<div class="jv-cd-orn jv-layer-kicker"><span class="jv-cd-orn-bar"></span><span class="jv-kicker jv-cd-fs-kicker" style="margin:0;">${escHtml(c.heading)}</span><span class="jv-cd-orn-bar"></span></div>` : ""}
+              <div class="jv-cd-digits jv-cd-fs-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,148px)*0.48);" : ""}">${escHtml(timeStr)}</div>
+              <div class="jv-cd-fs-orn-rule"></div>
+              ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+            </div>
+          </div>`;
+        }
+
+        if (variant === "cd-fs-neon") {
+          return `<div class="${fsCls}" style="${styleAttr}">
+            ${bgLayer}
+            <div class="jv-cd-fs-inner">
+              ${fsLogoHtml}
+              ${c.heading ? `<div class="jv-cd-fs-pill jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
+              <div class="jv-cd-neon-bar jv-cd-fs-neon-bar jv-layer-anchor"></div>
+              <div class="jv-cd-digits jv-cd-fs-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,156px)*0.48);" : ""}">${escHtml(timeStr)}</div>
+              <div class="jv-cd-neon-bar jv-cd-fs-neon-bar jv-layer-anchor"></div>
+              ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+              <div class="jv-cd-progress-track jv-cd-fs-track"><div class="jv-cd-progress-fill" data-jv-live="cd-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+            </div>
+          </div>`;
+        }
+
+        if (variant === "cd-fs-editorial") {
+          return `<div class="${fsCls}" style="${styleAttr}">
+            ${bgLayer}
+            <span class="jv-cd-fs-corner tl"></span><span class="jv-cd-fs-corner tr"></span>
+            <span class="jv-cd-fs-corner bl"></span><span class="jv-cd-fs-corner br"></span>
+            <div class="jv-cd-fs-inner jv-cd-fs-editorial-inner">
+              <div class="jv-cd-fs-ed-top">
+                ${fsLogoHtml}
+                ${c.heading ? `<div class="jv-kicker jv-cd-fs-kicker jv-layer-kicker" style="margin:0;">${escHtml(c.heading)}</div>` : ""}
+              </div>
+              <div class="jv-cd-digits jv-cd-fs-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,154px)*0.48);" : ""}">${escHtml(timeStr)}</div>
+              <div class="jv-cd-fs-ed-foot">
+                <div class="jv-cd-progress-track jv-cd-fs-track" style="margin:0 0 18px 0;"><div class="jv-cd-progress-fill" data-jv-live="cd-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+                ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub" style="margin:0;">${escHtml(c.subheading)}</div>` : ""}
+              </div>
+            </div>
+          </div>`;
+        }
+
+        // cd-fs-worship (default fullscreen spotlight)
+        return `<div class="${fsCls}" style="${styleAttr}">
+          ${bgLayer}
+          <div class="jv-cd-fs-inner">
+            ${fsLogoHtml}
+            ${c.heading ? `<div class="jv-cd-fs-pill jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
+            <div class="jv-cd-digits jv-cd-fs-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,152px)*0.48);" : ""}">${escHtml(timeStr)}</div>
+            ${c.subheading ? `<div class="jv-sub jv-cd-fs-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
+            <div class="jv-cd-progress-track jv-cd-fs-track"><div class="jv-cd-progress-fill" data-jv-live="cd-bar" style="width:${pct.toFixed(1)}%;"></div></div>
+          </div>
+        </div>`;
+      }
 
       if (variant === "cd-flip-cards" || variant === "cd-stacked-labels") {
         return `<div class="${cls}" style="${styleAttr}" data-jv-finished="${finished ? "1" : "0"}">
+          ${cdMiniLogoHtml}
           ${c.heading ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
           <div class="jv-layer-title">
             <div class="jv-cd-flip-row" data-jv-live="cd-flip-row" style="${finished ? "display:none;" : ""}">
@@ -590,6 +747,7 @@
         const circ = 2 * Math.PI * radius;
         const dashOff = circ * (1 - pct / 100);
         return `<div class="${cls}" style="${styleAttr}" data-jv-circ="${circ.toFixed(2)}">
+          ${cdMiniLogoHtml}
           ${c.heading ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
           <div class="jv-cd-ring-wrap jv-layer-title">
             <svg viewBox="0 0 260 260" width="260" height="260">
@@ -605,7 +763,8 @@
       if (variant === "cd-corner-pill") {
         return `<div class="${cls}" style="${styleAttr}">
           <div class="jv-cd-bar-row">
-            <div class="jv-layer-kicker">
+            ${cdLogoSrc ? `<img class="jv-cd-inline-logo jv-layer-anchor" src="${escHtml(cdLogoSrc)}" alt="Logo">` : ""}
+            <div class="jv-layer-kicker" style="flex:1;min-width:0;">
               ${c.heading ? `<div class="jv-kicker" style="margin-bottom:2px;">${escHtml(c.heading)}</div>` : ""}
               ${c.subheading ? `<div class="jv-sub" style="margin:0;">${escHtml(c.subheading)}</div>` : ""}
             </div>
@@ -616,7 +775,8 @@
       if (variant === "cd-broadcast-bar") {
         return `<div class="${cls}" style="${styleAttr}">
           <div class="jv-cd-bar-row">
-            <div class="jv-layer-kicker">
+            ${cdLogoSrc ? `<img class="jv-cd-inline-logo jv-layer-anchor" src="${escHtml(cdLogoSrc)}" alt="Logo">` : ""}
+            <div class="jv-layer-kicker" style="flex:1;min-width:0;">
               ${c.heading ? `<div class="jv-kicker" style="margin-bottom:3px;">${escHtml(c.heading)}</div>` : ""}
               ${c.subheading ? `<div class="jv-sub" style="margin:0;">${escHtml(c.subheading)}</div>` : ""}
             </div>
@@ -629,6 +789,7 @@
         return `<div class="${cls}" style="${styleAttr}">
           <div class="jv-cd-split">
             <div class="jv-cd-logo-col jv-layer-anchor">
+              ${cdLogoSrc ? `<img class="jv-cd-mini-logo" style="margin-bottom:10px;" src="${escHtml(cdLogoSrc)}" alt="Logo">` : ""}
               ${c.heading ? `<div class="jv-kicker">${escHtml(c.heading)}</div>` : ""}
               ${c.subheading ? `<div class="jv-sub" style="margin-top:4px;">${escHtml(c.subheading)}</div>` : ""}
             </div>
@@ -640,6 +801,7 @@
       }
       if (variant === "cd-neon-digital") {
         return `<div class="${cls}" style="${styleAttr}">
+          ${cdMiniLogoHtml}
           ${c.heading ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
           <div class="jv-cd-neon-bar jv-layer-anchor"></div>
           <div class="jv-cd-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,90px)*0.55);" : ""}">${escHtml(timeStr)}</div>
@@ -650,12 +812,14 @@
       }
       if (variant === "cd-editorial-serif") {
         return `<div class="${cls}" style="${styleAttr}">
+          ${cdMiniLogoHtml}
           ${c.heading ? `<div class="jv-cd-orn jv-layer-kicker"><span class="jv-cd-orn-bar"></span><span class="jv-kicker" style="margin:0;">${escHtml(c.heading)}</span><span class="jv-cd-orn-bar"></span></div>` : ""}
           <div class="jv-cd-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,90px)*0.55);" : ""}">${escHtml(timeStr)}</div>
           ${c.subheading ? `<div class="jv-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
         </div>`;
       }
       return `<div class="${cls}" style="${styleAttr}">
+        ${cdMiniLogoHtml}
         ${c.heading ? `<div class="jv-kicker jv-layer-kicker">${escHtml(c.heading)}</div>` : ""}
         <div class="jv-cd-digits jv-layer-title" data-jv-live="cd-time" style="${finished ? "font-size:calc(var(--jv-tsize,90px)*0.55);" : ""}">${escHtml(timeStr)}</div>
         ${c.subheading ? `<div class="jv-sub jv-layer-sub">${escHtml(c.subheading)}</div>` : ""}
@@ -811,10 +975,17 @@
         })
       : "";
     const qrCapText = String(c.qrCaption || "").trim();
+    const qrZoom = Math.max(50, Math.min(350, Number(c.qrImgZoom ?? 100))) / 100;
+    const qrOffX = Math.max(-60, Math.min(60, Number(c.qrImgOffsetX ?? 0)));
+    const qrOffY = Math.max(-60, Math.min(60, Number(c.qrImgOffsetY ?? 0)));
+    const qrRot = [0, 90, 180, 270].includes(Number(c.qrImgRotate)) ? Number(c.qrImgRotate) : 0;
+    const qrImgStyle = (qrZoom !== 1 || qrOffX !== 0 || qrOffY !== 0 || qrRot !== 0)
+      ? ` style="transform:translate(${qrOffX.toFixed(1)}%,${qrOffY.toFixed(1)}%) scale(${qrZoom.toFixed(3)}) rotate(${qrRot}deg);"`
+      : "";
     const qrHtml = qrLayout === "hide" ? "" : `<div class="jv-gv-qrwrap jv-layer-anchor">
       <div class="jv-gv-qrbox">${
         safeQr
-          ? `<img src="${escHtml(safeQr)}" alt="QR">`
+          ? `<div class="jv-gv-qrimg-clip"><img src="${escHtml(safeQr)}" alt="QR"${qrImgStyle}></div>`
           : (offlineQrSvg || `<div class="jv-gv-qrplaceholder">PEGA URL O<br>SUBE TU QR</div>`)
       }</div>
       ${qrCapText ? `<div class="jv-gv-qrcap">${escHtml(qrCapText)}</div>` : ""}
@@ -1038,13 +1209,27 @@
     }).filter(Boolean).join("\n");
   }
 
-  function applySlotTransform(slotEl, item) {
+  function applySlotTransform(slotEl, item, userTemplates) {
     const tr = item.transform || {};
-    const x = Number(tr.x ?? 5);
-    const y = Number(tr.y ?? 75);
     const sc = Number(tr.scale ?? 100) / 100;
     const rot = Number(tr.rotation ?? 0);
     const op = Math.max(0, Math.min(1, Number(tr.opacity ?? 100) / 100));
+    const isFs = isFullscreenCountdownItem(item, userTemplates);
+    slotEl.classList.toggle("jv-slot-fullscreen", isFs);
+    if (isFs) {
+      slotEl.style.left = "0px";
+      slotEl.style.top = "0px";
+      slotEl.style.width = "1920px";
+      slotEl.style.height = "1080px";
+      slotEl.style.opacity = String(op);
+      slotEl.style.transformOrigin = "center center";
+      slotEl.style.transform = (Math.abs(sc - 1) < 0.001 && rot === 0) ? "none" : `scale(${sc.toFixed(3)}) rotate(${rot}deg)`;
+      return;
+    }
+    const x = Number(tr.x ?? 5);
+    const y = Number(tr.y ?? 75);
+    slotEl.style.width = "";
+    slotEl.style.height = "";
     slotEl.style.left = `${x}%`;
     slotEl.style.top = `${y}%`;
     slotEl.style.opacity = String(op);
@@ -1095,6 +1280,7 @@
     buildCardCssVars,
     computeItemRenderKey,
     renderInnerCardHtml,
+    isFullscreenCountdownItem,
     patchLiveNodes,
     applySlotTransform,
     injectCustomFonts,

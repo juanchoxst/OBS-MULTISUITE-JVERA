@@ -545,6 +545,10 @@ body.stage-compact .stage-frame {
   background: radial-gradient(circle at center, #222b45, #0e1320);
   display: flex; align-items: center; justify-content: center;
 }
+.tpl-thumb.is-fs-thumb {
+  padding: 0;
+  background: #060911;
+}
 .tpl-thumb-scale {
   flex-shrink: 0;
   width: max-content;
@@ -833,9 +837,26 @@ body.stage-compact .stage-frame {
   border-radius: 9px; padding: 5px; background: #ffffff;
   border: 2px solid #334155;
   display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.qr-studio-thumb-clip {
+  width: 100%; height: 100%; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
 }
 .qr-studio-thumb svg,
-.qr-studio-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qr-studio-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: center center; }
+.qr-crop-stage {
+  display: flex; justify-content: center; align-items: center;
+  background: #090d16; border: 1px solid #2a3449; border-radius: 12px;
+  padding: 12px;
+}
+.qr-crop-canvas {
+  width: 100%; max-width: 340px; aspect-ratio: 1 / 1; height: auto;
+  border-radius: 10px; border: 2px solid #38bdf8; background: #ffffff;
+  cursor: grab; touch-action: none; display: block;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.qr-crop-canvas:active { cursor: grabbing; }
 .qr-studio-thumb-empty {
   font-size: 9.5px; font-weight: 800; color: #475569; text-align: center; line-height: 1.25;
 }

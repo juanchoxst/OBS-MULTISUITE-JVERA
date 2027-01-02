@@ -1385,6 +1385,65 @@ test("Control Remoto IP Wi-Fi completo en Overlays (plantillas + editor + IP pic
   assert.ok(rtmpCard.includes("metricsRowWidget_->setVisible(live)"), "StreamCardWidget debe ocultar la fila de metricas en reposo para ahorrar altura en OBS");
 });
 
+test("Cuenta Regresiva (15 compactas + 15 Pantalla Completa 1920x1080 con logo/fondo) y Editor Recorte/Zoom QR Ofrendas", () => {
+  const cds = CAT.TEMPLATES_BY_SERVICE.countdown;
+  assert.equal(cds.length, 30, "countdown debe tener exactamente 30 plantillas");
+  const compact = cds.filter(t => !String(t.variant || "").startsWith("cd-fs-"));
+  const fullscreen = cds.filter(t => String(t.variant || "").startsWith("cd-fs-"));
+  assert.equal(compact.length, 15, `Esperadas 15 cuentas regresivas compactas, encontradas ${compact.length}`);
+  assert.equal(fullscreen.length, 15, `Esperadas 15 cuentas regresivas pantalla completa, encontradas ${fullscreen.length}`);
+  const fsVariants = new Set(fullscreen.map(t => t.variant));
+  assert.ok(fsVariants.size >= 7, `Esperadas al menos 7 geometrias distintas en pantalla completa, encontradas ${fsVariants.size}`);
+
+  // Verificar renderizado de las 15 pantalla completa con logo de iglesia y fondo opcional + live hooks
+  const testBrand = { churchName: "Iglesia Vida Nueva", logoUrl: "data:image/png;base64,iVBORw0KGgo=" };
+  for (const t of fullscreen) {
+    assert.equal(t.tag, "Pantalla Completa", `${t.id} debe llevar etiqueta Pantalla Completa`);
+    const item = CAT.createNewOverlayItem("countdown", t.id);
+    assert.equal(RND.isFullscreenCountdownItem(item), true, `${t.id} debe detectarse como pantalla completa`);
+    item.content.bgImageUrl = "data:image/png;base64,iVBORw0KGgo=";
+    item.content.logoSize = 140;
+    const html = RND.renderInnerCardHtml(item, testBrand, 0);
+    assert.ok(html.includes("jv-cd-fs"), `${t.id} debe renderizar clase jv-cd-fs`);
+    assert.ok(html.includes("jv-cd-logo") && html.includes("Iglesia Vida Nueva"), `${t.id} debe renderizar logo y nombre de la iglesia`);
+    assert.ok(html.includes("jv-cd-fs-bgimg") && html.includes("--jv-cd-logo-size:140px"), `${t.id} debe soportar imagen de fondo y tamaño de logo`);
+    assert.ok(html.includes('data-jv-live="cd-time"') || html.includes('data-jv-live="cd-min"'), `${t.id} debe exponer hooks live de cuenta regresiva`);
+  }
+
+  // Verificar ocultamiento del logo cuando showLogo=false
+  const fsHiddenLogo = CAT.createNewOverlayItem("countdown", "cd-16");
+  fsHiddenLogo.content.showLogo = false;
+  assert.equal(RND.renderInnerCardHtml(fsHiddenLogo, testBrand, 0).includes('class="jv-cd-logo"'), false, "showLogo=false debe ocultar el logo");
+
+  // Verificar applySlotTransform fullscreen vs compacto
+  const fakeSlot = {
+    style: {},
+    classes: new Set(),
+    classList: { toggle(cls, on) { if (on) fakeSlot.classes.add(cls); else fakeSlot.classes.delete(cls); } }
+  };
+  RND.applySlotTransform(fakeSlot, CAT.createNewOverlayItem("countdown", "cd-16"));
+  assert.equal(fakeSlot.classes.has("jv-slot-fullscreen"), true, "applySlotTransform debe activar jv-slot-fullscreen para cd-16");
+  assert.equal(fakeSlot.style.width, "1920px");
+  assert.equal(fakeSlot.style.height, "1080px");
+  RND.applySlotTransform(fakeSlot, CAT.createNewOverlayItem("countdown", "cd-01"));
+  assert.equal(fakeSlot.classes.has("jv-slot-fullscreen"), false, "applySlotTransform debe desactivar jv-slot-fullscreen para cd-01");
+
+  // Verificar encuadre/zoom/rotacion en QR de Ofrendas + modal interactivo offline
+  const gv = CAT.createNewOverlayItem("giving", "gv-01");
+  gv.content.qrImageUrl = "data:image/png;base64,iVBORw0KGgo=";
+  gv.content.qrImgZoom = 180;
+  gv.content.qrImgOffsetX = 12;
+  gv.content.qrImgOffsetY = -8;
+  gv.content.qrImgRotate = 90;
+  const gvHtml = RND.renderInnerCardHtml(gv, testBrand, 0);
+  assert.ok(gvHtml.includes("jv-gv-qrimg-clip") && gvHtml.includes("translate(12.0%,-8.0%) scale(1.800) rotate(90deg)"), "Ofrendas QR debe aplicar encuadre zoom/pan/rotacion dentro de jv-gv-qrimg-clip");
+
+  const studioHtml = fs.readFileSync(path.join(WEB, "studio.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(WEB, "studio-app.js"), "utf8");
+  assert.ok(studioHtml.includes('id="qrCropModal"') && studioHtml.includes('id="qrCropCanvas"') && studioHtml.includes("applyQrCrop()"), "Falta modal offline #qrCropModal en studio.html");
+  assert.ok(studioJs.includes("window.openQrCropModal") && studioJs.includes("window.applyQrCrop") && studioJs.includes("renderQrCropToContext"), "Falta motor offline de recorte/zoom QR en studio-app.js");
+});
+
 console.log(`\nResultado: ${passed} pruebas aprobadas.`);
 if (process.exitCode) {
   process.exit(process.exitCode);

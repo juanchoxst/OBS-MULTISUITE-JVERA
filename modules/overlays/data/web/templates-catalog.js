@@ -200,9 +200,10 @@
   ];
 
   // ==========================================================================
-  // 3) CUENTA REGRESIVA — 30 PLANTILLAS DISTINTAS (10 geometrias reales)
+  // 3) CUENTA REGRESIVA — 30 PLANTILLAS (15 Compactas + 15 Pantalla Completa 1920x1080)
   // ==========================================================================
   const COUNTDOWN_TEMPLATES = [
+    // --- 15 COMPACTAS / FLOTANTES / BARRA / ESQUINA (cd-01..cd-15) ---
     tpl("cd-01", "countdown", "Estudio Central Frosted", "Glass", "cd-big-center", "glass-shine", "zoom-soft", "fade",
       { primary:"#2563EB", accent:"#38BDF8", bg:"#0B1120", bgOpacity:88, text:"#FFFFFF", textMuted:"#CBD5E1", borderColor:"#38BDF8", borderWidth:1, radius:24, surface:"frosted-grain", shadow:78, padding:32, align:"center", fontFamily:"Montserrat", titleSize:98, subtitleSize:23, fontWeight:800, letterSpacing:3.0, uppercase:true }),
     tpl("cd-02", "countdown", "Tarjetas Flip Reloj", "Broadcast", "cd-flip-cards", "none", "slide-up", "fade",
@@ -233,36 +234,38 @@
       { primary:"#F97316", accent:"#FACC15", bg:"#1A0E0A", bgOpacity:96, text:"#FFFFFF", textMuted:"#FED7AA", borderColor:"#F97316", borderWidth:2, radius:10, surface:"solid-tv", shadow:85, padding:30, align:"center", fontFamily:"Oswald", titleSize:108, subtitleSize:23, fontWeight:700, letterSpacing:3.0, uppercase:true }),
     tpl("cd-15", "countdown", "Blanco Luminoso", "Minimal", "cd-big-center", "thin-underline", "fade", "fade",
       { primary:"#2563EB", accent:"#0F172A", bg:"#FFFFFF", bgOpacity:97, text:"#0F172A", textMuted:"#475569", borderColor:"#CBD5E1", borderWidth:1, radius:22, surface:"solid-tv", shadow:65, padding:32, align:"center", fontFamily:"Inter", titleSize:92, subtitleSize:22, fontWeight:800, letterSpacing:2.5, uppercase:true, textShadow:false }),
-    tpl("cd-16", "countdown", "Anillo Dorado", "Elegante", "cd-progress-ring", "none", "zoom-soft", "fade",
-      { primary:"#D97706", accent:"#FDE68A", bg:"#16120B", bgOpacity:93, text:"#FFFBEB", textMuted:"#FCD34D", borderColor:"#D97706", borderWidth:1, radius:26, surface:"satin-grad", shadow:80, padding:30, align:"center", fontFamily:"Playfair Display", titleSize:78, subtitleSize:22, fontWeight:700, letterSpacing:2.0, uppercase:true }),
-    tpl("cd-17", "countdown", "Flip Blanco Editorial", "Editorial", "cd-flip-cards", "none", "slide-up", "fade",
-      { primary:"#0F172A", accent:"#D97706", bg:"#FAF8F5", bgOpacity:97, text:"#0F172A", textMuted:"#57534E", borderColor:"#D6D3D1", borderWidth:1, radius:18, surface:"solid-tv", shadow:60, padding:28, align:"center", fontFamily:"Playfair Display", titleSize:86, subtitleSize:21, fontWeight:700, letterSpacing:2.0, uppercase:true, textShadow:false }),
-    tpl("cd-18", "countdown", "Esquina Azul Discreta", "Broadcast", "cd-corner-pill", "none", "slide-right", "fade",
-      { primary:"#2563EB", accent:"#38BDF8", bg:"#0F172A", bgOpacity:94, text:"#FFFFFF", textMuted:"#BAE6FD", borderColor:"#2563EB", borderWidth:1, radius:16, surface:"satin-grad", shadow:65, padding:16, align:"left", fontFamily:"JetBrains Mono", titleSize:44, subtitleSize:18, fontWeight:700, letterSpacing:1.2, uppercase:true }, { x:62, y:5, maxWidth:630 }),
-    tpl("cd-19", "countdown", "Adoracion Purpura", "Iglesia", "cd-big-center", "soft-orb", "blur-in", "fade",
-      { primary:"#8B5CF6", accent:"#EC4899", bg:"#150B2E", bgOpacity:92, text:"#FFFFFF", textMuted:"#E9D5FF", borderColor:"#8B5CF6", borderWidth:1, radius:24, surface:"luminous-edge", shadow:80, padding:32, align:"center", fontFamily:"Outfit", titleSize:94, subtitleSize:22, fontWeight:700, letterSpacing:3.0, uppercase:true }),
-    tpl("cd-20", "countdown", "Verde Esperanza", "Iglesia", "cd-stacked-labels", "none", "slide-up", "fade",
-      { primary:"#059669", accent:"#6EE7B7", bg:"#041E17", bgOpacity:94, text:"#ECFDF5", textMuted:"#A7F3D0", borderColor:"#10B981", borderWidth:1, radius:20, surface:"satin-grad", shadow:75, padding:28, align:"center", fontFamily:"Inter", titleSize:82, subtitleSize:21, fontWeight:800, letterSpacing:2.0, uppercase:true }),
-    tpl("cd-21", "countdown", "Reloj LED Estudio", "Broadcast", "cd-neon-digital", "neon-glow", "fade", "fade",
-      { primary:"#EF4444", accent:"#FCA5A5", bg:"#0A0A0A", bgOpacity:96, text:"#FEF2F2", textMuted:"#F87171", borderColor:"#DC2626", borderWidth:2, radius:14, surface:"luminous-edge", shadow:82, padding:28, align:"center", fontFamily:"JetBrains Mono", titleSize:92, subtitleSize:21, fontWeight:700, letterSpacing:4.0, uppercase:true }),
-    tpl("cd-22", "countdown", "Barra Dorada Inferior", "Iglesia", "cd-broadcast-bar", "gold-rule", "slide-up", "slide-down",
-      { primary:"#CA8A04", accent:"#FEF08A", bg:"#17130B", bgOpacity:95, text:"#FFFBEB", textMuted:"#FDE68A", borderColor:"#CA8A04", borderWidth:1, radius:14, surface:"satin-grad", shadow:75, padding:20, align:"left", fontFamily:"Playfair Display", titleSize:56, subtitleSize:22, fontWeight:700, letterSpacing:1.5, uppercase:true }, { x:8.07, y:75, maxWidth:1610 }),
-    tpl("cd-23", "countdown", "Cobre Calido", "Elegante", "cd-editorial-serif", "none", "fade", "fade",
-      { primary:"#EA580C", accent:"#FDBA74", bg:"#1A110C", bgOpacity:94, text:"#FFF7ED", textMuted:"#FED7AA", borderColor:"#C2410C", borderWidth:1, radius:16, surface:"satin-grad", shadow:75, padding:32, align:"center", fontFamily:"Playfair Display", titleSize:94, subtitleSize:22, fontWeight:700, letterSpacing:2.5, uppercase:true }),
-    tpl("cd-24", "countdown", "Turquesa Moderno", "Moderno", "cd-big-center", "top-stripe", "zoom-soft", "fade",
-      { primary:"#06B6D4", accent:"#67E8F9", bg:"#061C22", bgOpacity:93, text:"#ECFEFF", textMuted:"#A5F3FC", borderColor:"#0891B2", borderWidth:1, radius:22, surface:"satin-grad", shadow:75, padding:28, align:"center", fontFamily:"Outfit", titleSize:90, subtitleSize:22, fontWeight:800, letterSpacing:2.5, uppercase:true }),
-    tpl("cd-25", "countdown", "Juvenil Amarillo Negro", "Juvenil", "cd-neon-digital", "slash-stripe", "broadcast-pop", "fade",
-      { primary:"#EAB308", accent:"#FFFFFF", bg:"#09090B", bgOpacity:96, text:"#FEF08A", textMuted:"#E4E4E7", borderColor:"#EAB308", borderWidth:2, radius:10, surface:"solid-tv", shadow:85, padding:28, align:"center", fontFamily:"Oswald", titleSize:104, subtitleSize:22, fontWeight:700, letterSpacing:3.0, uppercase:true }),
-    tpl("cd-26", "countdown", "Acrilico Transparente", "Glass", "cd-minimal-thin", "glass-shine", "blur-in", "fade",
-      { primary:"#E2E8F0", accent:"#38BDF8", bg:"#0F172A", bgOpacity:80, text:"#FFFFFF", textMuted:"#E2E8F0", borderColor:"#94A3B8", borderWidth:1, radius:24, surface:"frosted-grain", shadow:55, padding:28, align:"center", fontFamily:"Outfit", titleSize:98, subtitleSize:22, fontWeight:600, letterSpacing:4.0, uppercase:true }),
-    tpl("cd-27", "countdown", "Division Clasica", "Editorial", "cd-split-logo", "none", "slide-left", "fade",
-      { primary:"#B45309", accent:"#FDE68A", bg:"#1C1917", bgOpacity:95, text:"#FAFAF9", textMuted:"#D6D3D1", borderColor:"#D97706", borderWidth:1, radius:14, surface:"matte", shadow:75, padding:28, align:"left", fontFamily:"Playfair Display", titleSize:80, subtitleSize:22, fontWeight:700, letterSpacing:2.0, uppercase:true }),
-    tpl("cd-28", "countdown", "Marco Nocturno", "Elegante", "cd-cinema-box", "brackets", "fade", "fade",
-      { primary:"#38BDF8", accent:"#FFFFFF", bg:"#020617", bgOpacity:90, text:"#F8FAFC", textMuted:"#7DD3FC", borderColor:"#38BDF8", borderWidth:2, radius:6, surface:"matte", shadow:75, padding:30, align:"center", fontFamily:"Montserrat", titleSize:88, subtitleSize:21, fontWeight:700, letterSpacing:4.0, uppercase:true }),
-    tpl("cd-29", "countdown", "Anillo Rosa Jovenes", "Juvenil", "cd-progress-ring", "neon-glow", "elastic", "fade",
-      { primary:"#F43F5E", accent:"#FDA4AF", bg:"#1F0B16", bgOpacity:92, text:"#FFFFFF", textMuted:"#FECDD3", borderColor:"#F43F5E", borderWidth:2, radius:28, surface:"luminous-edge", shadow:82, padding:30, align:"center", fontFamily:"Montserrat", titleSize:78, subtitleSize:21, fontWeight:800, letterSpacing:2.0, uppercase:true }),
-    tpl("cd-30", "countdown", "Acento Azul Grafito", "Broadcast", "cd-split-logo", "accent-bar", "slide-up", "fade",
-      { primary:"#3B82F6", accent:"#93C5FD", bg:"#18181B", bgOpacity:95, text:"#FFFFFF", textMuted:"#CBD5E1", borderColor:"#3F3F46", borderWidth:1, radius:14, surface:"matte", shadow:72, padding:28, align:"left", fontFamily:"Inter", titleSize:82, subtitleSize:21, fontWeight:800, letterSpacing:2.0, uppercase:true })
+
+    // --- 15 PANTALLA COMPLETA 1920x1080 CON LOGO DE IGLESIA Y FONDO OPCIONAL (cd-16..cd-30) ---
+    tpl("cd-16", "countdown", "Pantalla Adoración Azul", "Pantalla Completa", "cd-fs-worship", "soft-orb", "fade", "fade",
+      { primary:"#2563EB", accent:"#38BDF8", bg:"#071024", bgOpacity:97, text:"#FFFFFF", textMuted:"#BAE6FD", borderColor:"#1D4ED8", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Montserrat", titleSize:152, subtitleSize:28, fontWeight:800, letterSpacing:4.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-17", "countdown", "Pantalla Catedral Dorada", "Pantalla Completa", "cd-fs-cathedral", "double-frame", "fade", "fade",
+      { primary:"#D97706", accent:"#FDE68A", bg:"#120E0A", bgOpacity:98, text:"#FFFBEB", textMuted:"#FCD34D", borderColor:"#B45309", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Playfair Display", titleSize:148, subtitleSize:28, fontWeight:700, letterSpacing:3.5, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-18", "countdown", "Pantalla Dividida Iglesia", "Pantalla Completa", "cd-fs-split", "accent-bar", "slide-left", "fade",
+      { primary:"#0EA5E9", accent:"#F59E0B", bg:"#0B1220", bgOpacity:98, text:"#FFFFFF", textMuted:"#BAE6FD", borderColor:"#0284C7", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"left", fontFamily:"Outfit", titleSize:144, subtitleSize:28, fontWeight:800, letterSpacing:3.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-19", "countdown", "Pantalla Anillo Esmeralda", "Pantalla Completa", "cd-fs-ring", "soft-orb", "zoom-soft", "fade",
+      { primary:"#10B981", accent:"#6EE7B7", bg:"#041612", bgOpacity:97, text:"#ECFDF5", textMuted:"#A7F3D0", borderColor:"#059669", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Outfit", titleSize:118, subtitleSize:26, fontWeight:800, letterSpacing:2.5, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-20", "countdown", "Pantalla Flip Estudio TV", "Pantalla Completa", "cd-fs-flip", "top-stripe", "slide-up", "fade",
+      { primary:"#2563EB", accent:"#60A5FA", bg:"#0B111E", bgOpacity:98, text:"#FFFFFF", textMuted:"#CBD5E1", borderColor:"#1E3A8A", borderWidth:0, radius:0, surface:"matte", shadow:40, padding:48, align:"center", fontFamily:"JetBrains Mono", titleSize:132, subtitleSize:26, fontWeight:800, letterSpacing:3.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-21", "countdown", "Pantalla Juvenil Neón", "Pantalla Completa", "cd-fs-neon", "neon-glow", "broadcast-pop", "fade",
+      { primary:"#EC4899", accent:"#22D3EE", bg:"#0A0515", bgOpacity:98, text:"#FFFFFF", textMuted:"#67E8F9", borderColor:"#EC4899", borderWidth:0, radius:0, surface:"luminous-edge", shadow:45, padding:48, align:"center", fontFamily:"Oswald", titleSize:160, subtitleSize:28, fontWeight:700, letterSpacing:5.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-22", "countdown", "Pantalla Blanco Editorial", "Pantalla Completa", "cd-fs-editorial", "center-hairline", "fade", "fade",
+      { primary:"#1D4ED8", accent:"#B45309", bg:"#F8F7F4", bgOpacity:99, text:"#0F172A", textMuted:"#475569", borderColor:"#CBD5E1", borderWidth:0, radius:0, surface:"solid-tv", shadow:20, padding:48, align:"center", fontFamily:"Playfair Display", titleSize:154, subtitleSize:27, fontWeight:700, letterSpacing:3.5, uppercase:true, textShadow:false }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-23", "countdown", "Pantalla Púrpura Adoración", "Pantalla Completa", "cd-fs-worship", "glass-shine", "blur-in", "fade",
+      { primary:"#8B5CF6", accent:"#F472B6", bg:"#130926", bgOpacity:97, text:"#FFFFFF", textMuted:"#E9D5FF", borderColor:"#7C3AED", borderWidth:0, radius:0, surface:"frosted-grain", shadow:40, padding:48, align:"center", fontFamily:"Outfit", titleSize:152, subtitleSize:28, fontWeight:800, letterSpacing:4.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-24", "countdown", "Pantalla Cobre Cálido", "Pantalla Completa", "cd-fs-cathedral", "gold-rule", "fade", "fade",
+      { primary:"#EA580C", accent:"#FDBA74", bg:"#170F0A", bgOpacity:98, text:"#FFF7ED", textMuted:"#FED7AA", borderColor:"#C2410C", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Playfair Display", titleSize:146, subtitleSize:27, fontWeight:700, letterSpacing:3.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-25", "countdown", "Pantalla Conferencia Split", "Pantalla Completa", "cd-fs-split", "slash-stripe", "broadcast-pop", "fade",
+      { primary:"#F97316", accent:"#FACC15", bg:"#0D0F14", bgOpacity:98, text:"#FFFFFF", textMuted:"#FDE68A", borderColor:"#F97316", borderWidth:0, radius:0, surface:"solid-tv", shadow:45, padding:48, align:"left", fontFamily:"Oswald", titleSize:152, subtitleSize:28, fontWeight:700, letterSpacing:4.0, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-26", "countdown", "Pantalla Anillo Dorado", "Pantalla Completa", "cd-fs-ring", "double-frame", "zoom-soft", "fade",
+      { primary:"#D97706", accent:"#FDE68A", bg:"#14100A", bgOpacity:98, text:"#FFFBEB", textMuted:"#FCD34D", borderColor:"#D97706", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Montserrat", titleSize:118, subtitleSize:26, fontWeight:800, letterSpacing:2.5, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-27", "countdown", "Pantalla Flip Blanco Limpio", "Pantalla Completa", "cd-fs-flip", "thin-underline", "slide-up", "fade",
+      { primary:"#0F172A", accent:"#2563EB", bg:"#FFFFFF", bgOpacity:99, text:"#0F172A", textMuted:"#475569", borderColor:"#CBD5E1", borderWidth:0, radius:0, surface:"solid-tv", shadow:20, padding:48, align:"center", fontFamily:"Inter", titleSize:128, subtitleSize:26, fontWeight:800, letterSpacing:2.5, uppercase:true, textShadow:false }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-28", "countdown", "Pantalla LED Conferencia", "Pantalla Completa", "cd-fs-neon", "brackets", "fade", "fade",
+      { primary:"#EAB308", accent:"#FFFFFF", bg:"#09090B", bgOpacity:98, text:"#FEF08A", textMuted:"#E4E4E7", borderColor:"#EAB308", borderWidth:0, radius:0, surface:"luminous-edge", shadow:45, padding:48, align:"center", fontFamily:"JetBrains Mono", titleSize:152, subtitleSize:26, fontWeight:700, letterSpacing:4.5, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-29", "countdown", "Pantalla Noche Minimal", "Pantalla Completa", "cd-fs-editorial", "brackets", "fade", "fade",
+      { primary:"#38BDF8", accent:"#E0F2FE", bg:"#030712", bgOpacity:98, text:"#F8FAFC", textMuted:"#7DD3FC", borderColor:"#0EA5E9", borderWidth:0, radius:0, surface:"matte", shadow:35, padding:48, align:"center", fontFamily:"Montserrat", titleSize:156, subtitleSize:27, fontWeight:700, letterSpacing:4.5, uppercase:true }, { x:5, y:5, maxWidth:1728 }),
+    tpl("cd-30", "countdown", "Pantalla Turquesa Culto", "Pantalla Completa", "cd-fs-worship", "top-stripe", "zoom-soft", "fade",
+      { primary:"#06B6D4", accent:"#67E8F9", bg:"#04181E", bgOpacity:97, text:"#ECFEFF", textMuted:"#A5F3FC", borderColor:"#0891B2", borderWidth:0, radius:0, surface:"satin-grad", shadow:40, padding:48, align:"center", fontFamily:"Inter", titleSize:150, subtitleSize:27, fontWeight:800, letterSpacing:3.5, uppercase:true }, { x:5, y:5, maxWidth:1728 })
   ];
 
   // ==========================================================================
@@ -517,7 +520,23 @@
       case "scripture":
         return { reference: "Salmos 23:1", version: "RV1909", verse: "JEHOVÁ es mi pastor; nada me faltará.", paginateLong: true, pageIndex: 0, maxCharsPerPage: 185 };
       case "countdown":
-        return { heading: "COMENZAMOS EN BREVE", subheading: "Prepara tu corazón • Comparte esta transmisión", finishText: "¡BIENVENIDOS! YA COMENZAMOS", countdownMode: "duration", targetTimeHHMM: "11:00", autoHideAfterFinishSec: 0, durationSec: 300, running: false, targetEpochMs: 0, pausedRemainingSec: 300 };
+        return {
+          heading: "COMENZAMOS EN BREVE",
+          subheading: "Prepara tu corazón • Comparte esta transmisión",
+          finishText: "¡BIENVENIDOS! YA COMENZAMOS",
+          countdownMode: "duration",
+          targetTimeHHMM: "11:00",
+          autoHideAfterFinishSec: 0,
+          durationSec: 300,
+          running: false,
+          targetEpochMs: 0,
+          pausedRemainingSec: 300,
+          showLogo: true,
+          logoUrl: "",
+          logoSize: 120,
+          bgImageUrl: "",
+          bgImageOpacity: 35
+        };
       case "ticker":
         return { badge: "ANUNCIOS", messages: "Culto de Oración: Miércoles 19:30h\nReunión de Jóvenes: Sábado 18:00h\nEscuela Dominical para niños: Domingos 11:00h", separator: "✦", speedSec: 28, speedPxPerSec: 85, rotateSec: 5, tickerMode: "scroll" };
       case "bug":
@@ -531,6 +550,10 @@
           handle: "@tuiglesia • www.tuiglesia.org",
           qrText: "",
           qrImageUrl: "",
+          qrImgZoom: 100,
+          qrImgOffsetX: 0,
+          qrImgOffsetY: 0,
+          qrImgRotate: 0,
           qrSize: 220,
           qrPadding: 12,
           qrRadius: 14,

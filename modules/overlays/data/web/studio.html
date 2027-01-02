@@ -34,7 +34,7 @@
     <img src="./favicon.png" class="brand-mark-img" alt="JV" />
     <div class="brand-titles">
       <strong style="font-size:13px;">JVERA Overlays Studio</strong>
-      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.7</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
+      <div style="font-size:10px; color:#94a3b8;"><span id="appVersionLabel">v1.0.8</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener" style="color:#60a5fa;text-decoration:none;font-weight:700;">Juan Vera · JudaServices.com</a></div>
     </div>
     <span id="connPill" class="conn-pill" style="cursor:pointer;" onclick="openModal('connectModal')" title="Conectar a escena de OBS, abrir en navegador o activar Control Wi-Fi">● OBS</span>
     <span id="topLiveCountPill" class="top-live-pill" title="Overlays actualmente visibles en OBS">0 EN AIRE</span>
@@ -576,7 +576,7 @@
     <div class="box-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <strong style="font-size:12.5px;">🔄 Actualizaciones de JVERA OBS MultiSuite</strong>
-        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.7</span>
+        <span id="updBadgeModal" class="tpl-tag" style="font-size:10.5px;">v1.0.8</span>
       </div>
       <div id="updMsgModal" style="font-size:11.5px;color:#cbd5e1;line-height:1.45;">
         Comprueba si hay una nueva versión oficial en GitHub Releases. Nunca muestra avisos mientras transmites en vivo.
@@ -621,6 +621,44 @@
 <input id="fileImageInput" type="file" accept="image/*" style="display:none;" onchange="handleAssetFilePicked(this, 'image')" />
 <input id="fileFontInput" type="file" accept=".ttf,.otf,.woff,.woff2" style="display:none;" onchange="handleAssetFilePicked(this, 'font')" />
 <input id="fileBibleInput" type="file" accept=".xml,.xmm,.json,.fsb,.csv,.tsv,.txt,.sqlite,.bblx" style="display:none;" onchange="handleBibleFilePicked(this)" />
+
+<!-- MODAL: RECORTAR, AMPLIAR Y ENCUADRAR FOTO QR (100% OFFLINE) -->
+<div id="qrCropModal" class="modal-bg">
+  <div class="modal-card" style="max-width:480px;">
+    <div class="modal-hdr">
+      <h3>✂️ Recortar y Encuadrar Foto QR</h3>
+      <button class="btn btn-sm" onclick="closeModal('qrCropModal')">✕</button>
+    </div>
+    <div style="font-size:11.5px; color:#94a3b8; line-height:1.45;">
+      Arrastra la imagen para centrar el código QR y usa el zoom para recortar bordes o capturas de pantalla.
+    </div>
+    <div class="qr-crop-stage">
+      <canvas id="qrCropCanvas" class="qr-crop-canvas" width="360" height="360"></canvas>
+    </div>
+    <div class="field">
+      <label>Zoom <span class="val" id="qrCropZoomVal">100%</span></label>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button class="btn btn-sm" type="button" onclick="qrCropStepZoom(-15)" title="Alejar">－</button>
+        <input id="qrCropZoomRange" type="range" min="40" max="400" step="2" value="100" style="flex:1;" oninput="qrCropSetZoom(Number(this.value))" />
+        <button class="btn btn-sm" type="button" onclick="qrCropStepZoom(15)" title="Ampliar">＋</button>
+      </div>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <button class="btn btn-sm" type="button" onclick="qrCropRotate(-90)">↺ Girar -90°</button>
+      <button class="btn btn-sm" type="button" onclick="qrCropRotate(90)">↻ Girar +90°</button>
+      <button class="btn btn-sm" type="button" onclick="qrCropReset('fit')">⊞ Ajustar</button>
+      <button class="btn btn-sm" type="button" onclick="qrCropReset('fill')">⌖ Rellenar</button>
+    </div>
+    <label class="chk-line">
+      <input id="qrCropWhiteMargin" type="checkbox" checked onchange="qrCropRedraw()" />
+      Añadir margen blanco ISO alrededor (mejora lectura en TV y proyector)
+    </label>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+      <button class="btn" type="button" onclick="closeModal('qrCropModal')">Cancelar</button>
+      <button id="btnApplyQrCrop" class="btn btn-green" type="button" onclick="applyQrCrop()">✓ Aplicar recorte</button>
+    </div>
+  </div>
+</div>
 
 <!-- MODAL GENÉRICO NO BLOQUEANTE (REEMPLAZA alert/confirm/prompt NATIVOS) -->
 <div id="dialogModal" class="modal-bg">

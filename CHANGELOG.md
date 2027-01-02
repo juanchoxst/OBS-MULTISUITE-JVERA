@@ -6,6 +6,16 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.0.8
+
+- **Cuenta Regresiva: 15 Compactas + 15 Pantalla Completa 1920×1080 con Logo de Iglesia y Fondo:**
+  - Mantiene 15 plantillas compactas/flotantes (`cd-01..cd-15`) y renueva las 15 restantes (`cd-16..cd-30`, filtro 1-clic **`Pantalla Completa`**) como pantallas completas 1920×1080 con 7 diseños distintos (Adoración, Catedral Editorial, Dividida Iglesia + Reloj, Anillo SVG gigante, Tarjetas Flip Estudio TV, Conferencia Neón y Minimalista Editorial).
+  - Soporte nativo para **Logo de la Iglesia** (usa automáticamente el logo de **Mi Marca** o permite subir un logo propio por cuenta regresiva, con control de tamaño y activar/desactivar) e **imagen de fondo opcional** con control de visibilidad.
+  - Miniaturas 16:9 exactas en la galería de plantillas y 0% `backdrop-filter`.
+- **Ofrendas / QR: Editor Interactivo de Recorte, Zoom, Encuadre y Rotación (100% Offline):**
+  - Nuevo modal **`✂️ Recortar y Encuadrar Foto QR`** (se abre automáticamente al subir una captura/foto QR o con 1 clic en el inspector): arrastra con ratón o dedo, acerca/aleja (`40%–400%`), gira ±90°, ajusta/rellena y activa margen blanco ISO para lectura perfecta en TV y proyector.
+  - Controles rápidos no destructivos en el inspector (**Zoom**, **Mover X**, **Mover Y**, **Rotar 90°**, **Centrar encuadre**).
+
 ## 1.0.7
 
 - **Correcciones de estabilidad y UX (auditoría completa):**

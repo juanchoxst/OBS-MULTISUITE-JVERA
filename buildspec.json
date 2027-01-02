@@ -2,7 +2,7 @@
   "suite": {
     "name": "jvera-obs-multisuite",
     "displayName": "JVERA OBS MultiSuite",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "license": "GPL-3.0-or-later",
     "author": "Juan Vera — Juda Services",
     "website": "https://judaservices.com",
