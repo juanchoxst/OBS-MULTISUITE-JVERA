@@ -1733,7 +1733,7 @@
     const msg = document.getElementById("updMsgModal");
     const card = document.getElementById("updReleaseCard");
     const btn = document.getElementById("btnCheckUpdModal");
-    const u = updateInfo || { currentVersion: "1.0.8", hasUpdate: false };
+    const u = updateInfo || { currentVersion: "1.1.0", hasUpdate: false };
 
     if (btn) {
       btn.disabled = Boolean(u.checking);

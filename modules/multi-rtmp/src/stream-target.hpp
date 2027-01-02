@@ -36,6 +36,7 @@ struct StreamTelemetry {
     double congestion = 0.0;
     qint64 uptimeSeconds = 0;
     int reconnectAttempt = 0;
+    int nextReconnectSec = 0;
 
     // 3 = Excelente (verde), 2 = Buena (verde-amarillo), 1 = Inestable (naranja), 0 = Critica (rojo)
     int healthScore = 3;
@@ -102,6 +103,7 @@ signals:
 private slots:
     void pollTelemetry();
     void onStoppingWatchdogTimeout();
+    void onAutoReconnectTimeout();
 
 private:
     static void onObsOutputStart(void *data, calldata_t *cd);
@@ -143,6 +145,8 @@ private:
 
     QTimer pollTimer_;
     QTimer stoppingWatchdogTimer_;
+    QTimer autoReconnectTimer_;
+    int smartRetryCount_ = 0;
     QElapsedTimer liveClock_;
     QElapsedTimer sampleClock_;
     uint64_t prevBytes_ = 0;

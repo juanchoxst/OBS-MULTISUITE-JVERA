@@ -289,7 +289,8 @@ inline bool exportFullSuiteBackup(const QString &filePath,
         QStringLiteral("jvera-overlays/server-config.json"),
         QStringLiteral("jvera-lyrics/lyrics-library.json"),
         QStringLiteral("jvera-lyrics/lyrics-state.json"),
-        QStringLiteral("jvera-lyrics/server-config.json")
+        QStringLiteral("jvera-lyrics/server-config.json"),
+        QStringLiteral("jvera-shared/shared-brand.json")
     };
 
     for (const QString &rel : relPaths) {
@@ -401,7 +402,8 @@ inline bool importFullSuiteBackup(const QString &filePath,
         QStringLiteral("jvera-overlays/server-config.json"),
         QStringLiteral("jvera-lyrics/lyrics-library.json"),
         QStringLiteral("jvera-lyrics/lyrics-state.json"),
-        QStringLiteral("jvera-lyrics/server-config.json")
+        QStringLiteral("jvera-lyrics/server-config.json"),
+        QStringLiteral("jvera-shared/shared-brand.json")
     };
 
     struct PendingWrite {

@@ -138,6 +138,9 @@ StreamTarget::StreamTarget(const StreamTargetConfig &config, PortraitOutput &por
     stoppingWatchdogTimer_.setSingleShot(true);
     stoppingWatchdogTimer_.setInterval(kStoppingWatchdogMs);
     connect(&stoppingWatchdogTimer_, &QTimer::timeout, this, &StreamTarget::onStoppingWatchdogTimeout);
+
+    autoReconnectTimer_.setSingleShot(true);
+    connect(&autoReconnectTimer_, &QTimer::timeout, this, &StreamTarget::onAutoReconnectTimeout);
 }
 
 StreamTarget::~StreamTarget()
@@ -286,6 +289,7 @@ bool StreamTarget::start(bool synced)
     }
 
     stoppingWatchdogTimer_.stop();
+    autoReconnectTimer_.stop();
     cleanupObsObjects();
     ++sessionId_;
     startedByObs_ = synced;
@@ -564,6 +568,9 @@ void StreamTarget::stop(bool force)
 {
     pollTimer_.stop();
     stoppingWatchdogTimer_.stop();
+    autoReconnectTimer_.stop();
+    smartRetryCount_ = 0;
+    telemetry_.nextReconnectSec = 0;
 
     if (!output_) {
         if (telemetry_.state != StreamState::Stopped) {
@@ -615,6 +622,17 @@ void StreamTarget::onStoppingWatchdogTimeout()
                 "' tardó >10s en detenerse -> forzando desconexión.");
         stop(true);
     }
+}
+
+void StreamTarget::onAutoReconnectTimeout()
+{
+    if (telemetry_.state != StreamState::Reconnecting) return;
+    telemetry_.state = StreamState::Stopped;
+    telemetry_.nextReconnectSec = 0;
+    const bool keepSynced = startedByObs_;
+    logInfo("Reintento automatico #" + std::to_string(smartRetryCount_) +
+            " para canal '" + config_.name.toStdString() + "'...");
+    start(keepSynced);
 }
 
 void StreamTarget::clearError()
@@ -698,6 +716,8 @@ void StreamTarget::handleStartedOnUiThread(uint64_t sid)
 
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
+    telemetry_.nextReconnectSec = 0;
+    smartRetryCount_ = 0;
     telemetry_.lastErrorTitle.clear();
     telemetry_.lastErrorDetail.clear();
     telemetry_.errorIsWaitingForObs = false;
@@ -740,6 +760,31 @@ void StreamTarget::handleStoppedOnUiThread(uint64_t sid, int code, const QString
         return;
     }
 
+    const bool transientNetDrop = (code == OBS_OUTPUT_DISCONNECTED || code == OBS_OUTPUT_CONNECT_FAILED);
+    const int maxSmartRetries = std::clamp(config_.maxReconnectRetries, 1, 10);
+    if (config_.autoReconnect && transientNetDrop && smartRetryCount_ < maxSmartRetries) {
+        ++smartRetryCount_;
+        const int baseDelay = std::clamp(config_.reconnectDelaySec, 3, 20);
+        const int delaySec = std::min(30, baseDelay * (1 << std::min(smartRetryCount_ - 1, 2)));
+        telemetry_.state = StreamState::Reconnecting;
+        telemetry_.reconnectAttempt = smartRetryCount_;
+        telemetry_.nextReconnectSec = delaySec;
+        telemetry_.healthScore = 1;
+        telemetry_.healthLabel = QStringLiteral("Reintento %1/%2 (%3s)")
+                                     .arg(smartRetryCount_)
+                                     .arg(maxSmartRetries)
+                                     .arg(delaySec);
+        logWarn("Caida de red en '" + config_.name.toStdString() +
+                "' -> reintento automatico " + std::to_string(smartRetryCount_) + "/" +
+                std::to_string(maxSmartRetries) + " en " + std::to_string(delaySec) + "s.");
+        autoReconnectTimer_.start(delaySec * 1000);
+        emit stateChanged(telemetry_.state);
+        emit telemetryUpdated();
+        return;
+    }
+
+    smartRetryCount_ = 0;
+    telemetry_.nextReconnectSec = 0;
     QString title, detail;
     translateObsError(code, rawError, title, detail);
     setErrorState(title, detail);
@@ -768,6 +813,8 @@ void StreamTarget::handleReconnectedOnUiThread(uint64_t sid)
 
     telemetry_.state = StreamState::Live;
     telemetry_.reconnectAttempt = 0;
+    telemetry_.nextReconnectSec = 0;
+    smartRetryCount_ = 0;
     telemetry_.healthScore = 3;
     telemetry_.healthLabel = QStringLiteral("Reconectado");
     if (!liveClock_.isValid()) {

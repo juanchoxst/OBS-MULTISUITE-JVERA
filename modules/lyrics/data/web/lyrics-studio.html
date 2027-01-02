@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JVERA Letras & Proyección Studio v1.0.0</title>
+<title>JVERA Letras & Proyección Studio v1.1.0</title>
 <link rel="icon" type="image/png" href="./favicon.png" />
 <link rel="stylesheet" href="./fonts.css" />
 <link rel="stylesheet" href="./lyrics-studio.css" />
@@ -31,7 +31,7 @@
       <img src="./favicon.png" alt="JV" />
       <div>
         <div class="brand-title">JVERA Letras & Proyección Studio</div>
-        <div class="brand-sub">v1.0.0 • por <a href="https://judaservices.com" target="_blank" rel="noopener">Juan Vera · JudaServices.com</a></div>
+        <div class="brand-sub"><span id="lyVerLabel">v1.1.0</span> • por <a href="https://judaservices.com" target="_blank" rel="noopener">Juan Vera · JudaServices.com</a></div>
       </div>
       <span id="statusPill" class="pill">● PREVIO</span>
     </div>
@@ -56,25 +56,43 @@
   </header>
 
   <main class="layout">
-    <!-- COLUMNA IZQUIERDA: SETLIST / CANCIONERO / FONDOS -->
-    <aside class="col">
+    <!-- COLUMNA IZQUIERDA: SETLIST / CANCIONERO / BIBLIA / FONDOS -->
+    <aside class="col ly-col-left">
       <div class="col-hdr">
         <div class="tabs-row" style="flex:1;">
-          <button id="lTabSet" class="tab-btn active" style="flex:1;" onclick="setLeftTab('setlist')">★ Setlist (<span id="cntSet">0</span>)</button>
+          <button id="lTabSet" class="tab-btn active" style="flex:1;" onclick="setLeftTab('setlist')">★ Set (<span id="cntSet">0</span>)</button>
           <button id="lTabAll" class="tab-btn" style="flex:1;" onclick="setLeftTab('all')">🎵 Todas (<span id="cntAll">0</span>)</button>
+          <button id="lTabBib" class="tab-btn" style="flex:1;" onclick="setLeftTab('bible')">📖 Biblia</button>
           <button id="lTabBg" class="tab-btn" style="flex:1;" onclick="setLeftTab('backgrounds')">🎬 Fondos</button>
         </div>
       </div>
 
-      <!-- PANEL CANCIONES / SETLIST -->
+      <!-- PANEL CANCIONES / SETLIST (CON ARRASTRAR Y SOLTAR EN LOTE) -->
       <div id="leftSongsPane" style="display:flex;flex-direction:column;flex:1;min-height:0;">
         <div class="search-bar">
-          <input id="searchInp" type="text" placeholder="Buscar canción..." oninput="onSearch(this.value)" />
+          <input id="searchInp" type="text" placeholder="Buscar o soltar .txt/.xml..." oninput="onSearch(this.value)" />
           <button class="btn btn-sm btn-blue" onclick="openEditor(null)" title="Crear nueva canción">+ Nueva</button>
-          <button class="btn btn-sm" onclick="document.getElementById('fileSong').click()" title="Importar .txt, OpenSong XML, ChordPro o JSON">📂</button>
+          <button class="btn btn-sm" onclick="document.getElementById('fileSong').click()" title="Importar una o varias canciones (.txt, OpenSong XML, ChordPro, JSON)">📂</button>
           <button class="btn btn-sm" onclick="exportLibrary()" title="Exportar cancionero JSON">💾</button>
         </div>
         <div id="songsList" class="scroll"></div>
+      </div>
+
+      <!-- PANEL BIBLIA OFFLINE COMPARTIDA (PROYECTOR HDMI + CONFIANZA + STREAM) -->
+      <div id="leftBiblePane" style="display:none;flex-direction:column;flex:1;min-height:0;">
+        <div class="search-bar" style="flex-wrap:wrap;gap:5px;">
+          <select id="lyBibVerSelect" style="width:105px;flex-shrink:0;" onchange="onLyricsBibleVersionChange(this.value)" title="Biblias offline compartidas con JVERA Overlays"></select>
+          <input id="lyBibQuery" type="text" placeholder="Ej: Juan 3:16, Sal 23:1-3 o palabra..." oninput="searchLyricsBible(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();projectFirstLyricsBibleMatch();}" />
+        </div>
+        <div id="lyBibNavBar" style="display:none;padding:6px 8px;background:#102218;border-bottom:1px solid #166534;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;">
+          <span id="lyBibActiveRef" style="font-size:11px;font-weight:800;color:#86efac;"></span>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-xs" onclick="stepLyricsBibleVerse(-1)" title="Versículo anterior">◀</button>
+            <button class="btn btn-xs btn-blue" onclick="stepLyricsBibleVerse(1)" title="Versículo siguiente">▶</button>
+            <button class="btn btn-xs btn-red" onclick="clearLyricsBibleVerse()" title="Quitar versículo de pantalla">✕</button>
+          </div>
+        </div>
+        <div id="lyBibResults" class="scroll" style="padding:8px;"></div>
       </div>
 
       <!-- PANEL RÁPIDO DE FONDOS EN VIVO -->
@@ -96,7 +114,7 @@
     </aside>
 
     <!-- COLUMNA CENTRAL: INTEGRACIÓN OBS + ESTROFAS + SALTOS RÁPIDOS -->
-    <section class="col">
+    <section class="col ly-col-center">
       <!-- BARRA INTELIGENTE DE INTEGRACIÓN OBS 1-CLIC Y MULTI-RESOLUCIÓN -->
       <div id="obsSetupBar" class="obs-setup-bar">
         <div id="obsSetupInfo" style="font-size:11.5px;font-weight:700;color:#e2e8f0;"></div>
@@ -138,7 +156,7 @@
     </section>
 
     <!-- COLUMNA DERECHA: MONITOR 16:9 EN VIVO + INSPECTOR PRO -->
-    <aside class="col">
+    <aside class="col ly-col-right">
       <!-- MONITOR 16:9 EN VIVO -->
       <div class="monitor-section">
         <div class="monitor-hdr">
@@ -308,7 +326,10 @@
           <div class="sec-box">
             <div class="sec-title">
               <span>Pantalla de Logo / Bienvenida (Tecla L)</span>
-              <button class="btn btn-xs btn-blue" onclick="document.getElementById('fileLogo').click()">⬆ Subir Logo</button>
+              <div style="display:flex;gap:4px;">
+                <button class="btn btn-xs" onclick="applySharedBrandToLyrics()" title="Importar logo y nombre de iglesia desde Marca Compartida">🎨 Marca</button>
+                <button class="btn btn-xs btn-blue" onclick="document.getElementById('fileLogo').click()">⬆ Subir Logo</button>
+              </div>
             </div>
             <div class="row-2">
               <div class="field">
@@ -392,8 +413,11 @@
             <div class="chips-wrap" style="margin-bottom:8px;">
               <button class="quick-chip" onclick="sendStageMsgPreset('REPETIR CORO', false)">Repetir Coro</button>
               <button class="quick-chip" onclick="sendStageMsgPreset('REPETIR PUENTE', false)">Repetir Puente</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('SIGUIENTE CANCIÓN', false)">Siguiente canto</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('SUBE EL MICRÓFONO', false)">🎤 Sube micro</button>
               <button class="quick-chip" onclick="sendStageMsgPreset('BAJAR INTENSIDAD', false)">Bajar intensidad</button>
               <button class="quick-chip" onclick="sendStageMsgPreset('ENTRA PASTOR', false)">Entra Pastor</button>
+              <button class="quick-chip" onclick="sendStageMsgPreset('QUEDAN 5 MINUTOS', false)">⏱ 5 min</button>
               <button class="quick-chip" onclick="sendStageMsgPreset('QUEDAN 2 MINUTOS', true)">⏰ 2 min</button>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -632,13 +656,48 @@
         </div>
       </div>
 
-      <!-- 3. QR Wi-Fi -->
-      <div id="wifiQrBox" style="display:none;gap:14px;align-items:center;background:#0a0f1c;border:1px solid #253352;border-radius:10px;padding:12px;">
-        <div id="wifiQrSvg" class="qr-wrap"></div>
-        <div style="flex:1;">
-          <strong style="font-size:13px;color:#4ade80;">📡 Control Wi-Fi Activo con PIN</strong>
-          <p style="margin:5px 0;color:#cbd5e1;font-size:11.5px;">Escanea este código QR desde una tablet, celular o monitor de cantantes en la misma red Wi-Fi.</p>
-          <div style="font-size:12px;font-weight:800;color:#38bdf8;" id="wifiPinTxt"></div>
+      <!-- 3. SERVIDOR WI-FI SEGURO CON PIN + QR + MULTI-IP -->
+      <div class="sec-box" style="margin-bottom:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong style="font-size:12.5px;">📡 Servidor Wi-Fi Seguro (Tablet / Celular / Cantantes)</strong>
+            <span id="lyWifiStatusPill" class="ly-wifi-pill is-off">○ APAGADO</span>
+          </div>
+          <button id="lyWifiToggleBtn" class="btn btn-sm btn-green" onclick="toggleLyricsLan()">▶ Activar Wi-Fi</button>
+        </div>
+        <div id="wifiQrBox" style="display:none;gap:14px;align-items:flex-start;flex-wrap:wrap;background:#0a0f1c;border:1px solid #253352;border-radius:10px;padding:12px;">
+          <div id="wifiQrSvg" class="qr-wrap"></div>
+          <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:7px;">
+            <div style="font-size:11px;font-weight:800;color:#86efac;">● Activo en red local • <span id="lyWifiClientsCnt">0 dispositivo(s)</span></div>
+            <div id="lyWifiIpWrap" style="display:none;">
+              <label style="font-size:10px;color:#94a3b8;display:block;margin-bottom:3px;">Red / IP de este PC:</label>
+              <select id="lyWifiIpSelect" onchange="onLyricsWifiIpChanged(this.value)" style="font-family:'JetBrains Mono',monospace;font-size:11px;"></select>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <code id="lyWifiUrlBox" style="flex:1;background:#060a14;border:1px solid #253352;border-radius:6px;padding:6px 8px;font-size:11px;color:#38bdf8;word-break:break-all;">—</code>
+              <button class="btn btn-xs btn-blue" onclick="copyLyricsLanUrl()">📋</button>
+            </div>
+            <div id="lyWifiLocalControls" style="display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span id="wifiPinTxt" style="font-size:12px;font-weight:900;color:#fde68a;background:#231b0e;border:1px solid #92400e;border-radius:6px;padding:4px 9px;font-family:'JetBrains Mono',monospace;">PIN: ------</span>
+                <button class="btn btn-xs" onclick="renewLyricsPin()">🔄 PIN aleatorio</button>
+              </div>
+              <div style="display:flex;gap:5px;">
+                <input id="lyCustomPinInp" type="text" inputmode="numeric" maxlength="8" placeholder="PIN manual (4-8 dígitos)..." style="flex:1;font-family:'JetBrains Mono',monospace;" />
+                <button class="btn btn-xs btn-amber" onclick="applyLyricsCustomPin()">✓ Cambiar PIN</button>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button class="btn btn-xs" onclick="logoutAllLyricsSessions()">🔒 Cerrar sesiones</button>
+                <button class="btn btn-xs" onclick="restartLyricsServer()">↻ Reiniciar</button>
+              </div>
+            </div>
+            <div id="lyWifiRemoteLogoutWrap" style="display:none;">
+              <button class="btn btn-xs btn-red" onclick="logoutLyricsRemote()">🔒 Cerrar mi sesión Wi-Fi</button>
+            </div>
+          </div>
+        </div>
+        <div id="lyWifiOffHint" style="font-size:11px;color:#94a3b8;background:#0a0f1c;border:1px dashed #334155;border-radius:8px;padding:8px 10px;">
+          El servidor Wi-Fi está apagado (solo accesible desde este PC). Actívalo para pasar letras desde tablet, celular o monitor de cantantes con PIN.
         </div>
       </div>
     </div>
@@ -779,6 +838,15 @@
   <input id="fileMedia" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm" style="display:none;" onchange="uploadMediaFile(this, false)" />
   <input id="fileLogo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="uploadMediaFile(this, true)" />
   <div id="toast" class="toast"></div>
+
+  <!-- BARRA TÁCTIL INFERIOR MÓVIL / TABLET (<=900px) -->
+  <nav id="lyMobileTabBar" class="ly-mobile-bar" aria-label="Control remoto móvil Letras">
+    <button class="ly-mob-btn active" data-mob="slides" onclick="setLyricsMobilePane('slides')"><span class="ico">📄</span><span>Estrofas</span></button>
+    <button class="ly-mob-btn" data-mob="setlist" onclick="setLyricsMobilePane('setlist')"><span class="ico">🎵</span><span>Setlist</span></button>
+    <button class="ly-mob-btn" data-mob="bible" onclick="setLyricsMobilePane('bible')"><span class="ico">📖</span><span>Biblia</span></button>
+    <button class="ly-mob-btn" data-mob="inspector" onclick="setLyricsMobilePane('inspector')"><span class="ico">🎤</span><span>Escenario</span></button>
+    <button class="ly-mob-btn mob-blk" onclick="toggleBlackout()"><span class="ico">⬛</span><span>Negro</span></button>
+  </nav>
 
 <script src="./qr-svg.js"></script>
 <script src="./lyrics-engine.js"></script>

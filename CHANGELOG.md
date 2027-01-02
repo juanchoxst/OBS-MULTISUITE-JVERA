@@ -6,6 +6,21 @@ Desarrollado por **Juan Vera — [Juda Services](https://judaservices.com)**.
 
 ---
 
+## 1.1.0
+
+- **Letras & Proyección al nivel Pro de toda la Suite (`modules/lyrics`):**
+  - **Dock OBS compacto (`256 px`) + Código QR Wi-Fi nativo** (sin abrir navegador y sin exponer `?pin=` en texto plano).
+  - **Paridad total de seguridad Wi-Fi:** activar/desactivar Wi-Fi desde la web, selector multi-IP (`lanIps`), PIN manual/aleatorio con expulsión instantánea de sesiones (`auth_revoked` SSE + reinicio diferido), cerrar todas las sesiones y cierre de sesión propio en clientes remotos.
+  - **Biblia offline compartida dentro de Letras (`📖 Biblia`):** accede automáticamente a la RV1909 y a todas las Biblias importadas en Overlays Studio para proyectar versículos en 1 clic al Proyector HDMI, Monitor de Confianza y Stream de OBS (con avance `◀ / ▶`).
+  - **Importación en lote arrastrando y soltando** múltiples archivos `.txt`, OpenSong `.xml`, ChordPro y `.json` directamente sobre la lista de canciones.
+  - **Monitor de Confianza Pro** con nuevos accesos rápidos de cabina al escenario (*"⏱ 5 min"*, *"🎤 Sube micro"*, *"Siguiente canto"*) y **modo móvil táctil de 5 pestañas** (`Estrofas`, `Setlist`, `Biblia`, `Escenario`, `Negro`).
+- **Suite Unificada (`core/`):**
+  - **Respaldo y Restauración Total en 1 clic (`.jverabackup` cifrado AES-256-GCM)** disponible ahora desde los 3 Docks de OBS (Multi-RTMP, Overlays y Letras).
+  - **Marca Compartida (`shared-brand.json`):** el logo, nombre de la iglesia y colores configurados en Overlays se sincronizan automáticamente con Letras & Proyección (100% offline).
+- **Resiliencia en Vivo para Multi-RTMP (`modules/multi-rtmp`):**
+  - **Reconexión automática inteligente con backoff exponencial** por canal ante caídas transitorias de red (sin tumbar los demás canales ni la transmisión principal de OBS, y cancelable al instante).
+  - **Semáforo visual de salud en tiempo real** en el borde de cada tarjeta (Verde / Ámbar / Rojo) y etiqueta clara **`🔗 Auto`** en canales sincronizados con OBS.
+
 ## 1.0.8
 
 - **Cuenta Regresiva: 15 Compactas + 15 Pantalla Completa 1920×1080 con Logo de Iglesia y Fondo:**

@@ -220,12 +220,23 @@ void StreamCardWidget::applyPlatformAccent()
     if (!target_)
         return;
     const QString platId = target_->config().platformId;
-    const int isLiveInt = (target_->state() == StreamState::Live) ? 1 : 0;
-    if (cachedPlatformId_ == platId && cachedAccentLive_ == isLiveInt) {
+    const auto &tel = target_->telemetry();
+    int accentState = 0; // 0=idle, 1=live-ok, 2=warn/reconnecting, 3=critical/error
+    if (tel.state == StreamState::Live) {
+        accentState = (tel.healthScore >= 2) ? 1 : (tel.healthScore == 1 ? 2 : 3);
+    } else if (tel.state == StreamState::Reconnecting || tel.state == StreamState::Connecting) {
+        accentState = 2;
+    } else if (tel.state == StreamState::Error) {
+        accentState = 3;
+    }
+    if (cachedPlatformId_ == platId && cachedAccentLive_ == accentState) {
         return;
     }
 
-    const QString borderCol = isLiveInt ? QStringLiteral("#22C55E") : QStringLiteral("#2A344B");
+    const QString borderCol = (accentState == 1) ? QStringLiteral("#22C55E")
+                            : (accentState == 2) ? QStringLiteral("#F59E0B")
+                            : (accentState == 3) ? QStringLiteral("#EF4444")
+                                                 : QStringLiteral("#2A344B");
     setStyleSheet(QStringLiteral(
         "QFrame#StreamCard {"
         "  background-color: #181E2C;"
@@ -237,7 +248,7 @@ void StreamCardWidget::applyPlatformAccent()
         iconLabel_->setPixmap(createPlatformBadgePixmap(platId, 26));
         cachedPlatformId_ = platId;
     }
-    cachedAccentLive_ = isLiveInt;
+    cachedAccentLive_ = accentState;
 }
 
 void StreamCardWidget::refreshFromTarget()
@@ -266,6 +277,9 @@ void StreamCardWidget::refreshFromTarget()
     } else {
         sub += QStringLiteral(" · ~%1M").arg(QString::number(cfg.estimatedUploadMbps(), 'f', 1));
     }
+    if (!target_->isRunning() && cfg.syncWithObs) {
+        sub += QStringLiteral(" · 🔗 Auto");
+    }
     subtitleLabel_->setText(sub);
     subtitleLabel_->setStyleSheet((!target_->isRunning() && keyEmpty)
                                       ? QStringLiteral("font-size: 10px; font-weight: 700; color: #FBBF24;")
@@ -292,7 +306,9 @@ void StreamCardWidget::refreshFromTarget()
         pillFg = QStringLiteral("#4ADE80");
         break;
     case StreamState::Reconnecting:
-        pillText = QStringLiteral("● Reint. %1").arg(tel.reconnectAttempt);
+        pillText = (tel.nextReconnectSec > 0)
+                       ? QStringLiteral("● Reint. %1 (%2s)").arg(tel.reconnectAttempt).arg(tel.nextReconnectSec)
+                       : QStringLiteral("● Reint. %1").arg(tel.reconnectAttempt);
         pillBg = QStringLiteral("#43240C");
         pillFg = QStringLiteral("#FB923C");
         break;

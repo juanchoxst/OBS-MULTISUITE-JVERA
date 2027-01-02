@@ -712,10 +712,25 @@
     leftTab = tab;
     document.getElementById("lTabSet").classList.toggle("active", tab === "setlist");
     document.getElementById("lTabAll").classList.toggle("active", tab === "all");
+    const bibBtn = document.getElementById("lTabBib");
+    if (bibBtn) bibBtn.classList.toggle("active", tab === "bible");
     document.getElementById("lTabBg").classList.toggle("active", tab === "backgrounds");
-    document.getElementById("leftSongsPane").style.display = tab === "backgrounds" ? "none" : "flex";
+    document.getElementById("leftSongsPane").style.display = (tab === "setlist" || tab === "all") ? "flex" : "none";
+    const bibPane = document.getElementById("leftBiblePane");
+    if (bibPane) bibPane.style.display = tab === "bible" ? "flex" : "none";
     document.getElementById("leftBgPane").style.display = tab === "backgrounds" ? "block" : "none";
-    renderSongsList();
+    if (tab === "bible") ensureSharedBibleLoaded();
+    else renderSongsList();
+  };
+
+  window.setLyricsMobilePane = pane => {
+    document.body.classList.remove("ly-mob-slides", "ly-mob-setlist", "ly-mob-bible", "ly-mob-inspector");
+    document.body.classList.add("ly-mob-" + pane);
+    document.querySelectorAll("#lyMobileTabBar .ly-mob-btn[data-mob]").forEach(b => {
+      b.classList.toggle("active", b.dataset.mob === pane);
+    });
+    if (pane === "setlist") setLeftTab("setlist");
+    else if (pane === "bible") setLeftTab("bible");
   };
   window.setMonitorMode = mode => {
     monitorMode = mode;
@@ -1113,23 +1128,157 @@
     document.querySelectorAll(".guide-pane").forEach(p => p.classList.toggle("active", p.id === "gPane-" + tab));
   };
 
-  window.openScreensModal = async () => {
-    document.getElementById("urlStage").textContent = location.origin + pinQ("/stage");
-    document.getElementById("urlStream").textContent = location.origin + pinQ("/stream");
-    document.getElementById("urlConf").textContent = location.origin + pinQ("/confidence");
-    await refreshObsAndMonitors();
+  let lySelectedLanIp = "";
+  const isLocalHost = ["127.0.0.1", "localhost", "::1"].includes(location.hostname);
+
+  function renderLyricsWifiModal() {
+    const box = document.getElementById("wifiQrBox");
+    const hint = document.getElementById("lyWifiOffHint");
+    const pill = document.getElementById("lyWifiStatusPill");
+    const tog = document.getElementById("lyWifiToggleBtn");
+    const locCtrl = document.getElementById("lyWifiLocalControls");
+    const remOut = document.getElementById("lyWifiRemoteLogoutWrap");
+    if (!serverInfo || !box) return;
+
+    const verEl = document.getElementById("lyVerLabel");
+    if (verEl && serverInfo.version) verEl.textContent = "v" + serverInfo.version;
+
+    const on = Boolean(serverInfo.allowLan);
+    if (pill) {
+      pill.textContent = on ? "● ACTIVO" : "○ APAGADO";
+      pill.className = "ly-wifi-pill " + (on ? "is-on" : "is-off");
+    }
+    if (tog) {
+      tog.style.display = isLocalHost ? "" : "none";
+      tog.textContent = on ? "⏹ Apagar Wi-Fi" : "▶ Activar Wi-Fi";
+      tog.className = "btn btn-sm " + (on ? "btn-red" : "btn-green");
+    }
+    if (locCtrl) locCtrl.style.display = isLocalHost ? "flex" : "none";
+    if (remOut) remOut.style.display = isLocalHost ? "none" : "block";
+
+    const cntEl = document.getElementById("lyWifiClientsCnt");
+    if (cntEl) cntEl.textContent = `${Number(serverInfo.clients || 0)} dispositivo(s)`;
+
+    if (!on) {
+      box.style.display = "none";
+      if (hint) hint.style.display = "block";
+      return;
+    }
+    if (hint) hint.style.display = "none";
+    box.style.display = "flex";
+
+    const ips = Array.isArray(serverInfo.lanIps) && serverInfo.lanIps.length ? serverInfo.lanIps : [];
+    const ipWrap = document.getElementById("lyWifiIpWrap");
+    const ipSel = document.getElementById("lyWifiIpSelect");
+    if (!lySelectedLanIp || !ips.includes(lySelectedLanIp)) {
+      lySelectedLanIp = ips[0] || "";
+    }
+    if (ipWrap && ipSel) {
+      ipWrap.style.display = ips.length > 1 ? "block" : "none";
+      ipSel.innerHTML = ips.map(ip => `<option value="${esc(ip)}" ${ip === lySelectedLanIp ? "selected" : ""}>${esc(ip)}</option>`).join("");
+    }
+    const targetUrl = lySelectedLanIp
+      ? `http://${lySelectedLanIp}:${serverInfo.port || 4490}/studio`
+      : (serverInfo.studioLanUrl || location.origin + "/studio");
+    const urlBox = document.getElementById("lyWifiUrlBox");
+    if (urlBox) urlBox.textContent = targetUrl;
+    const qrSvg = document.getElementById("wifiQrSvg");
+    if (qrSvg && window.JVERA_QR) qrSvg.innerHTML = window.JVERA_QR.generateSvg(targetUrl);
+    const pinEl = document.getElementById("wifiPinTxt");
+    if (pinEl) pinEl.textContent = `PIN: ${serverInfo.pin || "------"}`;
+  }
+
+  window.onLyricsWifiIpChanged = ip => {
+    lySelectedLanIp = String(ip || "");
+    renderLyricsWifiModal();
+  };
+  window.copyLyricsLanUrl = () => {
+    const t = document.getElementById("lyWifiUrlBox")?.textContent || "";
+    if (!t || t === "—") return;
+    navigator.clipboard?.writeText(t).then(() => toast("📋 URL Wi-Fi copiada")).catch(() => toast("Copia manualmente la URL", true));
+  };
+  window.toggleLyricsLan = async () => {
+    const next = !(serverInfo && serverInfo.allowLan);
+    const r = await api("/api/lan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowLan: next })
+    }).catch(() => null);
+    if (!r || !r.ok) { toast("Solo modificable desde el PC principal", true); return; }
+    toast(next ? "📡 Servidor Wi-Fi activado — reiniciando..." : "🔒 Servidor Wi-Fi apagado y sesiones cerradas");
+    setTimeout(() => refreshServerInfoAndModal(), 450);
+  };
+  window.renewLyricsPin = async () => {
+    const r = await api("/api/lan/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
+    if (!r || !r.ok) { toast("No se pudo renovar el PIN", true); return; }
+    toast("🔄 Nuevo PIN generado — sesiones remotas cerradas");
+    setTimeout(() => refreshServerInfoAndModal(), 450);
+  };
+  window.applyLyricsCustomPin = async () => {
+    const val = (document.getElementById("lyCustomPinInp")?.value || "").trim();
+    const r = await api("/api/lan/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: val }) }).catch(() => null);
+    if (!r || !r.ok) {
+      const err = r ? await r.json().catch(() => ({})) : {};
+      toast(err.error || "PIN inválido (usa 4-8 dígitos)", true);
+      return;
+    }
+    const inp = document.getElementById("lyCustomPinInp");
+    if (inp) inp.value = "";
+    toast("✓ PIN actualizado — sesiones remotas cerradas");
+    setTimeout(() => refreshServerInfoAndModal(), 450);
+  };
+  window.logoutAllLyricsSessions = async () => {
+    const r = await api("/api/lan/logout-all", { method: "POST" }).catch(() => null);
+    if (!r || !r.ok) { toast("No se pudieron cerrar las sesiones", true); return; }
+    toast("🔒 Todas las sesiones Wi-Fi cerradas");
+    setTimeout(() => refreshServerInfoAndModal(), 450);
+  };
+  window.restartLyricsServer = async () => {
+    const r = await api("/api/lan/restart", { method: "POST" }).catch(() => null);
+    if (!r || !r.ok) { toast("No se pudo reiniciar el servidor", true); return; }
+    toast("↻ Reiniciando servidor Letras...");
+    setTimeout(() => refreshServerInfoAndModal(), 500);
+  };
+  window.logoutLyricsRemote = async () => {
+    await api("/api/auth/logout", { method: "POST" }).catch(() => null);
+    pin = "";
+    try { sessionStorage.removeItem("jvera_lyrics_pin"); } catch (_) {}
+    closeScreensModal();
+    document.getElementById("pinModal").classList.add("open");
+    toast("🔒 Sesión Wi-Fi cerrada");
+  };
+  async function refreshServerInfoAndModal() {
     const r = await api("/api/info").catch(() => null);
     if (r && r.ok) {
       serverInfo = await r.json();
-      const box = document.getElementById("wifiQrBox");
-      if (serverInfo.allowLan && serverInfo.studioLanAuthUrl) {
-        box.style.display = "flex";
-        document.getElementById("wifiQrSvg").innerHTML = window.JVERA_QR.generateSvg(serverInfo.studioLanAuthUrl);
-        document.getElementById("wifiPinTxt").textContent = `PIN: ${serverInfo.pin || "—"}  •  ${serverInfo.studioLanUrl}`;
-      } else {
-        box.style.display = "none";
-      }
+      renderLyricsWifiModal();
     }
+  }
+
+  window.applySharedBrandToLyrics = async () => {
+    const r = await api("/api/brand").catch(() => null);
+    if (!r || !r.ok) { toast("No se pudo leer la Marca Compartida", true); return; }
+    const b = await r.json();
+    if (!b || (!b.churchName && !b.resolvedLogoUrl && !b.primary)) {
+      toast("Configura primero tu iglesia en Overlays → 🎨 Marca", true);
+      return;
+    }
+    const nextStage = Object.assign({}, st.stageStyle || {});
+    if (b.resolvedLogoUrl) nextStage.logoUrl = b.resolvedLogoUrl;
+    if (b.churchName) nextStage.logoCaption = b.churchName;
+    if (b.accent) nextStage.accentColor = b.accent;
+    const nextStream = Object.assign({}, st.streamStyle || {});
+    if (b.accent) nextStream.accentColor = b.accent;
+    if (b.bg) nextStream.bgColor = b.bg;
+    patchState({ stageStyle: nextStage, streamStyle: nextStream });
+    toast(`🎨 Marca compartida "${b.churchName || "Iglesia"}" aplicada a Letras`);
+  };
+
+  window.openScreensModal = async () => {
+    document.getElementById("urlStage").textContent = location.origin + "/stage";
+    document.getElementById("urlStream").textContent = location.origin + "/stream";
+    document.getElementById("urlConf").textContent = location.origin + "/confidence";
+    await Promise.all([refreshObsAndMonitors(), refreshServerInfoAndModal()]);
     document.getElementById("screensModal").classList.add("open");
   };
   window.closeScreensModal = () => document.getElementById("screensModal").classList.remove("open");
@@ -1245,16 +1394,265 @@
     toast("Canción eliminada");
   };
 
-  window.importFiles = async input => {
-    const files = Array.from(input.files || []);
-    input.value = "";
+  // ============================================================================
+  // BIBLIA OFFLINE COMPARTIDA EN LETRAS (PROYECTOR HDMI + CONFIANZA + STREAM)
+  // ============================================================================
+  let lyBiblesMeta = [];
+  let lyActiveBibleId = "";
+  let lyBibleCache = new Map();
+  let lyBibleMatches = [];
+  let lyBibleCurrentPos = null; // { bookIdx, chapIdx, verseIdx }
+
+  function normBib(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  async function ensureSharedBibleLoaded() {
+    const sel = document.getElementById("lyBibVerSelect");
+    const box = document.getElementById("lyBibResults");
+    if (!lyBiblesMeta.length) {
+      if (box) box.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:11.5px;">Cargando Biblias offline...</div>`;
+      const r = await api("/api/bibles").catch(() => null);
+      if (r && r.ok) {
+        const j = await r.json();
+        lyBiblesMeta = Array.isArray(j.bibles) ? j.bibles : [];
+        lyActiveBibleId = j.defaultId || (lyBiblesMeta[0] && lyBiblesMeta[0].id) || "";
+      }
+    }
+    if (sel) {
+      sel.innerHTML = lyBiblesMeta.length
+        ? lyBiblesMeta.map(b => `<option value="${esc(b.id)}" ${b.id === lyActiveBibleId ? "selected" : ""}>${esc(b.version || b.id)}</option>`).join("")
+        : `<option value="">Sin Biblias</option>`;
+    }
+    if (!lyActiveBibleId) {
+      if (box) box.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:11.5px;">Instala Biblias en JVERA Overlays Studio y aparecerán automáticamente aquí.</div>`;
+      return;
+    }
+    if (!lyBibleCache.has(lyActiveBibleId)) {
+      const r = await api("/api/bibles/" + encodeURIComponent(lyActiveBibleId)).catch(() => null);
+      if (r && r.ok) {
+        const data = await r.json();
+        lyBibleCache.set(lyActiveBibleId, data);
+      }
+    }
+    searchLyricsBible(document.getElementById("lyBibQuery")?.value || "");
+  }
+
+  window.onLyricsBibleVersionChange = async id => {
+    lyActiveBibleId = String(id || "");
+    await ensureSharedBibleLoaded();
+    if (lyBibleCurrentPos) {
+      projectLyricsBibleAt(lyBibleCurrentPos.bookIdx, lyBibleCurrentPos.chapIdx, lyBibleCurrentPos.verseIdx);
+    }
+  };
+
+  function getActiveBibleObj() {
+    return lyBibleCache.get(lyActiveBibleId) || null;
+  }
+
+  function getActiveBibleVersionLabel() {
+    const m = lyBiblesMeta.find(b => b.id === lyActiveBibleId);
+    return (m && m.version) || lyActiveBibleId.toUpperCase() || "BIBLIA";
+  }
+
+  function getBookChapters(book) {
+    if (!book) return [];
+    if (Array.isArray(book.c)) return book.c;
+    if (Array.isArray(book.chapters)) return book.chapters;
+    return [];
+  }
+
+  function extractBibleVerses(book, chapIdx) {
+    const ch = getBookChapters(book)[chapIdx];
+    if (!ch) return [];
+    if (Array.isArray(ch)) {
+      return ch
+        .map((txt, i) => ({ num: i + 1, text: String(txt || "").trim() }))
+        .filter(v => v.text.length > 0);
+    }
+    const rawList = Array.isArray(ch.verses) ? ch.verses : (Array.isArray(ch.v) ? ch.v : null);
+    if (rawList) {
+      return rawList
+        .map((v, i) => typeof v === "string"
+          ? { num: i + 1, text: v.trim() }
+          : { num: Number(v.n ?? v.num ?? (i + 1)), text: String(v.t ?? v.text ?? "").trim() })
+        .filter(v => v.text.length > 0);
+    }
+    if (ch && typeof ch === "object") {
+      return Object.keys(ch)
+        .filter(k => /^\d+$/.test(k))
+        .map(k => ({ num: Number(k), text: String(ch[k] || "").trim() }))
+        .filter(v => v.text.length > 0)
+        .sort((a, b) => a.num - b.num);
+    }
+    return [];
+  }
+
+  function extractChapterNumber(book, chapIdx) {
+    if (book && Array.isArray(book.cn) && Number(book.cn[chapIdx]) > 0) {
+      return Number(book.cn[chapIdx]);
+    }
+    const ch = getBookChapters(book)[chapIdx];
+    if (ch && !Array.isArray(ch)) {
+      const n = Number(ch.n ?? ch.c ?? ch.num);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return chapIdx + 1;
+  }
+
+  window.searchLyricsBible = rawQ => {
+    const box = document.getElementById("lyBibResults");
+    const bib = getActiveBibleObj();
+    if (!box) return;
+    if (!bib || !Array.isArray(bib.books)) {
+      box.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:11.5px;">No se pudo cargar la Biblia seleccionada.</div>`;
+      return;
+    }
+    const q = String(rawQ || "").trim();
+    const matches = [];
+
+    if (!q) {
+      // Sugerencias populares rápidas para 1 clic
+      const quickSamples = [
+        ["Salmos", 23, 1], ["Juan", 3, 16], ["Filipenses", 4, 13],
+        ["Romanos", 8, 28], ["Jeremías", 29, 11], ["Proverbios", 3, 5]
+      ];
+      for (const [bName, chNum, vNum] of quickSamples) {
+        const nb = normBib(bName);
+        const bi = bib.books.findIndex(b => normBib(b.name || b.n).startsWith(nb));
+        if (bi < 0) continue;
+        const book = bib.books[bi];
+        const ci = getBookChapters(book).findIndex((_, idx) => extractChapterNumber(book, idx) === chNum);
+        if (ci < 0) continue;
+        const vs = extractBibleVerses(book, ci);
+        const vi = vs.findIndex(v => v.num === vNum);
+        if (vi >= 0) matches.push({ bookIdx: bi, chapIdx: ci, verseIdx: vi, ref: `${book.name || book.n} ${chNum}:${vNum}`, text: vs[vi].text });
+      }
+    } else {
+      // 1. Intentar cita bíblica (ej: "Juan 3:16", "1 Cor 13:4", "Sal 23:1-3")
+      const citeMatch = q.match(/^([1-3]?\s*[a-záéíóúüñ.\s]+?)\s+(\d+)(?:[:.,\s]+(\d+)(?:\s*[-–]\s*(\d+))?)?$/i);
+      if (citeMatch) {
+        const bQuery = normBib(citeMatch[1].replace(/\./g, ""));
+        const chTarget = parseInt(citeMatch[2], 10);
+        const vStart = citeMatch[3] ? parseInt(citeMatch[3], 10) : 1;
+        const vEnd = citeMatch[4] ? parseInt(citeMatch[4], 10) : (citeMatch[3] ? vStart : 999);
+        const bi = bib.books.findIndex(b => {
+          const bn = normBib(b.name || b.n);
+          const ba = normBib(b.abbrev || b.abbr || "");
+          return bn === bQuery || bn.startsWith(bQuery) || (ba && ba === bQuery);
+        });
+        if (bi >= 0) {
+          const book = bib.books[bi];
+          const ci = getBookChapters(book).findIndex((_, idx) => extractChapterNumber(book, idx) === chTarget);
+          if (ci >= 0) {
+            const vs = extractBibleVerses(book, ci);
+            vs.forEach((v, vi) => {
+              if (v.num >= vStart && v.num <= vEnd) {
+                matches.push({ bookIdx: bi, chapIdx: ci, verseIdx: vi, ref: `${book.name || book.n} ${chTarget}:${v.num}`, text: v.text });
+              }
+            });
+          }
+        }
+      }
+      // 2. Búsqueda por palabra clave si no hubo cita
+      if (!matches.length && q.length >= 2) {
+        const nq = normBib(q);
+        outer: for (let bi = 0; bi < bib.books.length; bi++) {
+          const book = bib.books[bi];
+          const bName = book.name || book.n || "";
+          const chs = getBookChapters(book);
+          for (let ci = 0; ci < chs.length; ci++) {
+            const chNum = extractChapterNumber(book, ci);
+            const vs = extractBibleVerses(book, ci);
+            for (let vi = 0; vi < vs.length; vi++) {
+              if (normBib(vs[vi].text).includes(nq)) {
+                matches.push({ bookIdx: bi, chapIdx: ci, verseIdx: vi, ref: `${bName} ${chNum}:${vs[vi].num}`, text: vs[vi].text });
+                if (matches.length >= 40) break outer;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    lyBibleMatches = matches;
+    if (!matches.length) {
+      box.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:11.5px;">Sin resultados para "${esc(q)}". Prueba "Juan 3:16" o una palabra clave.</div>`;
+      return;
+    }
+    const ver = getActiveBibleVersionLabel();
+    box.innerHTML = matches.map((m, idx) => {
+      const isAct = lyBibleCurrentPos && lyBibleCurrentPos.bookIdx === m.bookIdx && lyBibleCurrentPos.chapIdx === m.chapIdx && lyBibleCurrentPos.verseIdx === m.verseIdx;
+      return `<button type="button" class="ly-bib-item ${isAct ? "active" : ""}" onclick="projectLyricsBibleMatch(${idx})">
+        <div class="ly-bib-ref">📖 ${esc(m.ref)} · ${esc(ver)}</div>
+        <div class="ly-bib-txt">${esc(m.text)}</div>
+      </button>`;
+    }).join("");
+  };
+
+  function projectLyricsBibleAt(bookIdx, chapIdx, verseIdx) {
+    const bib = getActiveBibleObj();
+    if (!bib || !bib.books || !bib.books[bookIdx]) return;
+    const book = bib.books[bookIdx];
+    const vs = extractBibleVerses(book, chapIdx);
+    if (!vs[verseIdx]) return;
+    const chNum = extractChapterNumber(book, chapIdx);
+    const ver = getActiveBibleVersionLabel();
+    const ref = `${book.name || book.n} ${chNum}:${vs[verseIdx].num} (${ver})`;
+    lyBibleCurrentPos = { bookIdx, chapIdx, verseIdx };
+
+    patchState({
+      live: true,
+      blackout: false,
+      clearText: false,
+      showLogo: false,
+      quickSlide: { active: true, title: ref, text: vs[verseIdx].text }
+    });
+    const nav = document.getElementById("lyBibNavBar");
+    const lbl = document.getElementById("lyBibActiveRef");
+    if (nav) nav.style.display = "flex";
+    if (lbl) lbl.textContent = "● " + ref;
+    searchLyricsBible(document.getElementById("lyBibQuery")?.value || "");
+    toast("📖 Proyectando " + ref);
+  }
+
+  window.projectLyricsBibleMatch = idx => {
+    const m = lyBibleMatches[idx];
+    if (m) projectLyricsBibleAt(m.bookIdx, m.chapIdx, m.verseIdx);
+  };
+  window.projectFirstLyricsBibleMatch = () => {
+    if (lyBibleMatches.length) window.projectLyricsBibleMatch(0);
+  };
+  window.stepLyricsBibleVerse = delta => {
+    if (!lyBibleCurrentPos) return;
+    const bib = getActiveBibleObj();
+    if (!bib || !bib.books) return;
+    const book = bib.books[lyBibleCurrentPos.bookIdx];
+    const vs = extractBibleVerses(book, lyBibleCurrentPos.chapIdx);
+    const nextV = lyBibleCurrentPos.verseIdx + delta;
+    if (nextV >= 0 && nextV < vs.length) {
+      projectLyricsBibleAt(lyBibleCurrentPos.bookIdx, lyBibleCurrentPos.chapIdx, nextV);
+    } else {
+      toast(delta > 0 ? "Fin del capítulo" : "Inicio del capítulo");
+    }
+  };
+  window.clearLyricsBibleVerse = () => {
+    lyBibleCurrentPos = null;
+    const nav = document.getElementById("lyBibNavBar");
+    if (nav) nav.style.display = "none";
+    patchState({ quickSlide: { active: false, title: "", text: "" } });
+    toast("Versículo quitado de pantalla");
+  };
+
+  async function importSongFileList(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
     const added = [];
     for (const file of files) {
       try {
         added.push(...LY.parseImportedSongFile(await file.text(), file.name));
       } catch (_) {
-        toast("Importación cancelada al leer " + file.name, true);
-        return;
+        toast("Error leyendo " + file.name, true);
       }
     }
     const ids = new Set(lib.songs.map(song => song.id));
@@ -1267,8 +1665,32 @@
     if (!added.length || !await saveLib([...lib.songs, ...added])) return;
     if (!st.live) patchState({ songId: added[added.length - 1].id, slideIndex: 0 });
     else render();
-    toast(`✓ ${added.length} canción(es) importada(s)`);
+    toast(`✓ ${added.length} canción(es) importada(s) en lote`);
+  }
+
+  window.importFiles = async input => {
+    const files = Array.from(input.files || []);
+    input.value = "";
+    await importSongFileList(files);
   };
+
+  // Arrastrar y soltar en lote sobre la lista de canciones
+  (function bindSongsDropZone() {
+    const pane = document.getElementById("leftSongsPane");
+    if (!pane) return;
+    pane.addEventListener("dragover", e => {
+      e.preventDefault();
+      pane.classList.add("songs-drop-active");
+    });
+    pane.addEventListener("dragleave", () => pane.classList.remove("songs-drop-active"));
+    pane.addEventListener("drop", async e => {
+      e.preventDefault();
+      pane.classList.remove("songs-drop-active");
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        await importSongFileList(e.dataTransfer.files);
+      }
+    });
+  })();
   window.exportLibrary = () => {
     const blob = new Blob([JSON.stringify({ schemaVersion: 2, songs: lib.songs || [] }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -1347,6 +1769,14 @@
         refreshMedia();
       }
     };
+    es.addEventListener("auth_revoked", () => {
+      if (isLocalHost) return;
+      pin = "";
+      try { sessionStorage.removeItem("jvera_lyrics_pin"); } catch (_) {}
+      try { es.close(); } catch (_) {}
+      document.getElementById("pinErr").textContent = "Sesión cerrada por seguridad (PIN o Wi-Fi actualizado).";
+      document.getElementById("pinModal").classList.add("open");
+    });
     es.addEventListener("library", () => {
       reloadLibraryFromServer();
     });
@@ -1383,7 +1813,10 @@
       st = sr;
       if (st.serverNowMs) serverOffsetMs = Number(st.serverNowMs) - Date.now();
     }
-    await Promise.all([refreshMedia(), refreshObsAndMonitors()]);
+    await Promise.all([refreshMedia(), refreshObsAndMonitors(), refreshServerInfoAndModal()]);
+    if (!document.body.className.includes("ly-mob-")) {
+      document.body.classList.add("ly-mob-slides");
+    }
     render();
     tickStudioTimer();
     connectSse();

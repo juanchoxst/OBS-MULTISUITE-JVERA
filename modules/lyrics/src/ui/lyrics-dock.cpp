@@ -5,8 +5,11 @@
 #include <jvera/core/display-manager.hpp>
 #include <jvera/core/http-security.hpp>
 #include <jvera/core/obs-scene-helper.hpp>
+#include <jvera/core/qr-code.hpp>
+#include <jvera/core/suite-backup-ui.hpp>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/bmem.h>
 
 #include <QClipboard>
 #include <QDesktopServices>
@@ -26,7 +29,7 @@ LyricsDock::LyricsDock(LyricsServer *server, QWidget *parent)
     : QWidget(parent), server_(server)
 {
     setObjectName(QStringLiteral("JveraLyricsDock"));
-    setMinimumWidth(330);
+    setMinimumWidth(256);
     setStyleSheet(QStringLiteral(R"(
         QWidget#JveraLyricsDock {
             background-color: #111520;
@@ -680,6 +683,14 @@ void LyricsDock::buildUi()
     lanInner->setContentsMargins(0, 2, 0, 0);
     lanInner->setSpacing(6);
 
+    // Código QR Wi-Fi nativo para escaneo instantáneo desde celular / tablet (sin abrir navegador)
+    wifiQrLabel_ = new QLabel(lanUrlsBox_);
+    wifiQrLabel_->setAlignment(Qt::AlignCenter);
+    wifiQrLabel_->setStyleSheet(QStringLiteral(
+        "QLabel { background-color: #FFFFFF; border-radius: 9px; padding: 6px; border: 2px solid #2563EB; }"));
+    wifiQrLabel_->setVisible(false);
+    lanInner->addWidget(wifiQrLabel_, 0, Qt::AlignHCenter);
+
     // Caja corta para escribir a mano en Tablet / Smart TV / iPad en tarima
     auto *quickTypeFrame = new QFrame(lanUrlsBox_);
     quickTypeFrame->setStyleSheet(QStringLiteral(
@@ -741,13 +752,31 @@ void LyricsDock::buildUi()
 
     root->addWidget(tabs_, 1);
 
-    // 3. Pie compacto
+    // 3. Pie compacto: Guía + Respaldo Total Suite + JudaServices
     auto *footRow = new QHBoxLayout();
-    guideBtn_ = new QPushButton(QStringLiteral("❓ Guía Rápida"), this);
+    footRow->setSpacing(4);
+    guideBtn_ = new QPushButton(QStringLiteral("?"), this);
     guideBtn_->setObjectName(QStringLiteral("GhostBtn"));
+    guideBtn_->setFixedWidth(26);
     guideBtn_->setCursor(Qt::PointingHandCursor);
+    guideBtn_->setToolTip(QStringLiteral("Guía rápida de conexión (OBS + Proyector + Wi-Fi)"));
     connect(guideBtn_, &QPushButton::clicked, this, &LyricsDock::onOpenQuickGuide);
     footRow->addWidget(guideBtn_);
+
+    auto *backupBtn = new QPushButton(QStringLiteral("💾"), this);
+    backupBtn->setObjectName(QStringLiteral("GhostBtn"));
+    backupBtn->setFixedWidth(26);
+    backupBtn->setCursor(Qt::PointingHandCursor);
+    backupBtn->setToolTip(QStringLiteral("Respaldo / Restauración Total de tu Iglesia (.jverabackup)"));
+    connect(backupBtn, &QPushButton::clicked, this, [this]() {
+        QString cfgDir;
+        if (char *raw = obs_module_config_path("")) {
+            cfgDir = QString::fromUtf8(raw);
+            bfree(raw);
+        }
+        jvera::core::showSuiteBackupDialog(this, cfgDir);
+    });
+    footRow->addWidget(backupBtn);
 
     auto *foot = new QLabel(
         QStringLiteral("v%1 • <a href=\"https://judaservices.com\" style=\"color:#38BDF8;text-decoration:none;font-weight:700;\">JudaServices.com</a>")
@@ -888,20 +917,33 @@ void LyricsDock::refreshStatus()
     // Actualizar todas las cajas de URL en Pestaña 1 y Pestaña 3
     if (running) {
         const QString lanBase = QStringLiteral("http://%1:%2").arg(server_->lanIpAddress()).arg(server_->port());
-        const QString pinQ = QStringLiteral("?pin=%1").arg(server_->accessPin());
         quickStudioUrlEdit_->setText(server_->studioLocalUrl());
         studioUrlEdit_->setText(server_->studioLocalUrl());
         streamUrlEdit_->setText(server_->streamUrl());
         stageUrlEdit_->setText(server_->stageUrl());
         confUrlEdit_->setText(server_->confidenceUrl());
-        lanStudioUrlEdit_->setText(server_->studioLanAuthenticatedUrl());
-        lanStageUrlEdit_->setText(lanBase + QStringLiteral("/stage") + pinQ);
-        lanConfUrlEdit_->setText(lanBase + QStringLiteral("/confidence") + pinQ);
+        lanStudioUrlEdit_->setText(server_->studioLanUrl());
+        lanStageUrlEdit_->setText(lanBase + QStringLiteral("/stage"));
+        lanConfUrlEdit_->setText(lanBase + QStringLiteral("/confidence"));
         lanQuickHostLabel_->setText(
             QStringLiteral("%1:%2   •   PIN: %3")
                 .arg(server_->lanIpAddress())
                 .arg(server_->port())
                 .arg(server_->accessPin()));
+
+        if (wifiQrLabel_) {
+            const QString mainIp = server_->lanIpAddress();
+            const bool showQr = server_->allowLan() && !mainIp.isEmpty() && mainIp != QStringLiteral("127.0.0.1");
+            if (showQr) {
+                const QPixmap qrPx = jvera::core::renderQrPixmap(server_->studioLanUrl(), 144);
+                wifiQrLabel_->setPixmap(qrPx);
+                wifiQrLabel_->setToolTip(QStringLiteral("Escanea para abrir %1 (te pedirá el PIN %2)")
+                                             .arg(server_->studioLanUrl(), server_->accessPin()));
+                wifiQrLabel_->setVisible(!qrPx.isNull());
+            } else {
+                wifiQrLabel_->setVisible(false);
+            }
+        }
 
         const auto allIps = jvera::core::localIpv4Addresses();
         QStringList altIps;

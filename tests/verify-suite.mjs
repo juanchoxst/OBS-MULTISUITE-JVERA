@@ -1444,6 +1444,40 @@ test("Cuenta Regresiva (15 compactas + 15 Pantalla Completa 1920x1080 con logo/f
   assert.ok(studioJs.includes("window.openQrCropModal") && studioJs.includes("window.applyQrCrop") && studioJs.includes("renderQrCropToContext"), "Falta motor offline de recorte/zoom QR en studio-app.js");
 });
 
+test("v1.1.0: Letras Pro (Dock 256px + QR + Wi-Fi seguro + Biblia compartida + movil), Backup Suite UI, Marca compartida y Multi-RTMP resiliencia", () => {
+  // 1. Nucleo compartido: shared-brand.hpp, suite-backup-ui.hpp y respaldo unificado
+  assert.ok(fs.existsSync(path.join(ROOT, "core", "include", "jvera", "core", "shared-brand.hpp")), "Falta core/shared-brand.hpp");
+  assert.ok(fs.existsSync(path.join(ROOT, "core", "include", "jvera", "core", "suite-backup-ui.hpp")), "Falta core/suite-backup-ui.hpp");
+  const backupHpp = fs.readFileSync(path.join(ROOT, "core", "include", "jvera", "core", "suite-backup.hpp"), "utf8");
+  assert.ok(backupHpp.includes("jvera-shared/shared-brand.json"), "suite-backup.hpp debe incluir shared-brand.json en exportacion/restauracion");
+
+  const ovSrv = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "overlay-server.cpp"), "utf8");
+  const ovDock = fs.readFileSync(path.join(ROOT, "modules", "overlays", "src", "ui", "overlays-dock.cpp"), "utf8");
+  assert.ok(ovSrv.includes("saveSharedBrand") && ovSrv.includes("loadSharedBrand"), "overlay-server.cpp debe sincronizar marca compartida");
+  assert.ok(ovDock.includes("showSuiteBackupDialog"), "OverlaysDock debe ofrecer boton de Respaldo Total Suite");
+
+  // 2. Letras & Proyeccion Pro
+  const lySrv = fs.readFileSync(path.join(ROOT, "modules", "lyrics", "src", "lyrics-server.cpp"), "utf8");
+  const lyDock = fs.readFileSync(path.join(ROOT, "modules", "lyrics", "src", "ui", "lyrics-dock.cpp"), "utf8");
+  const lyHtml = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.html"), "utf8");
+  const lyJs = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.js"), "utf8");
+  const lyCss = fs.readFileSync(path.join(LYRICS_WEB, "lyrics-studio.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  assert.ok(lySrv.includes("broadcastAuthRevokedToRemoteSse") && lySrv.includes("/api/lan/pin") && lySrv.includes("/api/lan/logout-all") && lySrv.includes("/api/auth/logout"), "lyrics-server.cpp debe tener paridad de seguridad Wi-Fi");
+  assert.ok(lySrv.includes("/api/bibles") && lySrv.includes("/api/brand") && lySrv.includes("/shared-brand-logo"), "lyrics-server.cpp debe exponer Biblias y Marca compartidas");
+  assert.ok(lyDock.includes("setMinimumWidth(256)") && lyDock.includes("renderQrPixmap") && lyDock.includes("showSuiteBackupDialog"), "LyricsDock debe ser compacto (256px), mostrar QR nativo y Respaldo Suite");
+  assert.equal(lyDock.includes("studioLanAuthenticatedUrl"), false, "LyricsDock no debe exponer ?pin= en enlaces Wi-Fi");
+  assert.ok(lyHtml.includes('id="lTabBib"') && lyHtml.includes('id="leftBiblePane"') && lyHtml.includes('id="lyMobileTabBar"') && lyHtml.includes('id="lyWifiToggleBtn"'), "lyrics-studio.html debe incluir pestaña Biblia, barra movil y controles Wi-Fi seguros");
+  assert.ok(lyJs.includes("ensureSharedBibleLoaded") && lyJs.includes("importSongFileList") && lyJs.includes("applySharedBrandToLyrics") && lyJs.includes("setLyricsMobilePane") && lyJs.includes("auth_revoked"), "lyrics-studio.js debe incluir Biblia compartida, lote drag-drop, marca compartida, movil y auth_revoked");
+  assert.equal(/backdrop-filter/i.test(lyCss), false, "lyrics-studio.css debe mantener 0% backdrop-filter");
+
+  // 3. Multi-RTMP resiliencia + semaforo de salud
+  const rtmpTarget = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "stream-target.cpp"), "utf8");
+  const rtmpCard = fs.readFileSync(path.join(ROOT, "modules", "multi-rtmp", "src", "ui", "stream-card-widget.cpp"), "utf8");
+  assert.ok(rtmpTarget.includes("autoReconnectTimer_") && rtmpTarget.includes("onAutoReconnectTimeout") && rtmpTarget.includes("transientNetDrop"), "StreamTarget debe implementar reconexion automatica con backoff ante caidas transitorias");
+  assert.ok(rtmpCard.includes("nextReconnectSec") && rtmpCard.includes("🔗 Auto"), "StreamCardWidget debe mostrar cuenta atras de reintento, semaforo de salud y badge Auto");
+});
+
 console.log(`\nResultado: ${passed} pruebas aprobadas.`);
 if (process.exitCode) {
   process.exit(process.exitCode);

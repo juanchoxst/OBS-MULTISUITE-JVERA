@@ -6,8 +6,10 @@
 #include <jvera/core/http-security.hpp>
 #include <jvera/core/obs-scene-helper.hpp>
 #include <jvera/core/qr-code.hpp>
+#include <jvera/core/suite-backup-ui.hpp>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/bmem.h>
 
 #include <QClipboard>
 #include <QDesktopServices>
@@ -724,6 +726,21 @@ void OverlaysDock::buildUi()
     guideBtn->setToolTip(QStringLiteral("Guía rápida de conexión (OBS + Navegador + Tablet Wi-Fi)"));
     connect(guideBtn, &QPushButton::clicked, this, &OverlaysDock::onOpenQuickGuide);
     footRow->addWidget(guideBtn);
+
+    auto *backupBtn = new QPushButton(QStringLiteral("💾"), this);
+    backupBtn->setObjectName(QStringLiteral("GhostBtn"));
+    backupBtn->setFixedWidth(26);
+    backupBtn->setCursor(Qt::PointingHandCursor);
+    backupBtn->setToolTip(QStringLiteral("Respaldo / Restauración Total de tu Iglesia (.jverabackup)"));
+    connect(backupBtn, &QPushButton::clicked, this, [this]() {
+        QString cfgDir;
+        if (char *raw = obs_module_config_path("")) {
+            cfgDir = QString::fromUtf8(raw);
+            bfree(raw);
+        }
+        jvera::core::showSuiteBackupDialog(this, cfgDir);
+    });
+    footRow->addWidget(backupBtn);
 
     auto *checkUpdBtn = new QPushButton(QStringLiteral("🔄"), this);
     checkUpdBtn->setObjectName(QStringLiteral("GhostBtn"));

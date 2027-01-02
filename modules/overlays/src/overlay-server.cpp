@@ -4,6 +4,7 @@
 #include <jvera/core/atomic-json.hpp>
 #include <jvera/core/config-migration.hpp>
 #include <jvera/core/obs-scene-helper.hpp>
+#include <jvera/core/shared-brand.hpp>
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <util/bmem.h>
@@ -871,6 +872,17 @@ void OverlayServer::loadStateFromDisk()
     }
 
     state_ = buildDefaultState();
+    const QJsonObject shared = jvera::core::loadSharedBrand(configDir_);
+    if (!shared.isEmpty()) {
+        QJsonObject b = state_.value(QStringLiteral("brand")).toObject();
+        for (const char *k : {"churchName", "primary", "accent", "bg", "text", "textMuted", "font"}) {
+            const QString key = QString::fromUtf8(k);
+            if (!shared.value(key).toString().trimmed().isEmpty()) {
+                b[key] = shared.value(key).toString().trimmed();
+            }
+        }
+        state_[QStringLiteral("brand")] = b;
+    }
     jvera::core::stampConfigMetadata(state_, 3, curVer);
     saveStateToDisk();
 }
@@ -882,6 +894,19 @@ bool OverlayServer::saveStateToDisk() const
     if (!atomicWriteJson(stateFilePath_, copy, true)) {
         logError("No se pudo guardar atomicamente overlays-state.json");
         return false;
+    }
+    // Sincronizar marca compartida con JVERA Letras & Proyeccion (offline)
+    QJsonObject b = copy.value(QStringLiteral("brand")).toObject();
+    if (!b.isEmpty()) {
+        const QString logoUrl = b.value(QStringLiteral("logoUrl")).toString().trimmed();
+        if (logoUrl.startsWith(QStringLiteral("/assets/"))) {
+            const QString fname = QFileInfo(logoUrl.mid(8)).fileName();
+            const QString diskPath = assetsDir_ + QLatin1Char('/') + fname;
+            if (QFile::exists(diskPath)) {
+                b[QStringLiteral("logoDiskPath")] = diskPath;
+            }
+        }
+        jvera::core::saveSharedBrand(b, configDir_);
     }
     return true;
 }

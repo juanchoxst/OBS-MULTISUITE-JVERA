@@ -38,9 +38,12 @@ public:
     void setServerEnabled(bool enabled);
     quint16 port() const { return server_.serverPort() ? server_.serverPort() : preferredPort_; }
     bool allowLan() const { return allowLan_; }
-    void setLanAccess(bool enabled);
+    void setLanAccess(bool enabled, bool deferRestart = false);
     QString accessPin() const { return accessPin_; }
-    QString regeneratePin();
+    QString regeneratePin(bool deferRestart = false);
+    bool setCustomPin(const QString &newPin, QString &outError, bool deferRestart = false);
+    void revokeAllRemoteSessions(bool deferRestart = false);
+    void restartServer(bool deferRestart = false);
     int connectedSseClients() const { return sseClients_.size(); }
 
     QString studioLocalUrl() const;
@@ -50,6 +53,7 @@ public:
     QString stageUrl() const;
     QString confidenceUrl() const;
     QString lanIpAddress() const;
+    QStringList lanIpAddresses() const;
 
     QJsonObject library() const { return library_; }
     QList<QuickSongInfo> quickSongs() const;
@@ -126,7 +130,12 @@ private:
     void sendJson(QTcpSocket *socket, int statusCode, const QJsonDocument &doc);
     void serveFile(QTcpSocket *socket, const QString &filePath, const QString &allowedRootDir, const QString &rangeHeader = QString());
     QJsonArray listMediaItems() const;
+    QJsonObject buildSharedBrandPayload() const;
+    QJsonObject listSharedBiblesPayload() const;
+    QString resolveSharedBiblePath(const QString &bibleId) const;
     void broadcastSse();
+    void broadcastAuthRevokedToRemoteSse(const QString &reason);
+    void scheduleDeferredRestart();
 
     static QByteArray mimeTypeForPath(const QString &path);
     static QString sanitizeMediaFilename(const QString &rawName);

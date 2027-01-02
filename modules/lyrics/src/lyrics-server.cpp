@@ -5,6 +5,7 @@
 #include <jvera/core/config-migration.hpp>
 #include <jvera/core/display-manager.hpp>
 #include <jvera/core/obs-scene-helper.hpp>
+#include <jvera/core/shared-brand.hpp>
 #include <jvera/core/suite-backup.hpp>
 #include <jvera/core/suite-meta.hpp>
 
@@ -299,6 +300,28 @@ void LyricsServer::loadDataFromDisk()
         state_ = buildDefaultState();
         saveState();
     }
+
+    // Heredar logo y nombre de iglesia desde Marca Compartida si Letras aun no tiene logo propio
+    const QJsonObject shared = buildSharedBrandPayload();
+    if (!shared.isEmpty()) {
+        QJsonObject ss = state_.value(QStringLiteral("stageStyle")).toObject();
+        bool changed = false;
+        if (ss.value(QStringLiteral("logoUrl")).toString().trimmed().isEmpty() &&
+            !shared.value(QStringLiteral("resolvedLogoUrl")).toString().isEmpty()) {
+            ss[QStringLiteral("logoUrl")] = shared.value(QStringLiteral("resolvedLogoUrl")).toString();
+            changed = true;
+        }
+        const QString cap = ss.value(QStringLiteral("logoCaption")).toString().trimmed();
+        const QString churchName = shared.value(QStringLiteral("churchName")).toString().trimmed();
+        if ((cap.isEmpty() || cap == QStringLiteral("Bienvenidos")) &&
+            !churchName.isEmpty() && churchName != QStringLiteral("Mi Iglesia")) {
+            ss[QStringLiteral("logoCaption")] = churchName;
+            changed = true;
+        }
+        if (changed) {
+            state_[QStringLiteral("stageStyle")] = ss;
+        }
+    }
 }
 
 bool LyricsServer::saveLibrary(QJsonObject copy) const
@@ -371,35 +394,203 @@ void LyricsServer::setServerEnabled(bool enabled)
     }
 }
 
-void LyricsServer::setLanAccess(bool enabled)
+void LyricsServer::broadcastAuthRevokedToRemoteSse(const QString &reason)
+{
+    const QByteArray payload = QJsonDocument(QJsonObject{
+        {QStringLiteral("reason"), reason}
+    }).toJson(QJsonDocument::Compact);
+    const QByteArray msg = "event: auth_revoked\ndata: " + payload + "\n\n";
+    const auto clientsCopy = sseClients_;
+    for (QTcpSocket *s : clientsCopy) {
+        if (!s || isPeerLoopback(s)) continue;
+        if (s->state() == QAbstractSocket::ConnectedState) {
+            s->write(msg);
+            s->flush();
+        }
+        s->disconnectFromHost();
+    }
+}
+
+void LyricsServer::scheduleDeferredRestart()
+{
+    QTimer::singleShot(140, this, [this]() {
+        if (destroying_) return;
+        if (serverEnabled_) start();
+        else stop();
+    });
+}
+
+void LyricsServer::setLanAccess(bool enabled, bool deferRestart)
 {
     if (allowLan_ == enabled && server_.isListening()) return;
     allowLan_ = enabled;
+    if (!enabled) {
+        sessionStore_.revokeAll();
+        broadcastAuthRevokedToRemoteSse(QStringLiteral("lan_disabled"));
+    }
     saveServerConfig();
-    if (serverEnabled_) start();
-    else emit serverStatusChanged();
+    if (!serverEnabled_) {
+        emit serverStatusChanged();
+        return;
+    }
+    if (deferRestart) scheduleDeferredRestart();
+    else start();
 }
 
-QString LyricsServer::regeneratePin()
+QString LyricsServer::regeneratePin(bool deferRestart)
 {
     accessPin_ = generateSixDigitPin();
     sessionStore_.revokeAll();
     saveServerConfig();
-
-    const auto clientsCopy = sseClients_;
-    for (QTcpSocket *s : clientsCopy) {
-        if (s && !isPeerLoopback(s)) {
-            s->disconnectFromHost();
-        }
+    broadcastAuthRevokedToRemoteSse(QStringLiteral("pin_changed"));
+    if (serverEnabled_) {
+        if (deferRestart) scheduleDeferredRestart();
+        else start();
     }
-
     emit serverStatusChanged();
     return accessPin_;
+}
+
+bool LyricsServer::setCustomPin(const QString &newPin, QString &outError, bool deferRestart)
+{
+    const QString cleaned = newPin.trimmed();
+    static const QRegularExpression kPinRe(QStringLiteral("^[0-9]{4,8}$"));
+    if (!kPinRe.match(cleaned).hasMatch()) {
+        outError = QStringLiteral("El PIN debe tener entre 4 y 8 dígitos numéricos.");
+        return false;
+    }
+    accessPin_ = cleaned;
+    sessionStore_.revokeAll();
+    saveServerConfig();
+    broadcastAuthRevokedToRemoteSse(QStringLiteral("pin_changed"));
+    if (serverEnabled_) {
+        if (deferRestart) scheduleDeferredRestart();
+        else start();
+    }
+    emit serverStatusChanged();
+    return true;
+}
+
+void LyricsServer::revokeAllRemoteSessions(bool deferRestart)
+{
+    sessionStore_.revokeAll();
+    broadcastAuthRevokedToRemoteSse(QStringLiteral("sessions_revoked"));
+    if (serverEnabled_) {
+        if (deferRestart) scheduleDeferredRestart();
+        else start();
+    }
+    emit serverStatusChanged();
+}
+
+void LyricsServer::restartServer(bool deferRestart)
+{
+    if (!serverEnabled_) {
+        serverEnabled_ = true;
+        saveServerConfig();
+    }
+    if (deferRestart) scheduleDeferredRestart();
+    else start();
 }
 
 QString LyricsServer::lanIpAddress() const
 {
     return jvera::core::preferredLanIpv4();
+}
+
+QStringList LyricsServer::lanIpAddresses() const
+{
+    QStringList ips = jvera::core::localIpv4Addresses().values();
+    ips.sort();
+    const QString pref = lanIpAddress();
+    if (!pref.isEmpty() && pref != QStringLiteral("127.0.0.1")) {
+        ips.removeAll(pref);
+        ips.prepend(pref);
+    }
+    return ips;
+}
+
+QJsonObject LyricsServer::buildSharedBrandPayload() const
+{
+    QJsonObject b = jvera::core::loadSharedBrand(configDir_);
+    const QString diskPath = b.value(QStringLiteral("logoDiskPath")).toString().trimmed();
+    if (!diskPath.isEmpty() && QFile::exists(diskPath)) {
+        b[QStringLiteral("resolvedLogoUrl")] = QStringLiteral("/shared-brand-logo");
+    }
+    b.remove(QStringLiteral("logoDiskPath"));
+    return b;
+}
+
+QJsonObject LyricsServer::listSharedBiblesPayload() const
+{
+    QJsonArray list;
+    const QString root = jvera::core::obsPluginConfigRoot(configDir_);
+    const QString idxPath = root + QStringLiteral("/jvera-overlays/bibles/bibles-index.json");
+    QJsonObject idxObj;
+    QString defaultId = QStringLiteral("rv1909");
+
+    auto hasId = [&](const QString &id) {
+        for (const auto &v : list) {
+            if (v.toObject().value(QStringLiteral("id")).toString().compare(id, Qt::CaseInsensitive) == 0)
+                return true;
+        }
+        return false;
+    };
+
+    if (jvera::core::readJsonObjectFromFile(idxPath, idxObj)) {
+        const QString def = idxObj.value(QStringLiteral("defaultId")).toString().trimmed();
+        if (!def.isEmpty()) defaultId = def;
+        const QJsonArray bibles = idxObj.value(QStringLiteral("bibles")).toArray();
+        for (const auto &v : bibles) {
+            const QJsonObject b = v.toObject();
+            const QString id = b.value(QStringLiteral("id")).toString().trimmed();
+            if (id.isEmpty() || hasId(id)) continue;
+            if (!resolveSharedBiblePath(id).isEmpty()) {
+                list.append(QJsonObject{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("version"), b.value(QStringLiteral("version")).toString(id.toUpper())},
+                    {QStringLiteral("title"), b.value(QStringLiteral("title")).toString(id.toUpper())},
+                    {QStringLiteral("bundled"), b.value(QStringLiteral("bundled")).toBool(false)}
+                });
+            }
+        }
+    }
+
+    if (!hasId(QStringLiteral("rv1909")) && !resolveSharedBiblePath(QStringLiteral("rv1909")).isEmpty()) {
+        list.prepend(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("rv1909")},
+            {QStringLiteral("version"), QStringLiteral("RV1909")},
+            {QStringLiteral("title"), QStringLiteral("Reina-Valera 1909 (Offline)")},
+            {QStringLiteral("bundled"), true}
+        });
+    }
+
+    return QJsonObject{
+        {QStringLiteral("defaultId"), defaultId},
+        {QStringLiteral("bibles"), list}
+    };
+}
+
+QString LyricsServer::resolveSharedBiblePath(const QString &bibleId) const
+{
+    static const QRegularExpression kIdRe(QStringLiteral("^[a-zA-Z0-9_-]{1,64}$"));
+    const QString clean = bibleId.trimmed();
+    if (!kIdRe.match(clean).hasMatch()) return QString();
+
+    const QString root = jvera::core::obsPluginConfigRoot(configDir_);
+    const QString installedPath = root + QStringLiteral("/jvera-overlays/bibles/") + clean + QStringLiteral(".json");
+    if (QFile::exists(installedPath)) return installedPath;
+
+    if (clean.compare(QStringLiteral("rv1909"), Qt::CaseInsensitive) == 0) {
+        const QStringList candidates = {
+            webRootDir_ + QStringLiteral("/bible-rvr1909.json"),
+            QDir::cleanPath(webRootDir_ + QStringLiteral("/../../../jvera-overlays/data/web/bible-rvr1909.json")),
+            QDir::cleanPath(webRootDir_ + QStringLiteral("/../../jvera-overlays/web/bible-rvr1909.json"))
+        };
+        for (const QString &p : candidates) {
+            if (QFile::exists(p)) return p;
+        }
+    }
+    return QString();
 }
 
 QString LyricsServer::studioLocalUrl() const { return QStringLiteral("http://127.0.0.1:%1/studio").arg(port()); }
@@ -1197,6 +1388,21 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
         return;
     }
 
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/auth/logout")) {
+        if (isCrossSiteBrowserMutation(req)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Bloqueado por seguridad CSRF.")}}));
+            return;
+        }
+        const QString tok = jvera::core::SessionTokenStore::extractCookieValue(
+            req.headers.value(QStringLiteral("cookie")), QStringLiteral("jvera_ly_sess"));
+        if (!tok.isEmpty()) sessionStore_.revoke(tok);
+        const QByteArray payload = QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}}).toJson(QJsonDocument::Compact);
+        sendResponse(socket, 200, "OK", "application/json; charset=utf-8", payload, {
+            {"Set-Cookie", "jvera_ly_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"}
+        });
+        return;
+    }
+
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/auth-check")) {
         bool rateLimited = false;
         const bool ok = isRequestAuthorized(socket, req, &rateLimited);
@@ -1458,22 +1664,124 @@ void LyricsServer::handleHttpRequest(QTcpSocket *socket, const HttpRequest &req)
         return;
     }
 
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo modificable desde el PC principal.")}}));
+            return;
+        }
+        const QJsonObject bodyObj = QJsonDocument::fromJson(req.body).object();
+        const bool enabled = bodyObj.value(QStringLiteral("allowLan")).toBool(false);
+        setLanAccess(enabled, /*deferRestart=*/true);
+        sendJson(socket, 200, QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), true},
+            {QStringLiteral("allowLan"), allowLan_},
+            {QStringLiteral("pin"), accessPin_},
+            {QStringLiteral("studioLanUrl"), studioLanUrl()},
+            {QStringLiteral("lanIps"), QJsonArray::fromStringList(lanIpAddresses())}
+        }));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/pin")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo modificable desde el PC principal.")}}));
+            return;
+        }
+        const QJsonObject bodyObj = QJsonDocument::fromJson(req.body).object();
+        const QString customPin = bodyObj.value(QStringLiteral("pin")).toString().trimmed();
+        if (customPin.isEmpty()) {
+            regeneratePin(/*deferRestart=*/true);
+        } else {
+            QString err;
+            if (!setCustomPin(customPin, err, /*deferRestart=*/true)) {
+                sendJson(socket, 400, QJsonDocument(QJsonObject{{QStringLiteral("error"), err}}));
+                return;
+            }
+        }
+        sendJson(socket, 200, QJsonDocument(QJsonObject{
+            {QStringLiteral("ok"), true},
+            {QStringLiteral("pin"), accessPin_},
+            {QStringLiteral("restarted"), true}
+        }));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/logout-all")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo modificable desde el PC principal.")}}));
+            return;
+        }
+        revokeAllRemoteSessions(/*deferRestart=*/true);
+        sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("restarted"), true}}));
+        return;
+    }
+
+    if (req.method == QStringLiteral("POST") && req.path == QStringLiteral("/api/lan/restart")) {
+        if (!isPeerLoopback(socket)) {
+            sendJson(socket, 403, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Solo modificable desde el PC principal.")}}));
+            return;
+        }
+        restartServer(/*deferRestart=*/true);
+        sendJson(socket, 200, QJsonDocument(QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("restarted"), true}}));
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/brand")) {
+        sendJson(socket, 200, QJsonDocument(buildSharedBrandPayload()));
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/shared-brand-logo")) {
+        const QJsonObject b = jvera::core::loadSharedBrand(configDir_);
+        const QString diskPath = b.value(QStringLiteral("logoDiskPath")).toString().trimmed();
+        const QString root = jvera::core::obsPluginConfigRoot(configDir_);
+        if (diskPath.isEmpty() || !QFile::exists(diskPath)) {
+            sendResponse(socket, 404, "Not Found", "text/plain", "No shared logo");
+            return;
+        }
+        serveFile(socket, diskPath, root);
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/bibles")) {
+        sendJson(socket, 200, QJsonDocument(listSharedBiblesPayload()));
+        return;
+    }
+
+    if (req.method == QStringLiteral("GET") && req.path.startsWith(QStringLiteral("/api/bibles/"))) {
+        const QString id = req.path.mid(12).trimmed();
+        const QString path = resolveSharedBiblePath(id);
+        if (path.isEmpty()) {
+            sendJson(socket, 404, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("Biblia no encontrada.")}}));
+            return;
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) {
+            sendJson(socket, 500, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("No se pudo leer el archivo bíblico.")}}));
+            return;
+        }
+        sendResponse(socket, 200, "OK", "application/json; charset=utf-8", f.readAll());
+        return;
+    }
+
     if (req.method == QStringLiteral("GET") && req.path == QStringLiteral("/api/info")) {
         QJsonObject info{
             {QStringLiteral("version"), QString::fromUtf8(JVERA_LYRICS_VERSION)},
             {QStringLiteral("port"), static_cast<int>(port())},
             {QStringLiteral("allowLan"), allowLan_},
+            {QStringLiteral("clients"), sseClients_.size()},
+            {QStringLiteral("lanIps"), QJsonArray::fromStringList(lanIpAddresses())},
             {QStringLiteral("streamUrl"), streamUrl()},
             {QStringLiteral("stageUrl"), stageUrl()},
             {QStringLiteral("confidenceUrl"), confidenceUrl()},
             {QStringLiteral("studioLocalUrl"), studioLocalUrl()},
             {QStringLiteral("studioLanUrl"), studioLanUrl()},
             {QStringLiteral("obsStatus"), buildObsStatusJson()},
+            {QStringLiteral("sharedBrand"), buildSharedBrandPayload()},
             {QStringLiteral("author"), QString::fromUtf8(jvera::core::kAuthorName)}
         };
         if (isPeerLoopback(socket)) {
             info[QStringLiteral("pin")] = accessPin_;
-            info[QStringLiteral("studioLanAuthUrl")] = studioLanAuthenticatedUrl();
         }
         sendJson(socket, 200, QJsonDocument(info));
         return;

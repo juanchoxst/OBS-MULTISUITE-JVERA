@@ -504,17 +504,63 @@ input[type="color"] {
 @media (max-width: 1120px) {
   .layout { grid-template-columns: 260px minmax(0, 1fr) 330px; }
 }
+.ly-wifi-pill {
+  font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+}
+.ly-wifi-pill.is-on { background: #14532d; color: #86efac; border: 1px solid #22c55e; }
+.ly-wifi-pill.is-off { background: #1e293b; color: #94a3b8; border: 1px solid #475569; }
+
+.songs-drop-active {
+  outline: 2px dashed #38bdf8;
+  outline-offset: -4px;
+  background: rgba(14, 165, 233, 0.08);
+}
+
+.ly-bib-item {
+  background: #0d1322; border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 6px; cursor: pointer; text-align: left;
+  width: 100%; color: var(--text); font-family: inherit; display: block;
+}
+.ly-bib-item:hover { border-color: #38bdf8; background: #13233f; }
+.ly-bib-item.active { border-color: #22c55e; background: #10261b; }
+.ly-bib-ref { font-size: 11px; font-weight: 800; color: #fbbf24; margin-bottom: 3px; }
+.ly-bib-txt { font-size: 11.5px; color: #e2e8f0; line-height: 1.38; }
+
+.ly-mobile-bar {
+  display: none;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
+  background: #0b101d; border-top: 1px solid var(--border-hi);
+  grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 5px 6px;
+}
+.ly-mob-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: #141c2e; border: 1px solid #263350; border-radius: 8px;
+  color: #cbd5e1; padding: 5px 2px; font-family: inherit; font-size: 9.5px; font-weight: 800; cursor: pointer;
+}
+.ly-mob-btn .ico { font-size: 15px; line-height: 1; }
+.ly-mob-btn.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+.ly-mob-btn.mob-blk { background: #3b1318; border-color: #dc2626; color: #fecaca; }
+
 @media (max-width: 900px) {
-  html, body { height: auto; overflow: auto; }
-  .topbar { height: auto; flex-wrap: wrap; padding: 8px 10px; }
-  .layout { flex: none; grid-template-columns: minmax(0, 1fr); }
-  .col > .scroll, #songsList { flex: auto; max-height: 55vh; }
-  #leftSongsPane { flex: auto !important; }
+  html, body { height: 100%; overflow: hidden; }
+  body { padding-bottom: 58px; }
+  .topbar { height: auto; flex-wrap: wrap; padding: 6px 8px; gap: 6px; }
+  .layout { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); }
+  .ly-col-left, .ly-col-center, .ly-col-right { display: none; min-height: 0; height: 100%; }
+  body.ly-mob-slides .ly-col-center { display: flex; }
+  body.ly-mob-setlist .ly-col-left,
+  body.ly-mob-bible .ly-col-left { display: flex; }
+  body.ly-mob-inspector .ly-col-right { display: flex; }
+  .col > .scroll, #songsList { flex: 1; max-height: none; }
+  .slides-grid { grid-template-columns: 1fr; }
+  .slide-card { overflow: visible; }
+  .slide-card-body { min-height: auto; padding: 12px 10px; }
   .transport-sep { display: none; }
+  .ly-mobile-bar { display: grid; }
 }
 @media (max-width: 620px) {
   .editor-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .topbar { justify-content: center; gap: 6px; }
+  .topbar { justify-content: center; gap: 5px; }
   .brand { justify-content: center; gap: 6px; }
   .modal-bg { padding: 6px; }
   .modal { padding: 10px; }
